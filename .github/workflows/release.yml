@@ -1,7 +1,7 @@
 # Vydanie novej verzie: keď sa do vetvy main dostane nové číslo verzie v package.json,
-# spustia sa testy, zostaví sa inštalačka pre Windows (macOS len na požiadanie), nahrajú sa
-# do konceptu vydania a až keď je všetko nahraté, vydanie sa zverejní.
-# Nainštalovaný Filamentár si novú verziu stiahne sám (vidí len zverejnené vydania).
+# spustia sa testy a zostaví sa inštalačka pre Windows (macOS len na požiadanie).
+# Súbory sa nahrajú do jedného konceptu vydania a až keď je všetko nahraté, vydanie
+# sa zverejní. Nainštalovaný Filamentár vidí len zverejnené vydania a stiahne si ich sám.
 name: Vydanie novej verzie
 on:
   push:
@@ -41,7 +41,7 @@ jobs:
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
             if [ -n "$INFO" ] && echo "$INFO" | jq -e '.isDraft | not' >/dev/null; then
-              echo "Neúplné vydanie v$VERSION vraciam do konceptu, aby sa doň dalo nahrať."
+              echo "Neúplné vydanie v$VERSION vraciam do konceptu."
               gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=true
             fi
             echo "release=true" >> "$GITHUB_OUTPUT"
@@ -72,16 +72,28 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Zostaviť a nahrať inštalačku
+      - name: Zostaviť inštalačku
         shell: bash
         run: |
           set -o pipefail
-          npm run release:win 2>&1 | tee build.log
+          npx electron-builder --win nsis --x64 --publish never 2>&1 | tee build.log
+      - name: Nahrať do konceptu vydania
+        shell: bash
+        run: |
+          set -e
+          V=${{ needs.check.outputs.version }}
+          # čistý začiatok: zmazať všetky koncepty tejto verzie (aj zvyšky po zlyhaných pokusoch)
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"v$V\") | .id"); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          ls -la dist
+          gh release create "v$V" "dist/Filamentar-Setup-$V.exe" "dist/Filamentar-Setup-$V.exe.blockmap" dist/latest.yml \
+            --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Filamentár $V" --notes-file build/release-notes.md
       - name: Vypísať chybu
         if: failure()
         shell: bash
         run: |
-          msg=$(tail -n 30 build.log 2>/dev/null | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          msg=$( (tail -n 30 build.log 2>/dev/null; ls dist 2>/dev/null) | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=Zostavenie pre Windows zlyhalo::$msg"
 
   # Mac sa zostavuje len na požiadanie (Actions → Vydanie novej verzie → Run workflow → zaškrtnúť macOS),
@@ -97,25 +109,33 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Zostaviť a nahrať aplikáciu
+      - name: Zostaviť aplikáciu
         run: |
           set -o pipefail
-          npm run release:mac 2>&1 | tee build.log
+          npx electron-builder --mac dmg zip --x64 --arm64 --publish never 2>&1 | tee build.log
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-      - name: Vypísať chybu
-        if: failure()
+      - name: Nahrať do konceptu vydania
         run: |
-          msg=$(tail -n 30 build.log 2>/dev/null | sed 's/%/%25/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')
-          echo "::error title=Zostavenie pre macOS zlyhalo::$msg"
+          V=${{ needs.check.outputs.version }}
+          gh release upload "v$V" dist/*.dmg dist/*.zip dist/*.blockmap dist/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
 
   publish:
     needs: [check, windows, mac]
     if: always() && needs.windows.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
       - name: Zverejniť vydanie
         run: |
-          VERSION=${{ needs.check.outputs.version }}
-          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest --title "Filamentár $VERSION" --notes-file build/release-notes.md
+          V=${{ needs.check.outputs.version }}
+          gh release edit "v$V" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
+      - name: Upratať staré koncepty
+        run: |
+          for row in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft) | "\(.id):\(.tag_name)"'); do
+            id=${row%%:*}; tag=${row#*:}
+            if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" >/dev/null 2>&1; then
+              echo "Mažem starý koncept $tag ($id)"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+            fi
+          done
