@@ -101,7 +101,8 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
   zip.file('3D/3dmodel.model', '<model><metadata name="Application">BambuStudio-02.03.00.70</metadata><metadata name="Title">Držiak na slúchadlá</metadata></model>');
   zip.file('Metadata/slice_info.config', sliceInfo);
   zip.file('Metadata/plate_1.png', png);
-  zip.file('Metadata/plate_1.gcode', '; dummy');
+  zip.file('Metadata/plate_1.gcode', ['; HEADER_BLOCK_START', '; total layer number: 5', 'M83', 'G1 X0 E2 ; purge', 'M73 L1', 'G1 X1 Y1 E10', 'G1 E-.8', 'G1 E.8', 'M73 L2', 'G1 X1 E10', 'M73 L3', 'G1 X1 E10',
+    'M620 S2A', 'T2', 'M621 S2A', 'G1 E5 ; preplach', 'M73 L4', 'G1 X1 E10', 'M73 L5', 'G1 X1 E10', ''].join('\n'));
   const buf3mf = await zip.generateAsync({ type: 'nodebuffer' });
   fs.writeFileSync(path.join(__dirname, 'sample.gcode.3mf'), buf3mf);
 
@@ -260,7 +261,9 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     await tracker.handleUpdate(printer, st('IDLE'));
     tracker.syncAms(printer, st('IDLE'));
     assert.strictEqual(store.get('spools', red.id).remaining, 800, 'RFID cievka sa má zosynchronizovať na 80 % z 1000 g');
-    assert.deepStrictEqual(store.get('spools', red.id).ams, { printerId: printer.id, unit: '0', tray: '0' });
+    const redAms = store.get('spools', red.id).ams;
+    assert.deepStrictEqual([redAms.printerId, redAms.unit, redAms.tray], [printer.id, '0', '0']);
+    assert.ok(redAms.since && redAms.sig, 'priradenie si pamätá čas a stav slotu');
     await tracker.handleUpdate(printer, st('PREPARE'));
     const act = store.data.runtime.active[printer.id];
     assert.ok(act && act.plugStartKWh === 10);
@@ -295,6 +298,103 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     close(job2.filaments[0].grams, 10, 0.01);
     close(store.get('spools', green.id).remaining, 490, 0.01);
     store.save(true);
+  });
+
+  await test('AMS: automatické priradenie RFID cievky, návrh pri viacerých, výmena cievky bez RFID', async () => {
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('P1S'), { name: 'P1S' }));
+    const black = store.upsert('spools', { code: 'F-001', brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: 'Black', colorHex: '#000000', colorCode: '10101', netWeight: 1000, remaining: 1000, status: 'active' });
+    const white1 = store.upsert('spools', { code: 'F-002', brand: 'Sunlu', material: 'PLA', colorHex: '#FFFFFF', status: 'active', remaining: 900 });
+    const white2 = store.upsert('spools', { code: 'F-003', brand: 'eSun', material: 'PLA', colorHex: '#F8F8F8', status: 'active', remaining: 500 });
+    const red = store.upsert('spools', { code: 'F-004', brand: 'Sunlu', material: 'PETG', colorHex: '#D00000', status: 'active', remaining: 700, ams: { printerId: printer.id, unit: '0', tray: '2' } });
+    const notes = [];
+    const tr = new JobTracker({ store, notify: (t, b) => notes.push(b), readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    const state = trays => ({ gcodeState: 'IDLE', ams: [{ id: '0', trays }], vt: null });
+    const age = () => tr.slotSeen.forEach(v => { v.since -= 60000; });
+    const trays = [
+      { id: '0', empty: false, type: 'PLA', sub: 'PLA Basic', color: '#000000', remain: 50, uid: 'UID-BLACK-1', weight: 1000, profile: 'GFA00' },
+      { id: '1', empty: false, type: 'PLA', sub: '', color: '#FFFFFF', remain: -1, uid: '' },
+      { id: '2', empty: false, type: 'PETG', sub: '', color: '#D00000', remain: -1, uid: '' },
+      { id: '3', empty: true }];
+    tr.syncAms(printer, state(trays));
+    assert.ok(!store.get('spools', black.id).ams, 'pred ustálením slotu sa nič nepriraďuje');
+    assert.ok(store.get('spools', red.id).ams.sig, 'staršie priradenie prevezme stav slotu');
+    age(); tr.syncAms(printer, state(trays));
+    const b = store.get('spools', black.id);
+    assert.strictEqual(b.rfid, 'UID-BLACK-1'); assert.strictEqual(b.ams.tray, '0'); assert.strictEqual(b.remaining, 500);
+    const pend = store.get('printers', printer.id).amsPending || {};
+    assert.deepStrictEqual((pend['0|1'] || {}).candidates.slice().sort(), [white1.id, white2.id].sort(), 'dve biele PLA – návrh na výber');
+    assert.strictEqual(store.get('spools', red.id).ams.tray, '2');
+    assert.ok(notes.some(n => /priradená F-001/.test(n)) && notes.some(n => /sedí 2 cievky/.test(n)), notes.join(' / '));
+    // výmena cievky bez RFID: namiesto červenej PETG zelená PLA, v sklade jediná zelená
+    const green = store.upsert('spools', { code: 'F-005', brand: 'Sunlu', material: 'PLA', colorHex: '#00AA00', status: 'active', remaining: 800 });
+    trays[2] = { id: '2', empty: false, type: 'PLA', sub: '', color: '#00AA00', remain: -1, uid: '' };
+    tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', red.id).ams.tray, '2', 'hneď po zmene sa ešte nič nemení');
+    age(); tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', red.id).ams, null, 'stará cievka sa odpojí');
+    assert.strictEqual(store.get('spools', green.id).ams.tray, '2', 'nová sa priradí');
+    // vybratá RFID cievka a znova vložená
+    trays[0] = { id: '0', empty: true };
+    tr.syncAms(printer, state(trays)); age(); tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', black.id).ams, null);
+    trays[0] = { id: '0', empty: false, type: 'PLA', sub: 'PLA Basic', color: '#000000', remain: 40, uid: 'UID-BLACK-1', weight: 1000, profile: 'GFA00' };
+    tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', black.id).ams.tray, '0', 'RFID cievka sa priradí hneď');
+  });
+
+  await test('spotreba po vrstvách: doteraz počas tlače a pri zrušenej tlači', async () => {
+    const r = await parsers.parse3mf(buf3mf, { layers: true });
+    const prof = r.plates[0].layers;
+    assert.strictEqual(prof.n, 5);
+    assert.deepStrictEqual(prof.f['1'], [0.063, 0.375, 0.688, 1, 1, 1]);
+    assert.deepStrictEqual(prof.f['3'], [0, 0, 0, 0.2, 0.6, 1]);
+    const pr = calc.sliceProgress({ filaments: [{ id: 1, usedG: 14.21 }, { id: 3, usedG: 4.25 }] }, { percent: 60, layer: 4 }, prof);
+    assert.strictEqual(pr.method, 'layers');
+    assert.deepStrictEqual(pr.filaments.map(f => f.grams), [14.2, 1.7]);
+    assert.deepStrictEqual(calc.sliceProgress({ filaments: [{ id: 1, usedG: 10 }] }, { percent: 25, layer: 4 }, null).filaments[0].grams, 2.5, 'bez súboru podľa percent');
+    // zrušená tlač vo vrstve 4: biela (filament 3) len rozrobená, červená celá
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    store.data.settings.autoDeduct = false;
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('P1S'), { name: 'P1S', connection: 'lan', ip: '1.2.3.4', serial: SERIAL, accessCode: 'x' }));
+    const tr = new JobTracker({ store, readPlug: async () => null, fetchPrintFile: async () => ({ ok: true, buffer: buf3mf }), parse3mf: (b, o) => parsers.parse3mf(b, o) });
+    const st = (gs, extra) => Object.assign({ gcodeState: gs, percent: 0, layer: 0, subtaskName: 'Vrstvy', startTime: null, gcodeFile: '/data/Metadata/plate_1.gcode', trayNow: '0', ams: [], vt: null }, extra || {});
+    await tr.handleUpdate(printer, st('IDLE'));
+    await tr.handleUpdate(printer, st('PREPARE'));
+    const act = store.data.runtime.active[printer.id];
+    await tr.loadSlice(printer, act);
+    assert.ok(act.slice.layers && act.slice.layers.n === 5, 'profil vrstiev sa uloží k tlači');
+    await tr.handleUpdate(printer, st('RUNNING', { percent: 60, layer: 4 }));
+    await tr.handleUpdate(printer, st('IDLE', { percent: 60, layer: 4 }));
+    const job = store.data.jobs.find(j => j.name === 'Vrstvy');
+    assert.strictEqual(job.status, 'cancelled');
+    assert.deepStrictEqual(job.filaments.map(f => f.grams), [14.2, 1.7]);
+  });
+
+  await test('presun spotreby zo zle priradenej cievky', () => {
+    const d = {
+      settings: JSON.parse(JSON.stringify(models.DEFAULT_SETTINGS)),
+      printers: [Object.assign(models.defaultPrinter('P1S'), { id: 'p' })],
+      spools: [{ id: 'a', material: 'PLA', remaining: 500, price: 20, netWeight: 1000 }, { id: 'b', material: 'PLA', remaining: 800, price: 30, netWeight: 1000 }, { id: 'c', material: 'PLA', rfid: 'X', remaining: 300, price: 25, netWeight: 1000 }],
+      jobs: [
+        { id: 'j1', printerId: 'p', status: 'done', timeMin: 60, quantity: 1, runs: 1, filaments: [{ spoolId: 'a', grams: 40 }], deducted: [{ spoolId: 'a', grams: 40 }] },
+        { id: 'j2', printerId: 'p', status: 'done', timeMin: 30, quantity: 1, runs: 1, filaments: [{ spoolId: 'a', grams: 10 }], deducted: [{ spoolId: 'a', grams: 10 }] }]
+    };
+    assert.deepStrictEqual(calc.moveSpoolUsage(d, 'a', 'b', ['j1']), { grams: 40, jobs: 1 });
+    assert.deepStrictEqual(d.spools.map(s => s.remaining), [540, 760, 300]);
+    assert.strictEqual(d.jobs[0].filaments[0].spoolId, 'b');
+    assert.deepStrictEqual(d.jobs[0].deducted, [{ spoolId: 'b', grams: 40 }]);
+    assert.ok(Math.abs(d.jobs[0].cost.material - 1.2) < 0.01, 'náklady podľa novej cievky');
+    assert.strictEqual(d.jobs[1].filaments[0].spoolId, 'a', 'neoznačený záznam ostane');
+    calc.moveSpoolUsage(d, 'a', 'c', ['j2']);
+    assert.deepStrictEqual(d.spools.map(s => s.remaining), [550, 760, 300], 'cievke so zostatkom z AMS sa neodpočítava');
+    assert.deepStrictEqual(d.jobs[1].deducted, []);
+    calc.moveSpoolUsage(d, 'c', null, ['j2']);
+    assert.strictEqual(d.jobs[1].filaments[0].spoolId, null); assert.strictEqual(d.jobs[1].needsReview, true);
   });
 
   await test('odpracované hodiny tlačiarne: cloud, história, ručne a bežiaca tlač', () => {

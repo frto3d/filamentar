@@ -225,19 +225,88 @@
   function printerHours(printer, jobs, liveMin) {
     const p = printer || {};
     const life = num(p.lifetimeHours, 5000) || 5000;
-    const manual = num(p.hoursOffset);
     const own = (jobs || []).filter(j => j.printerId === p.id && j.status !== 'quote' && j.status !== 'planned');
-    const history = own.reduce((a, j) => a + (j.cost ? num(j.cost.hours) : num(j.timeMin) / 60), 0);
+    const jobH = j => (j.cost ? num(j.cost.hours) : num(j.timeMin) / 60);
+    const history = own.reduce((a, j) => a + jobH(j), 0);
     const st = p.hoursStats || null;
     const cloud = st && st.fetchedAt && num(st.cloudHours, -1) >= 0 ? num(st.cloudHours) : null;
     const live = Math.max(0, num(liveMin) / 60);
-    const total = (cloud !== null ? cloud : history) + manual + live;
-    return {
-      total, life, pct: total / life, remaining: Math.max(0, life - total),
-      source: cloud !== null ? 'cloud' : 'history', cloud, history, manual, live, jobs: own.length,
+    const base = {
+      life, cloud, history, live, jobs: own.length,
       cloudCount: st ? st.cloudCount || 0 : 0, since: st ? st.cloudSince || null : null, fetchedAt: st ? st.fetchedAt || null : null
+    };
+    // Ručne zadaný stav (napr. z tlačiarne): k nemu len tlače po dátume zadania
+    const man = p.hoursManual && p.hoursManual.at && num(p.hoursManual.hours, -1) >= 0 ? p.hoursManual : null;
+    if (man) {
+      const at = new Date(man.at).getTime();
+      const after = own.filter(j => new Date(j.finishedAt || j.date).getTime() > at);
+      const cloudAfter = st && st.afterAt === man.at && num(st.afterHours, -1) >= 0 ? num(st.afterHours) : null;
+      const afterH = cloudAfter !== null ? cloudAfter : after.reduce((a, j) => a + jobH(j), 0);
+      const total = num(man.hours) + afterH + live;
+      return Object.assign(base, {
+        total, pct: total / life, remaining: Math.max(0, life - total), source: 'manual', manual: 0,
+        manualHours: num(man.hours), manualAt: man.at, after: afterH, afterSource: cloudAfter !== null ? 'cloud' : 'history',
+        afterCount: cloudAfter !== null ? st.afterCount || 0 : after.length
+      });
+    }
+    const manual = num(p.hoursOffset);
+    const total = (cloud !== null ? cloud : history) + manual + live;
+    return Object.assign(base, { total, pct: total / life, remaining: Math.max(0, life - total), source: cloud !== null ? 'cloud' : 'history', manual });
+  }
+
+  /**
+   * Koľko sa z tlače minulo doteraz: podľa vrstiev zo súboru (prof = layerProfile), inak podľa percent.
+   * state: { percent, layer }. Vráti { method, layer, totalLayers, percent, filaments: [{ id, frac, grams }] }.
+   */
+  function sliceProgress(slice, state, prof) {
+    if (!slice || !Array.isArray(slice.filaments)) return null;
+    const pct = Math.min(1, Math.max(0, num(state && state.percent) / 100));
+    const layer = Math.round(num(state && state.layer));
+    const useLayers = !!(prof && prof.f && prof.n && layer > 0);
+    const frac = f => {
+      const arr = useLayers ? prof.f[String(f.id)] : null;
+      if (!useLayers) return pct;
+      if (!arr) return 0; // tento filament sa v tlači podľa súboru nepoužíva
+      const L = Math.max(0, Math.min(arr.length - 1, layer));
+      return L >= arr.length - 1 && pct >= 0.999 ? 1 : ((L > 0 ? arr[L - 1] : 0) + arr[L]) / 2; // rozrobená vrstva ≈ polovica
+    };
+    return {
+      method: useLayers ? 'layers' : 'percent', layer, totalLayers: useLayers ? prof.n : Math.round(num(state && state.totalLayers)), percent: Math.round(pct * 1000) / 10,
+      filaments: slice.filaments.map(f => { const fr = frac(f); return { id: f.id, frac: fr, grams: Math.round(num(f.usedG) * fr * 10) / 10 }; })
     };
   }
 
-  return { computeJob, printerHours, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  /**
+   * Presun spotreby zo zle priradenej cievky na správnu (alebo na žiadnu, keď toId chýba).
+   * V zvolených záznamoch zmení cievku, gramy vráti pôvodnej cievke a odpočíta správnej
+   * (cievke, ktorá berie zostatok z AMS, sa neodpočítava) a prepočíta náklady. Mení d na mieste.
+   */
+  function moveSpoolUsage(d, fromId, toId, jobIds) {
+    const r1 = v => Math.round(v * 10) / 10;
+    const from = d.spools.find(s => s.id === fromId) || null;
+    const to = toId ? d.spools.find(s => s.id === toId) || null : null;
+    const toSynced = !!(to && to.rfid && to.syncRemain !== false);
+    let grams = 0, jobs = 0;
+    d.jobs.filter(j => jobIds.includes(j.id)).forEach(j => {
+      let hit = false;
+      (j.filaments || []).forEach(f => { if (f.spoolId === fromId) { f.spoolId = to ? to.id : null; hit = true; } });
+      const nd = [];
+      (j.deducted || []).forEach(x => {
+        if (x.spoolId !== fromId) { nd.push(x); return; }
+        hit = true;
+        const g = num(x.grams);
+        if (from) { from.remaining = r1(num(from.remaining) + g); if (from.status === 'empty' && from.remaining > 0) from.status = 'active'; }
+        grams += g;
+        if (to && !toSynced) { to.remaining = Math.max(0, r1(num(to.remaining) - g)); nd.push({ spoolId: to.id, grams: g }); }
+      });
+      if (!hit) return;
+      j.deducted = nd;
+      if (!to) j.needsReview = true;
+      j.cost = computeJob(j, { settings: d.settings, printer: (d.printers || []).find(p => p.id === j.printerId) || null, spools: d.spools });
+      jobs++;
+    });
+    return { grams: r1(grams), jobs };
+  }
+
+  return { computeJob, printerHours, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

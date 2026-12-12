@@ -67,10 +67,11 @@ function log(printer, text) {
 }
 
 /** Zhrnutie prebiehajúcej tlače pre okno – bez náhľadu (ten sa pošle zvlášť, raz). */
-function activeSummary(act) {
+function activeSummary(act, state) {
   if (!act) return null;
   const sl = act.slice;
   return {
+    progress: sl && state ? calc.sliceProgress(sl, state, sl.layers) : null,
     key: act.key, name: act.name, startedAt: act.startedAt, joinedMidPrint: !!act.joinedMidPrint,
     sliceState: act.sliceState || (act.sliceTried ? 'missing' : 'pending'),
     slice: sl ? { timeS: sl.timeS, weightG: sl.weightG, filaments: sl.filaments, source: sl.source || 'file' } : null,
@@ -117,7 +118,8 @@ function startConnection(printer) {
     if (now - (lastSent.get(printer.id) || 0) > 400) {
       lastSent.set(printer.id, now);
       updateTrayTitle();
-      send('printer:update', printer.id, conn.snapshot(), activeSummary(store.data.runtime.active[printer.id]));
+      const snap = conn.snapshot();
+      send('printer:update', printer.id, snap, activeSummary(store.data.runtime.active[printer.id], snap.state));
     }
   });
   conn.connect();
@@ -259,10 +261,14 @@ async function refreshPrinterHours(printerId, force) {
   if (hoursBusy.has(printerId)) return { ok: false, message: 'Hodiny sa práve načítavajú.' };
   hoursBusy.add(printerId);
   try {
-    const r = await cloud.printHours(p.serial);
+    const man = p.hoursManual && p.hoursManual.at ? p.hoursManual : null;
+    const r = await cloud.printHours(p.serial, man ? new Date(man.at).getTime() : null);
     store.mutate(d => {
       const x = d.printers.find(y => y.id === printerId);
-      if (x) x.hoursStats = { cloudHours: r.hours, cloudCount: r.count, cloudSince: r.since, fetchedAt: new Date().toISOString() };
+      if (!x) return;
+      x.hoursStats = { cloudHours: r.hours, cloudCount: r.count, cloudSince: r.since, fetchedAt: new Date().toISOString() };
+      // ručne zadaný stav: z cloudu len tlače po dátume zadania
+      if (man && x.hoursManual && x.hoursManual.at === man.at) Object.assign(x.hoursStats, { afterAt: man.at, afterHours: r.hoursAfter, afterCount: r.countAfter });
     }, 'printers');
     checkLifetime(printerId);
     return { ok: true, hours: r.hours, count: r.count };
@@ -277,7 +283,12 @@ function addJobHours(job) {
   if (!p || !p.hoursStats || !p.hoursStats.fetchedAt || !job.cost) return;
   store.mutate(d => {
     const x = d.printers.find(y => y.id === p.id);
-    if (x) x.hoursStats = Object.assign({}, x.hoursStats, { cloudHours: Math.round((Number(x.hoursStats.cloudHours) + Number(job.cost.hours || 0)) * 100) / 100, cloudCount: (x.hoursStats.cloudCount || 0) + 1 });
+    if (!x) return;
+    const h = Number(job.cost.hours || 0);
+    const st = Object.assign({}, x.hoursStats, { cloudHours: Math.round((Number(x.hoursStats.cloudHours) + h) * 100) / 100, cloudCount: (x.hoursStats.cloudCount || 0) + 1 });
+    const man = x.hoursManual;
+    if (man && st.afterAt === man.at && new Date(job.finishedAt || job.date).getTime() > new Date(man.at).getTime()) Object.assign(st, { afterHours: Math.round((Number(st.afterHours || 0) + h) * 100) / 100, afterCount: (st.afterCount || 0) + 1 });
+    x.hoursStats = st;
   }, 'printers');
 }
 
@@ -451,6 +462,15 @@ function registerIpc() {
     return saved;
   });
 
+  // Zle priradená cievka v AMS: presun spotreby vo zvolených záznamoch na správnu cievku
+  handle('jobs:moveSpool', (e, fromId, toId, jobIds) => {
+    let r = { grams: 0, jobs: 0 };
+    store.mutate(d => { r = calc.moveSpoolUsage(d, fromId, toId || null, Array.isArray(jobIds) ? jobIds : []); }, 'jobs');
+    store._emit('spools');
+    tracker.checkLowStock();
+    return Object.assign({ ok: true }, r);
+  });
+
   handle('job:remove', (e, id, opts) => {
     const old = store.get('jobs', id);
     if (old && opts && opts.restore && Array.isArray(old.deducted)) {
@@ -504,7 +524,7 @@ function registerIpc() {
     const out = {};
     store.data.printers.forEach(p => {
       const c = connections.get(p.id);
-      out[p.id] = { snap: c ? c.snapshot() : { id: p.id, status: 'disconnected', error: '' }, logs: logs.get(p.id) || [], active: activeSummary(store.data.runtime.active[p.id]) };
+      out[p.id] = { snap: c ? c.snapshot() : { id: p.id, status: 'disconnected', error: '' }, logs: logs.get(p.id) || [], active: activeSummary(store.data.runtime.active[p.id], c ? c.snapshot().state : null) };
     });
     return out;
   });
@@ -513,7 +533,8 @@ function registerIpc() {
     const p = store.get('printers', id);
     if (!p) return { ok: false, message: 'Tlačiareň neexistuje.' };
     const r = await tracker.retrySlice(p);
-    send('printer:update', id, (connections.get(id) || { snapshot: () => ({ id, status: 'disconnected', state: { ams: [] } }) }).snapshot(), activeSummary(store.data.runtime.active[id]));
+    const snap = (connections.get(id) || { snapshot: () => ({ id, status: 'disconnected', state: { ams: [] } }) }).snapshot();
+    send('printer:update', id, snap, activeSummary(store.data.runtime.active[id], snap.state));
     return r;
   });
   handle('watch:choose', async () => {
@@ -604,7 +625,7 @@ app.whenReady().then(() => {
   store.load();
   setupCloud();
   tracker = new JobTracker({
-    store, readPlug, fetchPrintFile, parse3mf: buf => parsers.parse3mf(buf), notify, makeThumb, log,
+    store, readPlug, fetchPrintFile, parse3mf: (buf, o) => parsers.parse3mf(buf, o), notify, makeThumb, log,
     fetchCloudInfo: (printer, act) => cloud.printInfo(printer, act), fetchImage,
     onJob: job => { send('job:auto', job); addJobHours(job); checkLifetime(job.printerId); }
   });

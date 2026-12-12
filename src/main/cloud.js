@@ -187,9 +187,9 @@ class BambuCloud {
    * Zoznam úloh sa stránkuje parametrom „after“ (id poslednej úlohy). Bežiaca tlač
    * (koniec do minúty od začiatku) sa nepočíta – pripočíta ju okno podľa živého stavu.
    */
-  async printHours(serial) {
+  async printHours(serial, afterMs) {
     const LIMIT = 100, MAX_PAGES = 50;
-    let after = null, seconds = 0, count = 0, since = null;
+    let after = null, seconds = 0, count = 0, since = null, secondsAfter = 0, countAfter = 0;
     const seen = new Set();
     for (let page = 0; page < MAX_PAGES; page++) {
       const q = `?deviceId=${encodeURIComponent(serial)}&limit=${LIMIT}` + (after !== null ? `&after=${encodeURIComponent(after)}` : '');
@@ -210,13 +210,14 @@ class BambuCloud {
         if (!(dur > 0)) return;
         seconds += dur; count++;
         if (start && (!since || start < since)) since = start;
+        if (afterMs && (end || start) > afterMs) { secondsAfter += dur; countAfter++; }
       });
       if (hits.length < LIMIT || !added) break;
       const last = hits[hits.length - 1];
       if (last.id === undefined || String(last.id) === String(after)) break;
       after = last.id;
     }
-    return { hours: Math.round(seconds / 36) / 100, count, since: since ? new Date(since).toISOString() : null };
+    return { hours: Math.round(seconds / 36) / 100, count, since: since ? new Date(since).toISOString() : null, hoursAfter: Math.round(secondsAfter / 36) / 100, countAfter };
   }
 
   /** Nájde úlohu zodpovedajúcu práve tlačenému súboru a vráti spotrebu po filamentoch. */

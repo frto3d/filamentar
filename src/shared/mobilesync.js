@@ -18,7 +18,7 @@
   const SNAPSHOT_KIND = 'filamentar-sklad';
   const CHANGES_KIND = 'filamentar-zmeny';
   // polia cievky, ktoré sa v mobile dajú meniť (zostatok sa rieši zvlášť)
-  const FIELDS = ['brand', 'material', 'subtype', 'colorName', 'colorHex', 'colorCode', 'colors', 'netWeight', 'tareWeight', 'price',
+  const FIELDS = ['brand', 'material', 'subtype', 'colorName', 'colorHex', 'colorCode', 'colors', 'netWeight', 'tareWeight', 'tareType', 'price',
     'purchaseDate', 'shop', 'shopUrl', 'location', 'lowThreshold', 'diameter', 'status', 'notes', 'noRebuy'];
   const SNAPSHOT_FIELDS = ['id', 'code', 'remaining', 'rfid', 'ams', 'created', 'updated'].concat(FIELDS);
   const round1 = v => Math.round(Number(v) * 10) / 10;

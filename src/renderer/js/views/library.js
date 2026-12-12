@@ -14,10 +14,13 @@
     },
 
     tiles(line, colors) {
+      const planned = FM.views.inventory.planned ? FM.views.inventory.planned() : [];
       return colors.map(c => {
         const i = line.colors.indexOf(c);
         const n = this.ownedCount(line, c);
-        return FM.swatchTile(c, i, `data-line="${U.esc(LIB.lineKey(line))}"`).replace('</button>', `${n ? `<span class="own" title="Máš na sklade">${n}×</span>` : ''}</button>`);
+        const me = { brand: line.brand, material: line.material, subtype: line.subtype, colorName: c.name, colorHex: c.hex, colorCode: c.code };
+        const plan = planned.filter(x => FM.views.inventory.sameFilament(x, me)).reduce((a, x) => a + (Number(x.qty) || 1), 0);
+        return FM.swatchTile(c, i, `data-line="${U.esc(LIB.lineKey(line))}"`).replace('</button>', `${n ? `<span class="own" title="Máš na sklade">${n}×</span>` : ''}${plan ? `<span class="own plan" title="V pláne nákupu: ${plan} ks">plán ${plan}×</span>` : ''}</button>`);
       }).join('');
     },
 

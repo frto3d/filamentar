@@ -87,9 +87,10 @@
     const head = `<div class="split"><h3>${U.esc(p.name || p.model)}</h3><span class="muted small">${U.esc(p.model)}</span></div>`;
     if (printing) {
       const lj = ui.liveJob(p);
-      return `${head}<div class="job" title="${U.esc(st.subtaskName)}">${U.esc(st.subtaskName || 'Tlač')}${lj && lj.slice ? `<span class="muted small" style="font-weight:500"> · ${U.grams(lj.slice.weightG)} · ${U.money(lj.cost.cost)}</span>` : ''}</div>
+      return `${head}<div class="job" title="${U.esc(st.subtaskName)}">${U.esc(st.subtaskName || 'Tlač')}</div>
         <div class="progress ${st.gcodeState === 'PAUSE' ? 'warn' : ''}"><i style="width:${st.percent || 0}%"></i></div>
-        <div class="split small"><span class="nowrap"><b>${st.percent || 0} %</b> · vrstva ${st.layer || 0}/${st.totalLayers || '?'}</span><span class="muted nowrap" title="${eta ? 'Hotovo o ' + U.time(eta) : ''}">${st.remainingMin ? U.duration(st.remainingMin) + (eta ? ' · do ' + U.time(eta) : '') : ''}</span></div>
+        <div class="split small"><span class="nowrap"><b>${st.percent || 0} %</b> · vrstva ${st.layer || 0}/${st.totalLayers || '?'}</span><span class="muted nowrap" title="${eta ? 'Hotovo ' + ui.endLabel(eta) : ''}">${st.remainingMin ? U.duration(st.remainingMin) + (eta ? ' · ' + ui.endLabel(eta, true) : '') : ''}</span></div>
+        ${lj && lj.slice ? `<div class="card-cost"><span>Doteraz <b>${U.grams(lj.now.gramsModel)}</b> · <b>${U.money(lj.nowCost)}</b></span><span class="muted">z ${U.grams(lj.all.gramsModel)} · ${U.money(lj.allCost)}</span></div>` : ''}
         ${ui.temps(st)}`;
     }
     if (done) {
@@ -137,7 +138,27 @@
         quantity: 1, runs: 1, prepMin: 0, postMin: 0, extras: []
       });
     }
-    return { act, slice, filaments, cost, printing, st, thumb: FM.state.thumbs[p.id] && act && FM.state.thumbs[p.id].key === act.key ? FM.state.thumbs[p.id].url : null };
+    // doteraz: podľa vrstiev zo súboru (počíta hlavný proces), inak podľa percent
+    let progress = null, now = null, all = null;
+    if (slice) {
+      progress = (act && act.progress) || FM.calc.sliceProgress(slice, st, null);
+      const elapsedMin = act.startedAt ? Math.max(0, (Date.now() - act.startedAt) / 60000) : 0;
+      const job = (grams, min) => FM.store.compute({ printerId: p.id, timeMin: min, startAt: act.startedAt ? new Date(act.startedAt).toISOString() : null,
+        filaments: filaments.map((f, i) => ({ spoolId: f.spool ? f.spool.id : '', material: f.type, colorHex: f.color, grams: grams(f, i) })), quantity: 1, runs: 1, prepMin: 0, postMin: 0, extras: [] });
+      now = job((f, i) => (progress && progress.filaments[i] ? progress.filaments[i].grams : 0), elapsedMin);
+      all = job(f => f.usedG, slice.timeS ? slice.timeS / 60 : elapsedMin + (st.remainingMin || 0));
+    }
+    const run = c => (c ? c.material + c.energy + c.machine : 0);
+    const eta = printing && st.remainingMin ? new Date(Date.now() + st.remainingMin * 60000) : null;
+    return { act, slice, filaments, cost, printing, st, progress, now, all, nowCost: run(now), allCost: run(all), eta, thumb: FM.state.thumbs[p.id] && act && FM.state.thumbs[p.id].key === act.key ? FM.state.thumbs[p.id].url : null };
+  };
+
+  /** Koniec tlače slovom: „dnes o 22:59“, „zajtra o 02:53“, „po 14. 12. o 08:30“. */
+  ui.endLabel = (d, short) => {
+    const t = new Date(), tm = new Date(); tm.setDate(t.getDate() + 1);
+    const day = d.toDateString() === t.toDateString() ? 'dnes' : d.toDateString() === tm.toDateString() ? 'zajtra'
+      : d.toLocaleDateString('sk-SK', { weekday: 'short' }) + ' ' + d.toLocaleDateString('sk-SK', { day: 'numeric', month: 'numeric' });
+    return day + (short ? ' ' : ' o ') + U.time(d);
   };
 
   ui.jobNowHtml = p => {
@@ -148,12 +169,31 @@
     if (act.startedAt) facts.push(`začiatok ${U.time(act.startedAt)}`);
     if (j.slice && j.slice.timeS) facts.push(`podľa slicera ${U.duration(j.slice.timeS / 60)}`);
     if (j.printing && st.remainingMin) facts.push(`zostáva ${U.duration(st.remainingMin)}`);
-    const src = j.slice ? (j.slice.source === 'cloud' ? 'z Bambu cloudu' : 'zo súboru v tlačiarni') : '';
+    if (j.eta) facts.push(`hotovo <b>${ui.endLabel(j.eta)}</b>`);
+    const src = j.slice ? (j.slice.source === 'cloud' ? 'podľa Bambu cloudu' : 'podľa súboru v tlačiarni') : '';
     let fil;
     if (j.slice) {
-      fil = `<div class="kv" style="margin-top:10px">${j.filaments.map(f => `<span class="k row" style="gap:6px"><span class="dot" style="background:${U.esc(f.color)}"></span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) + ' (' + f.spool.code + ')' : f.type + ' – bez priradenej cievky')}</span><span class="v">${U.grams(f.usedG)}</span>`).join('')}
-        <span class="k"><b>Spolu filament</b> <span class="muted small">${src}</span></span><span class="v">${U.grams(j.slice.weightG)}</span>
-        <span class="k"><b>Odhad nákladov tejto tlače</b></span><span class="v" style="color:var(--accent)">${U.money(j.cost.cost)}</span></div>`;
+      const pr = j.progress || { filaments: [] };
+      const rows = j.filaments.map((f, i) => {
+        const ln = j.now.lines[i], la = j.all.lines[i];
+        const fr = pr.filaments[i] ? pr.filaments[i].frac : 0;
+        const est = !f.spool ? ' <span class="muted small" title="Cena za kg podľa materiálu z Nastavení">(odhad)</span>' : '';
+        return `<div class="lc-row"><span class="lc-name"><span class="dot" style="background:${U.esc(f.color)}"></span><span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}${f.spool ? ` <span class="muted small">${U.esc(f.spool.code)}</span>` : ''}</span></span>
+          <span class="lc-now"><b>${U.grams(ln.grams)}</b> · ${U.money(ln.cost)}${est}<span class="lc-bar"><i style="width:${Math.round(Math.min(1, fr) * 100)}%"></i></span></span>
+          <span class="lc-all">${U.grams(la.grams)} · ${U.money(la.cost)}</span></div>`;
+      }).join('');
+      const how = pr.method === 'layers' ? `Doteraz podľa vrstiev zo súboru v tlačiarni (vrstva ${pr.layer} z ${pr.totalLayers}).` : `Doteraz podľa priebehu tlače (${U.fmt(pr.percent || 0, 0)} %)${j.slice.source === 'cloud' ? ' – Bambu cloud neposiela súbor s vrstvami' : ''}.`;
+      fil = `<div class="lc">
+        <div class="lc-head"><span>Filament</span><span>Doteraz</span><span>Celá tlač</span></div>${rows}
+        <div class="lc-row lc-total"><span>Spolu filament <span class="muted small">${src}</span></span><span><b>${U.grams(j.now.gramsModel)}</b> · ${U.money(j.now.material)}</span><span>${U.grams(j.all.gramsModel)} · ${U.money(j.all.material)}</span></div>
+        <div class="lc-sum">
+          <div><div class="result-label">Tlač ťa zatiaľ stojí</div><div class="lc-big">${U.money(j.nowCost)}</div>
+            <div class="muted small">filament ${U.money(j.now.material)} · elektrina ${U.money(j.now.energy)} · opotrebenie ${U.money(j.now.machine)}</div></div>
+          <div class="lc-right"><div class="result-label">Celá tlač (odhad)</div><div class="lc-big2">${U.money(j.allCost)}</div>
+            <div class="muted small">${U.grams(j.all.gramsModel)}${j.slice.timeS ? ' · ' + U.duration(j.slice.timeS / 60) : ''}</div>${j.eta ? `<div class="lc-end">Hotovo ${ui.endLabel(j.eta)}</div>` : ''}</div>
+        </div>
+        <div class="muted small">${how} Cena podľa ceny za kg priradenej cievky.</div>
+      </div>`;
     } else {
       const state = act.sliceState;
       const viaCloud = M.connectionOf(p) === 'cloud';
@@ -166,6 +206,21 @@
       <div style="min-width:0"><div class="result-label">Práve sa tlačí</div>
         <h3 style="margin:2px 0 2px">${U.esc(act.name || st.subtaskName || 'Tlač')}</h3>
         <div class="muted small">${facts.join(', ')}</div>${fil}</div></div>`;
+  };
+
+  /** Sila signálu Wi-Fi slovom: „Dobrý (−67 dBm)“, čiarky a farba. */
+  ui.wifiLevel = raw => {
+    const m = String(raw || '').match(/-?\d+/);
+    if (!m) return null;
+    const dbm = -Math.abs(Number(m[0]));
+    const lv = dbm > -55 ? [4, 'Výborný', 'good'] : dbm >= -67 ? [3, 'Dobrý', 'good'] : dbm >= -75 ? [2, 'Slabší', 'warn'] : dbm >= -80 ? [1, 'Slabý', 'bad'] : [1, 'Veľmi slabý', 'bad'];
+    return { dbm, bars: lv[0], label: lv[1], tone: lv[2] };
+  };
+  ui.wifiBars = (bars, tone) => `<svg class="wifi-bars ${tone}" viewBox="0 0 16 12" aria-hidden="true">${[0, 1, 2, 3].map(i => `<rect x="${i * 4}" y="${9 - i * 3}" width="3" height="${3 + i * 3}" rx="0.8" class="${i < bars ? 'on' : ''}"/>`).join('')}</svg>`;
+  ui.wifiStat = raw => {
+    const w = ui.wifiLevel(raw);
+    const tip = 'Sila signálu Wi-Fi tlačiarne. Čím bližšie k nule, tým lepšie: nad −55 dBm výborný, do −67 dobrý, do −75 slabší, do −80 slabý, nižšie veľmi slabý. Pri slabšom signáli môže sekať kamera a posielanie súborov trvá dlhšie – pomôže router alebo opakovač bližšie k tlačiarni.';
+    return `<div class="stat" title="${U.esc(tip)}"><div class="l">Sila signálu</div><div class="v">${w ? `${ui.wifiBars(w.bars, w.tone)} ${w.label} <small>(${String(w.dbm).replace('-', '−')} dBm)</small>` : '–'}</div></div>`;
   };
 
   ui.temps = st => {
@@ -201,7 +256,7 @@
     opts = opts || {};
     const s = selectedId ? FM.store.spool(selectedId) : null;
     const ph = opts.placeholder || 'Bez cievky (zadám materiál)';
-    return `<div class="sp-pick ${opts.cls || ''}" data-sp-pick data-ph="${U.esc(ph)}">
+    return `<div class="sp-pick ${opts.cls || ''}" data-sp-pick data-ph="${U.esc(ph)}"${opts.suggested && opts.suggested.length ? ` data-suggest="${U.esc(opts.suggested.join(','))}"` : ''}>
       <button type="button" class="input sp-trigger" data-sp-open aria-haspopup="listbox" aria-expanded="false" aria-label="Vybrať cievku">${s ? ui.spoolItemHtml(s) : `<span class="sp-sw sp-none"></span><span class="sp-main"><span class="sp-ph">${U.esc(ph)}</span></span>`}${FM.icons.down}</button>
       <input type="hidden" ${opts.name ? `name="${U.esc(opts.name)}"` : ''} ${opts.f ? `data-f="${U.esc(opts.f)}"` : ''} value="${U.esc(selectedId || '')}"></div>`;
   };
@@ -236,9 +291,14 @@
       const q = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
       const match = s => { const t = [s.brand, M.productName(s.material, s.subtype), s.material, s.colorName, s.code, s.colorCode, s.location].join(' ').toLowerCase(); return q.every(w => t.includes(w)); };
       const act = all.filter(s => s.status !== 'empty' && match(s)), empty = all.filter(s => s.status === 'empty' && match(s));
-      items = (q.length ? [] : [{ id: '', ph: true }]).concat(act, empty);
+      // návrhy (napr. cievky, ktoré sedia na slot AMS) navrchu
+      const sug = q.length ? [] : (wrap.dataset.suggest || '').split(',').map(id => act.find(s => s.id === id)).filter(Boolean);
+      const rest = act.filter(s => !sug.includes(s));
+      items = (q.length ? [] : [{ id: '', ph: true }]).concat(sug, rest, empty);
       let html = '';
       items.forEach((it, i) => {
+        if (sug.length && it === sug[0]) html += '<div class="sp-sep">Navrhnuté podľa slotu</div>';
+        if (sug.length && it === rest[0]) html += '<div class="sp-sep">Ostatné cievky</div>';
         if (it === empty[0]) html += '<div class="sp-sep">Prázdne cievky</div>';
         html += `<button type="button" class="sp-opt ${it.id === input.value ? 'sel' : ''} ${it.status === 'empty' ? 'is-empty' : ''}" role="option" data-i="${i}" aria-selected="${it.id === input.value}">${it.ph ? `<span class="sp-sw sp-none"></span><span class="sp-main"><span class="sp-ph">${U.esc(ph)}</span></span>` : ui.spoolItemHtml(it)}</button>`;
       });

@@ -79,6 +79,12 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   const ordered = (await call('data:get')).data.printers;
   assert.strictEqual(ordered.find(x => x.id === pids[pids.length - 1]).order, 0, 'poradie sa uloží');
   assert.strictEqual((await call('printer:refreshHours', pr2.id)).ok, false);
+  // presun spotreby medzi cievkami (zle priradený slot AMS) – bez záznamov nič nemení
+  const mv = await call('jobs:moveSpool', 'neexistuje', null, []);
+  assert.ok(mv.ok && mv.jobs === 0 && mv.grams === 0);
+  // ručne zadané natlačené hodiny sa uložia k tlačiarni
+  await call('item:upsert', 'printers', { id: pr2.id, hoursManual: { hours: 1250, at: new Date().toISOString() } });
+  assert.strictEqual((await call('data:get')).data.printers.find(x => x.id === pr2.id).hoursManual.hours, 1250);
   // offline súbor: jeden HTML so skladom a kalkulačkou, dáta vnútri, bez prístupových kódov tlačiarní
   await call('item:upsert', 'printers', { name: 'Offline test', model: 'P1S', ip: '192.168.1.50', accessCode: 'TAJNYKOD', serial: 'SN123', purchasePrice: 649, lifetimeHours: 5000, plug: { type: 'shelly', ip: '192.168.1.60' } });
   const offHtml = await call('offline:html');

@@ -70,13 +70,32 @@
   const POWER_CLASS_FALLBACK = { PLA: 1, PETG: 1, ABS: 1.45, PC: 1.4 };
 
   // Hmotnosť prázdnej cievky (g) – orientačné hodnoty, dajú sa upraviť pri každej cievke.
+  // Typ cievky = hmotnosť prázdnej cievky pri vážení. Refill Bambu Lab je prvý a pre nové cievky Bambu Lab predvolený.
   const SPOOL_TARES = [
-    { label: 'Bambu Lab – plastová cievka', grams: 250 },
-    { label: 'Bambu Lab – vysokoteplotná (sivá)', grams: 216 },
-    { label: 'Kartónová cievka (1 kg)', grams: 140 },
-    { label: 'Plastová cievka iného výrobcu', grams: 230 },
-    { label: 'Refill bez cievky', grams: 0 }
+    { key: 'bambu-refill', label: 'Bambu Lab – refill na opakovane použiteľnej cievke', grams: 250, bambu: true },
+    { key: 'bambu-refill-loose', label: 'Bambu Lab – refill bez cievky (váži sa samotný)', grams: 0, bambu: true },
+    { key: 'bambu-spool', label: 'Bambu Lab – filament s plastovou cievkou', grams: 250, bambu: true },
+    { key: 'bambu-ht', label: 'Bambu Lab – vysokoteplotná cievka (sivá)', grams: 216, bambu: true },
+    { key: 'cardboard', label: 'Kartónová cievka (1 kg)', grams: 140 },
+    { key: 'other', label: 'Plastová cievka iného výrobcu', grams: 230 }
   ];
+  /** Čo slot AMS hlási (materiál, rad, farba, profil, RFID) – zmena znamená inú cievku v slote. */
+  const slotSig = t => (t ? [materialBase(t.type), String(t.sub || '').trim().toLowerCase(), String(t.color || '').toUpperCase().slice(0, 7), t.profile || '', t.uid || ''].join('|') : '');
+  /** Názov slotu: „AMS 1·2“, „AMS HT 1“, „Externá“. */
+  const slotLabel = (unit, tray) => (String(unit) === 'ext' || String(tray) === '254' ? 'Externá' : Number(unit) >= 128 ? `AMS HT ${Number(unit) - 127}` : `AMS ${Number(unit) + 1}·${Number(tray) + 1}`);
+  const isBambu = brand => String(brand || '').trim().toLowerCase() === 'bambu lab';
+  /** Predvolený typ cievky pre novú cievku danej značky. */
+  const defaultTareType = brand => (isBambu(brand) ? 'bambu-refill' : '');
+  const tareByKey = key => SPOOL_TARES.find(t => t.key === key) || null;
+  /** Typ cievky: uložený, inak podľa hmotnosti, ak je jednoznačná. */
+  function tareTypeOf(spool) {
+    if (!spool) return '';
+    const g = Number(spool.tareWeight);
+    const saved = tareByKey(spool.tareType);
+    if (saved && saved.grams === g) return saved.key;
+    const m = SPOOL_TARES.filter(t => t.grams === g);
+    return m.length === 1 ? m[0].key : '';
+  }
 
   const BRANDS = ['Bambu Lab', 'Prusament', 'Polymaker', 'eSun', 'Sunlu', 'Elegoo', 'Jayo', 'Fiberlogy', 'Spectrum', 'Devil Design', 'Plasty Mladeč', 'Filament PM', 'Overture', 'Kingroon', 'Iný'];
 
@@ -202,7 +221,7 @@
   }
 
   return {
-    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, BRANDS, SUBTYPES, COLOR_PRESETS,
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
   };

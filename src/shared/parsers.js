@@ -106,6 +106,14 @@
       }
     }
 
+    // Spotreba po vrstvách z G-kódu (na priebežnú cenu počas tlače)
+    if (opts.layers) {
+      for (const p of out.plates) {
+        const gf = find(`Metadata/plate_${p.index}.gcode`);
+        if (gf) { try { p.layers = layerProfile(await zip.file(gf).async('string')); } catch (e) { p.layers = null; } }
+      }
+    }
+
     // Náhľady
     for (const p of out.plates) {
       const thumbName = find(`Metadata/plate_${p.index}.png`) || find(`Metadata/top_plate_${p.index}.png`);
@@ -126,6 +134,60 @@
       }
     }
     return out;
+  }
+
+  /**
+   * Koľko filamentu sa minie do konca každej vrstvy, pre každý filament zvlášť.
+   * Vrstvy podľa „M73 L“ (to isté číslo hlási tlačiareň), inak podľa „; CHANGE_LAYER“.
+   * Výsledok { n: počet vrstiev, f: { '1': [podiel na konci vrstvy 0..n] } } – podiel 0..1 z celkovej spotreby filamentu.
+   */
+  function layerProfile(text) {
+    const len = text.length;
+    const hasM73 = text.indexOf('\nM73 L') >= 0;
+    let pos = 0, tool = 0, layer = 0, abs = false, lastE = 0;
+    const cur = {};
+    const marks = [];
+    const mark = L => { if (L > layer) { for (let i = layer + 1; i <= L; i++) marks[i] = Object.assign({}, cur); layer = L; } };
+    const addE = v => { cur[tool] = (cur[tool] || 0) + v; };
+    while (pos < len) {
+      let end = text.indexOf('\n', pos); if (end < 0) end = len;
+      const c0 = text.charCodeAt(pos);
+      if (c0 === 71) { // G
+        const c1 = text.charCodeAt(pos + 1), c2 = text.charCodeAt(pos + 2);
+        if (c1 >= 48 && c1 <= 51 && (c2 === 32 || c2 === 13 || pos + 2 >= end)) {
+          const semi = text.indexOf(';', pos); const stop = semi >= 0 && semi < end ? semi : end;
+          const ei = text.indexOf('E', pos + 2);
+          if (ei >= 0 && ei < stop) { const v = parseFloat(text.slice(ei + 1, Math.min(stop, ei + 16))); if (!isNaN(v)) { if (abs) { addE(v - lastE); lastE = v; } else addE(v); } }
+        } else if (c1 === 57 && c2 === 50) { // G92
+          const semi = text.indexOf(';', pos); const stop = semi >= 0 && semi < end ? semi : end;
+          const ei = text.indexOf('E', pos + 3);
+          if (ei >= 0 && ei < stop) { const v = parseFloat(text.slice(ei + 1, Math.min(stop, ei + 16))); if (!isNaN(v)) lastE = v; }
+        }
+      } else if (c0 === 77) { // M
+        if (text.startsWith('M82', pos) && !/\d/.test(text[pos + 3] || '')) abs = true;
+        else if (text.startsWith('M83', pos) && !/\d/.test(text[pos + 3] || '')) abs = false;
+        else if (hasM73 && text.startsWith('M73 L', pos)) { const L = parseInt(text.slice(pos + 5, end), 10); if (L > 0) mark(L); }
+      } else if (c0 === 84) { // T – výmena filamentu
+        const n = parseInt(text.slice(pos + 1, end), 10);
+        if (n >= 0 && n < 64) tool = n;
+      } else if (c0 === 59 && !hasM73 && text.startsWith('; CHANGE_LAYER', pos)) mark(layer + 1);
+      pos = end + 1;
+    }
+    const n = layer;
+    if (!n) return null;
+    const f = {};
+    Object.keys(cur).forEach(t => {
+      const total = cur[t];
+      if (!(total > 0.5)) return;
+      const arr = []; let max = 0;
+      for (let L = 0; L <= n; L++) {
+        const at = L < n ? (marks[L + 1] || {})[t] || 0 : total;
+        max = Math.max(max, Math.min(1, Math.max(0, at / total)));
+        arr.push(Math.round(max * 1000) / 1000);
+      }
+      f[String(Number(t) + 1)] = arr;
+    });
+    return Object.keys(f).length ? { n, f } : null;
   }
 
   function splitList(v) {
@@ -185,5 +247,5 @@
     return { kind: 'gcode', timeS, weightG, filaments, slicer };
   }
 
-  return { parse3mf, parseGcodeText, parseSliceInfo, parseDuration, normColor };
+  return { parse3mf, parseGcodeText, layerProfile, parseSliceInfo, parseDuration, normColor };
 });

@@ -23,19 +23,23 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Vizuálna cievka, ktorej návin zodpovedá zostatku. Filtre, vyhľadávanie, zoradenie (aj podľa výrobcu), súhrn podľa materiálu a hodnota zásob.
 - Odváženie cievky (od hmotnosti na váhe sa odpočíta prázdna cievka), záznam sušenia aj s cenou elektriny.
 - Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej. Tlačidlo „Nekupovať znova“ cievku zo zoznamu a z upozornení vyradí (dá sa vrátiť).
-- Štítky s QR kódom na cievky.
+- Plánovaný nákup: filament, ktorý ešte nemáš, si naplánuješ v nákupnom zozname („Naplánovať filament“), v Knižnici filamentov alebo vo formulári novej cievky („Naplánovať nákup“) – výrobca, materiál, variant, farba, počet kusov a približná cena. „Kúpené → do skladu“ založí cievky s rovnakými údajmi; pri čiastočnom nákupe zvyšok ostane v pláne. Knižnica naplánované farby označí.
+- Typ cievky pri vážení: Bambu Lab refill je prvý a pre nové cievky Bambu Lab predvolený (na opakovane použiteľnej cievke 250 g, samotný 0 g).
+- Štítky s QR kódom na cievky, farebný krúžok sa vytlačí vždy (aj viacfarebný).
 
 **Tlačiarne Bambu Lab (A1, A1 mini, A2L, P1P, P1S, P2S, P3C, X1, X1C, X1E, X2D, H2S, H2D, H2C, H3C)**
 - Pripojenie cez Bambu účet (ako Bambu Studio, na tlačiarni netreba nič prepínať) alebo priamo v sieti.
 - Živý stav: percentá, vrstvy, čas do konca, teploty, rýchlosť, svetlo, hlásenia HMS.
-- Panel „Práve sa tlačí“: názov tlače, čas zo slicera, koľko zostáva, koľko gramov ktorého filamentu tlač spotrebuje, z ktorej cievky a odhad nákladov. Spotreba sa číta z Bambu cloudu (pri pripojení cez účet) alebo zo súboru v tlačiarni (pri pripojení v sieti) chvíľu po začiatku tlače.
+- Panel „Práve sa tlačí“: názov tlače, čas zo slicera, koľko zostáva a kedy bude hotová (dnes / zajtra / deň a dátum). Pri každom filamente koľko sa už minulo a za koľko a koľko bude za celú tlač, súhrn „Tlač ťa zatiaľ stojí“ (filament, elektrina, opotrebenie) a odhad celej tlače. Doteraz sa počíta podľa vrstiev zo súboru v tlačiarni (aj pri viacfarebnej tlači), pri pripojení len cez Bambu cloud podľa percent. Skrátene aj na karte tlačiarne na Prehľade.
 - Ilustrácia tlačiarne, v ktorej rastie výtlačok vo farbe práve používaného filamentu, a obsah AMS so zostatkami. P3C a H3C majú nakreslený zásobník nástrojov vo farbách filamentov.
 - Pri pripojení priamo v sieti aj kamera (A1 a P1 priamo, X1 / P2S / P3C / X2D / H2 / H3C cez ffmpeg) a ovládanie: pozastaviť, pokračovať, zastaviť (s potvrdením), svetlo a rýchlosť.
 - Automatický záznam každej tlače: po skončení vytvorí záznam v histórii s presnou spotrebou zo súboru v tlačiarni, spočíta náklady a odpočíta filament z priradených cievok. Zlyhané a zrušené tlače účtuje podľa toho, kam sa dostali.
-- Originálne Bambu cievky s RFID sa spárujú a ich zostatok sa preberá z AMS.
+- Originálne Bambu cievky s RFID sa spárujú a ich zostatok sa preberá z AMS. Novú cievku v AMS aplikácia sama nájde v sklade (RFID podľa radu a kódu farby, bez RFID podľa materiálu a farby nastavenej pre slot): keď sedí jediná, priradí ju a dá vedieť, keď viac, navrhne ich. Keď sa cievka v slote vymení alebo vyberie, staré priradenie zruší.
+- Priradenie slotu AMS sa dá kedykoľvek zmeniť alebo zrušiť (klik na kód cievky v slote, v Sklade „Odpojiť“). Pri zmene ponúkne presun už odpočítanej spotreby zo zlej cievky na správnu.
+- Sila signálu Wi-Fi slovom: napríklad „Dobrý (−67 dBm)“.
 - Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
 - Poradie tlačiarní si nastavíš potiahnutím alebo šípkami v Tlačiarňach. Platí všade v aplikácii.
-- Odpracované hodiny: pri pripojení cez Bambu účet sa sčítajú z celej histórie tlačí v Bambu cloude (aj spred používania Filamentára), inak z Histórie Filamentára. Pripočíta sa bežiaca tlač a ručná oprava. Ukáže sa zostávajúca životnosť a pri 90 % príde upozornenie.
+- Odpracované hodiny: pri pripojení cez Bambu účet sa sčítajú z celej histórie tlačí v Bambu cloude (aj spred používania Filamentára), inak z Histórie Filamentára. Pripočíta sa bežiaca tlač a ručná oprava. Stav sa dá zadať aj ručne (napr. z tlačiarne) – odvtedy sa pripočítavajú len nové tlače. Ukáže sa zostávajúca životnosť a pri 90 % príde upozornenie.
 - Upozornenia na koniec tlače, chyby a dochádzajúci filament. Po zatvorení okna beží ďalej v lište.
 
 **Navigácia**: tlačidlo Späť vráti na predchádzajúcu obrazovku na to isté miesto (napríklad zo Skladu do Kalkulačky a späť ku tej istej cievke). Funguje aj Alt+← a bočné tlačidlo myši. Každá obrazovka si pamätá, kde bola posunutá.

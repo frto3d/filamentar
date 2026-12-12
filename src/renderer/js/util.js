@@ -105,7 +105,7 @@
     back.innerHTML = `<div class="modal ${wide ? 'wide' : ''}" role="dialog" aria-modal="true" aria-label="${U.esc(title)}">
       <div class="modal-head"><h2>${U.esc(title)}</h2><button class="btn ghost icon" data-x aria-label="Zavrieť">${FM.icons.x}</button></div>
       <div class="modal-body">${body || ''}</div>
-      <div class="modal-foot">${(actions || []).map((a, i) => `<button class="btn ${a.kind || ''} ${a.left ? 'left' : ''}" data-a="${i}">${a.icon ? FM.icons[a.icon] : ''}${U.esc(a.label)}</button>`).join('')}</div>
+      <div class="modal-foot">${(actions || []).map((a, i) => `<button class="btn ${a.kind || ''} ${a.left ? 'left' : ''}" data-a="${i}"${a.title ? ` title="${U.esc(a.title)}"` : ''}>${a.icon ? FM.icons[a.icon] : ''}${U.esc(a.label)}</button>`).join('')}</div>
     </div>`;
     root.appendChild(back);
     const el = back.querySelector('.modal');

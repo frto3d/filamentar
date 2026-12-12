@@ -560,7 +560,8 @@ table.list td.num, table.list th.num { text-align: right; }
   .labels { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4mm; }
   .label { border: 0.3mm solid #000; border-radius: 2mm; padding: 3mm; display: grid; grid-template-columns: 22mm 1fr; gap: 3mm; break-inside: avoid; height: 32mm; }
   .label .qr svg { width: 22mm; height: 22mm; }
-  .label .sw { width: 8mm; height: 8mm; border-radius: 50%; border: 0.3mm solid #000; display: inline-block; vertical-align: middle; margin-right: 2mm; }
+  .label { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .label .sw { width: 8mm; height: 8mm; display: inline-block; vertical-align: middle; margin-right: 2mm; }
   .label .c { font-weight: 700; font-size: 11pt; }
   .label .n { font-size: 10pt; }
   .label .d { font-size: 8pt; }
@@ -657,3 +658,39 @@ table.list td.num, table.list th.num { text-align: right; }
 ::-webkit-scrollbar { width: 11px; height: 11px; }
 ::-webkit-scrollbar-thumb { background: var(--line-strong); border-radius: 8px; border: 3px solid var(--bg); }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Sila signálu Wi-Fi */
+.wifi-bars { width: 16px; height: 12px; vertical-align: -1px; margin-right: 2px; }
+.wifi-bars rect { fill: var(--line); }
+.wifi-bars.good rect.on { fill: var(--good, #1f9d55); }
+.wifi-bars.warn rect.on { fill: var(--warn, #d97706); }
+.wifi-bars.bad rect.on { fill: var(--bad, #d93025); }
+
+/* Slot AMS: priradená cievka je tlačidlo na zmenu */
+.tray-spool { cursor: pointer; border: 0; font: inherit; display: inline-flex; align-items: center; gap: 4px; }
+.tray-spool .ic, .tray-spool svg { width: 12px; height: 12px; opacity: .7; }
+.tray-spool:hover { filter: brightness(.95); }
+.tray-spool:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Priebežná cena počas tlače */
+.lc { margin-top: 14px; display: grid; gap: 8px; font-size: 14px; }
+.lc-head, .lc-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 170px) minmax(110px, 130px); gap: 12px; align-items: center; }
+.lc-head { font-size: 12px; color: var(--ink-3); font-weight: 500; border-bottom: 1px solid var(--line); padding-bottom: 4px; }
+.lc-head span:nth-child(n+2), .lc-row > span:nth-child(n+2) { text-align: right; }
+.lc-name { display: flex; gap: 8px; align-items: center; min-width: 0; color: var(--ink-2); }
+.lc-name > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lc-all { color: var(--ink-3); }
+.lc-bar { display: block; height: 4px; background: var(--panel-3); border-radius: 999px; margin-top: 4px; overflow: hidden; }
+.lc-bar i { display: block; height: 100%; background: var(--accent); }
+.lc-total { border-top: 1px solid var(--line); padding-top: 6px; font-weight: 500; }
+.lc-sum { display: flex; justify-content: space-between; gap: 16px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-top: 4px; }
+.lc-big { font-size: 26px; font-weight: 700; color: var(--accent); line-height: 1.2; }
+.lc-big2 { font-size: 20px; font-weight: 600; line-height: 1.3; }
+.lc-right { text-align: right; }
+.lc-end { margin-top: 6px; font-weight: 600; font-size: 14px; }
+.card-cost { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; margin: 8px 0 4px; }
+@media (max-width: 900px) { .lc-head, .lc-row { grid-template-columns: minmax(0, 1fr) auto; } .lc-head span:last-child, .lc-row > span:last-child { display: none; } }
+
+/* Knižnica: farba v pláne nákupu */
+.sw-tile .own.plan { top: auto; bottom: 4px; right: 5px; color: var(--warn); font-weight: 600; }
+.sw-tile .own + .own.plan { bottom: 4px; }
