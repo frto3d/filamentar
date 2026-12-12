@@ -4,7 +4,7 @@
   "version": "1.3.0",
   "description": "Náklady na 3D tlač, sklad filamentov a živé napojenie na Bambu Lab tlačiarne",
   "main": "src/main/main.js",
-  "author": "frto3d",
+  "author": "FRTO3D",
   "license": "UNLICENSED",
   "private": true,
   "dependencies": {
@@ -33,7 +33,7 @@
   "build": {
     "appId": "sk.filamentar.app",
     "productName": "Filamentár",
-    "copyright": "Copyright © 2026 frto3d. Všetky práva vyhradené.",
+    "copyright": "Copyright © 2026 FRTO3D. Všetky práva vyhradené.",
     "directories": {
       "buildResources": "build",
       "output": "dist"

@@ -130,4 +130,4 @@ Protokol tlačiarní vychádza z komunitnej dokumentácie [OpenBambuAPI](https:/
 
 ## Licencia
 
-Copyright © 2026 frto3d. Všetky práva vyhradené. Kód je zverejnený len na nahliadnutie, podmienky sú v súbore [LICENSE](LICENSE). Chybu nahlásiš v záložke [Issues](../../issues).
+Copyright © 2026 FRTO3D. Všetky práva vyhradené. Kód je zverejnený len na nahliadnutie, podmienky sú v súbore [LICENSE](LICENSE). Chybu nahlásiš v záložke [Issues](../../issues).
