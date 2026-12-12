@@ -11,6 +11,7 @@
 
     render(root) {
       this.root = root;
+      const W = !!window.api.isWeb;
       const s = FM.store.settings();
       const t = s.tariff;
       const mats = M.materialTable(s);
@@ -55,11 +56,11 @@
           </div>
         </div>
 
-        <div class="panel"><div class="panel-head"><h2>${FM.icons.file}Súbory zo slicera</h2></div>
+${W ? '' : `        <div class="panel"><div class="panel-head"><h2>${FM.icons.file}Súbory zo slicera</h2></div>
           <p class="muted small">Vyber priečinok, kam ukladáš narezané súbory. V Bambu Studiu po narezaní použi <b>File → Export → Export plate sliced file</b> (v Orca Sliceri podobne) a ulož ho sem. Filamentár ho hneď prečíta a ukáže čas, spotrebu filamentu a cenu, ešte pred tlačou.</p>
           <div class="row wrap section-gap"><span class="badge ${s.watchFolder ? 'good' : ''}" style="max-width:520px;overflow:hidden;text-overflow:ellipsis">${s.watchFolder ? U.esc(s.watchFolder) : 'Priečinok nie je nastavený'}</span>
             <button class="btn" data-watch-choose>${FM.icons.folder}${s.watchFolder ? 'Zmeniť priečinok' : 'Vybrať priečinok'}</button>${s.watchFolder ? '<button class="btn ghost" data-watch-clear>Prestať sledovať</button>' : ''}</div>
-        </div>
+        </div>`}
 
         <div class="panel"><div class="panel-head"><h2>Materiály</h2><span class="muted small">Predvolená cena sa použije, keď filament nemá priradenú cievku.</span></div>
           <table class="list"><thead><tr><th>Materiál</th><th>Hustota (g/cm³)</th><th>Predvolená cena za kg</th><th>Príkon tlačiarne ako pri</th><th>Teploty</th></tr></thead><tbody>
@@ -83,15 +84,20 @@
           </div>
         </div>
 
-        <div class="panel"><div class="panel-head"><h2>${FM.icons.refresh}Aktualizácie</h2></div><div data-upd>${this.updateHtml()}</div></div>
+        ${W ? `<div class="panel"><div class="panel-head"><h2>${FM.icons.wifi}Tento tablet</h2></div>
+          <p class="muted small">Si pripojený k Filamentáru v počítači. Všetky zmeny sa ukladajú tam a hneď ich vidíš aj na ostatných zariadeniach. Aplikácia v počítači musí byť spustená (stačí v lište).</p>
+          <p class="muted small">Tip: Filamentár si pridaj na plochu. V Safari: Zdieľať → Pridať na plochu. V Chrome: menu ⋮ → Pridať na plochu.</p>
+          <div class="row section-gap"><button class="btn danger" data-web-forget>Odpojiť tento tablet</button></div></div>`
+        : `<div class="panel"><div class="panel-head"><h2>${FM.icons.wifi}Prístup z tabletu a mobilu</h2></div><div data-web>${this.webHtml(null)}</div></div>
+        <div class="panel"><div class="panel-head"><h2>${FM.icons.refresh}Aktualizácie</h2></div><div data-upd>${this.updateHtml()}</div></div>`}
 
         <div class="panel"><div class="panel-head"><h2>${FM.icons.folder}Dáta a záloha</h2></div>
-          <p class="muted small">Všetko je uložené len v tomto počítači${app.dataPath ? `: <code>${U.esc(app.dataPath)}</code>` : ''}. Aplikácia si každý deň robí zálohu a posledných 14 si nechá.</p>
+          <p class="muted small">${W ? 'Dáta sú uložené vo Filamentári v počítači. Zálohu si môžeš stiahnuť aj sem, obnoviť ju dokážeš len v počítači.' : `Všetko je uložené len v tomto počítači${app.dataPath ? `: <code>${U.esc(app.dataPath)}</code>` : ''}. Aplikácia si každý deň robí zálohu a posledných 14 si nechá.`}</p>
           <div class="row wrap section-gap">
-            <button class="btn" data-backup>${FM.icons.download}Exportovať zálohu</button>
-            <button class="btn" data-restore>${FM.icons.upload}Obnoviť zo zálohy</button>
+            <button class="btn" data-backup>${FM.icons.download}${W ? 'Stiahnuť zálohu' : 'Exportovať zálohu'}</button>
+            ${W ? '' : `<button class="btn" data-restore>${FM.icons.upload}Obnoviť zo zálohy</button>`}
             ${window.api.isDesktop ? `<button class="btn" data-folder>${FM.icons.folder}Otvoriť priečinok s dátami</button>` : ''}
-            ${hasDemo ? `<button class="btn danger" data-clear-demo>${FM.icons.trash}Odstrániť ukážkové dáta</button>` : ''}
+            ${hasDemo && !W ? `<button class="btn danger" data-clear-demo>${FM.icons.trash}Odstrániť ukážkové dáta</button>` : ''}
           </div>
           <p class="muted tiny section-gap">Filamentár ${U.esc(app.version || '')}. Copyright © 2026 FRTO3D. Príkon tlačiarní podľa Bambu Lab Wiki, protokol tlačiarní podľa komunitnej dokumentácie OpenBambuAPI.</p>
         </div>
@@ -117,6 +123,55 @@
           ${u.notes && (u.state === 'ready' || u.state === 'available') ? `<div class="note small" style="margin-top:8px;white-space:pre-line">${U.esc(u.notes)}</div>` : ''}</div>
         <div class="row" style="align-self:flex-start">${u.state === 'ready' ? `<button class="btn primary" data-update-install>${FM.icons.refresh}Reštartovať a aktualizovať</button>` : u.state === 'available' ? `<button class="btn primary" data-update-install>${FM.icons.download}Stiahnuť</button>` : u.state === 'dev' ? '' : u.state === 'off' ? `<button class="btn" data-update-install>${FM.icons.download}Stránka s verziami</button>` : `<button class="btn" data-update-check ${u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>${FM.icons.refresh}Skontrolovať teraz</button>`}</div></div>
         ${u.hasToken ? `<div class="row section-gap small"><span class="muted grow">V aplikácii je uložený kľúč na aktualizácie z GitHubu. Repozitár je verejný, takže ho netreba.</span><button class="btn sm danger" data-upd-token-del>Odstrániť kľúč</button></div>` : ''}`;
+    },
+    // ---------- prístup z tabletu (len v počítači) ----------
+    webHtml(st) {
+      if (!st) return '<p class="muted small">Načítavam…</p>';
+      const on = st.enabled;
+      const urls = st.urls || [];
+      const main = urls.find(u => !u.virtual) || urls[0];
+      let body = `<p class="muted small">Filamentár otvoríš v prehliadači tabletu alebo mobilu v rovnakej Wi-Fi sieti: na iPade, Androide aj na inom počítači. Dáta zostávajú v tomto počítači. Počítač musí byť zapnutý a Filamentár spustený, stačí v lište.</p>
+        <label class="check section-gap"><input type="checkbox" data-web-on ${on ? 'checked' : ''}> Zapnúť prístup z tabletu a mobilu</label>`;
+      if (on && st.error) body += `<div class="note warn small section-gap">${U.esc(st.error)}</div>`;
+      if (on && st.running && main) {
+        body += `<div class="web-share section-gap">
+          <div class="qr" data-web-qr aria-label="QR kód na spárovanie tabletu"></div>
+          <div class="stack">
+            <div><b>Naskenuj QR kód fotoaparátom tabletu.</b><div class="muted small">Otvorí sa Filamentár už spárovaný s týmto počítačom.</div></div>
+            <div class="kv"><span class="k">Adresa</span><span class="v"><code>${U.esc(main.url)}</code></span>
+              ${urls.filter(u => u !== main).map(u => `<span class="k muted">${U.esc(u.name)}</span><span class="v"><code>${U.esc(u.url)}</code></span>`).join('')}
+              <span class="k">Prístupový kľúč</span><span class="v"><code data-web-key>${U.esc(st.key || '')}</code></span>
+              <span class="k">Pripojené zariadenia</span><span class="v">${st.clients || 0}</span></div>
+            <div class="row wrap"><button class="btn sm" data-web-copy>${FM.icons.copy}Kopírovať odkaz</button><button class="btn sm danger" data-web-newkey>${FM.icons.refresh}Nový kľúč (odpojí všetky zariadenia)</button></div>
+          </div></div>
+          <p class="muted small section-gap">Ak sa tablet nevie pripojiť, Windows sa pri prvom zapnutí pýta na bránu firewall. Povoľ v nej <b>Súkromné siete</b> pre Filamentár. Prístup funguje len v domácej sieti, z internetu nie.</p>`;
+      } else if (on && !st.error) body += '<p class="muted small section-gap">Spúšťam…</p>';
+      if (on && !urls.length) body += '<div class="note warn small section-gap">Počítač nie je pripojený do žiadnej domácej siete.</div>';
+      body += `<details class="more section-gap"><summary>${FM.icons.chevron}Port</summary><div class="more-body row"><input class="input" data-web-port data-num value="${st.port}" style="width:120px" aria-label="Port"><button class="btn sm" data-web-port-save>Uložiť port</button><span class="muted small">Predvolený je 8765.</span></div></details>`;
+      return body;
+    },
+    async loadWeb() {
+      const box = this.root && this.root.querySelector('[data-web]');
+      if (!box || !window.api.webStatus) return;
+      const render = async st => {
+        this.webState = st;
+        box.innerHTML = this.webHtml(st);
+        const qr = box.querySelector('[data-web-qr]');
+        if (qr && st.pairUrl) qr.innerHTML = await window.api.qrSvg(st.pairUrl);
+      };
+      await render(await window.api.webStatus());
+      if (!this.webBound) {
+        this.webBound = true;
+        if (window.api.onWebStatus) window.api.onWebStatus(st => { const b = this.root && this.root.querySelector('[data-web]'); if (b && !b.contains(document.activeElement)) { this.webState = st; this.loadWeb(); } });
+      }
+      box.onchange = async e => {
+        if (e.target.matches('[data-web-on]')) { box.querySelector('[data-web-on]').disabled = true; await render(await window.api.webSet({ enabled: e.target.checked })); }
+      };
+      box.onclick = async e => {
+        if (e.target.closest('[data-web-copy]')) { try { await navigator.clipboard.writeText(this.webState.pairUrl); U.toast('Odkaz skopírovaný', 'Pošli si ho do tabletu, napríklad e-mailom.', 'good'); } catch (err) { U.toast('Kopírovanie zlyhalo', '', 'bad'); } }
+        if (e.target.closest('[data-web-newkey]')) { if (await U.confirm('Vytvoriť nový prístupový kľúč? Všetky spárované tablety a mobily sa odpoja a bude treba znova naskenovať QR kód.', { danger: true, okLabel: 'Nový kľúč' })) { await render(await window.api.webNewKey()); U.toast('Nový kľúč vytvorený', 'Naskenuj nový QR kód.', 'good'); } }
+        if (e.target.closest('[data-web-port-save]')) { const st = await window.api.webSet({ port: U.n(box.querySelector('[data-web-port]').value) }); await render(st); if (st.error) U.toast('Port sa nezmenil', st.error, 'bad'); else U.toast('Port uložený', String(st.port), 'good'); }
+      };
     },
     onUpdate() { const el = this.root && this.root.querySelector('[data-upd]'); if (el) el.innerHTML = this.updateHtml(); },
 
@@ -158,7 +213,10 @@
         U.toast('Nastavenie uložené');
       });
       root.querySelector('[data-backup]').addEventListener('click', async () => { const r = await window.api.exportBackup(); if (r && r.ok) U.toast('Záloha uložená', r.path || '', 'good'); });
-      root.querySelector('[data-restore]').addEventListener('click', () => FM.restoreBackup());
+      const rs = root.querySelector('[data-restore]'); if (rs) rs.addEventListener('click', () => FM.restoreBackup());
+      const fg = root.querySelector('[data-web-forget]');
+      if (fg) fg.addEventListener('click', async () => { if (await U.confirm('Odpojiť tento tablet? Na nové spárovanie bude treba znova naskenovať QR kód.', { okLabel: 'Odpojiť' })) window.api._web.forget(); });
+      this.loadWeb();
       const f = root.querySelector('[data-folder]'); if (f) f.addEventListener('click', () => window.api.openDataFolder());
       const cd = root.querySelector('[data-clear-demo]');
       if (cd) cd.addEventListener('click', async () => {

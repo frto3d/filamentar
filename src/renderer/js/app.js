@@ -44,7 +44,7 @@
     const review = FM.store.jobs().filter(j => j.needsReview).length;
     document.getElementById('sidebar').innerHTML = `
       <div class="brand">${FM.logoSvg(36)}<span class="brand-name">Filamentár</span></div>
-      ${window.api.isDesktop ? '' : '<div class="note info small" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
+ ${window.api.isDesktop || window.api.isWeb ? '' : '<div class="note info small" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
       <nav class="nav">${NAV.map(([k, l, i]) => `<button class="${k === current ? 'active' : ''}" data-go="${k}">${FM.icons[i]}<span>${l}</span>${k === 'inventory' && low ? `<span class="count" title="Treba dokúpiť">${low}</span>` : ''}${k === 'history' && review ? `<span class="count" title="Na kontrolu" style="background:var(--warn)">${review}</span>` : ''}</button>`).join('')}</nav>
       <div data-update>${updateBox()}</div>
       <div class="side-printers" data-side-printers>${sidePrinters()}</div>

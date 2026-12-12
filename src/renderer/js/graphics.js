@@ -226,13 +226,14 @@
   FM.charts.bars = (data, opts) => {
     opts = opts || {};
     const w = 560, h = opts.height || 200, padL = 46, padB = 24, padT = 10;
-    const max = Math.max(1e-9, ...data.map(d => d.value));
-    const step = niceStep(max / 4);
+    const raw = Math.max(0, ...data.map(d => Number(d.value) || 0));
+    const max = raw > 0 ? raw : 4; // bez dát os 0 – 4, nie čiary nad grafom
+    const step = Math.max(opts.minStep === undefined ? 1 : opts.minStep, niceStep(max / 4)); // popisy osi sa nezopakujú
     const top = Math.ceil(max / step) * step;
     const bw = (w - padL) / data.length;
     const barW = Math.min(36, bw * 0.6);
     let grid = '';
-    for (let v = 0; v <= top + 1e-9; v += step) {
+    for (let v = 0; v <= top * (1 + 1e-9); v += step) {
       const y = padT + (h - padT - padB) * (1 - v / top);
       grid += `<line class="gridline" x1="${padL}" x2="${w}" y1="${y}" y2="${y}"/><text class="axis" x="${padL - 8}" y="${y + 4}" text-anchor="end">${U.esc(opts.fmtAxis ? opts.fmtAxis(v) : U.fmt(v))}</text>`;
     }

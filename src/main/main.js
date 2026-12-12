@@ -17,6 +17,7 @@ const { readPlug } = require('./plug');
 const { JobTracker } = require('./tracker');
 const { BambuCloud, REGIONS } = require('./cloud');
 const { setupUpdater } = require('./updater');
+const { WebServer, lanAddresses, newKey } = require('./webserver');
 
 const isMac = process.platform === 'darwin';
 
@@ -43,6 +44,40 @@ if (process.platform === 'win32') app.setAppUserModelId('sk.filamentar.app');
 
 function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+  if (web) web.broadcast(channel, args);
+}
+
+// obsluhy volaní z okna – rovnaké používa aj prístup z tabletu (len povolené)
+const handlers = new Map();
+function handle(channel, fn) { handlers.set(channel, fn); ipcMain.handle(channel, fn); }
+
+// ---------- Prístup z tabletu a mobilu ----------
+let web = null;
+function webConfig() { return Object.assign({ enabled: false, port: 8765 }, store.data.settings.webAccess || {}); }
+function webStatus() {
+  const cfg = webConfig();
+  const st = web ? web.status() : { running: false, port: null, error: '', clients: 0 };
+  const port = st.port || cfg.port;
+  const key = store.data.webKey || '';
+  const urls = lanAddresses().map(a => ({ name: a.name, virtual: a.virtual, url: `http://${a.address}${port === 80 ? '' : ':' + port}/` }));
+  const main = urls.find(u => !u.virtual) || urls[0];
+  return Object.assign({ enabled: cfg.enabled, port: cfg.port, urls, key, pairUrl: main && key ? main.url + '#k=' + key : '' }, st);
+}
+async function applyWeb() {
+  const cfg = webConfig();
+  if (!web) {
+    web = new WebServer({
+      handlers, getKey: () => store.data.webKey,
+      rendererDir: path.join(__dirname, '..', 'renderer'), sharedDir: path.join(__dirname, '..', 'shared'),
+      iconPath: path.join(__dirname, '..', '..', 'build', 'icon.png'),
+      onClients: () => { if (win && !win.isDestroyed()) win.webContents.send('web:status', webStatus()); }
+    });
+  }
+  if (cfg.enabled) {
+    if (!store.data.webKey) { store.data.webKey = newKey(); store.save(true); }
+    if (!web.running || web.port !== Number(cfg.port)) await web.start(Number(cfg.port) || 8765);
+  } else web.stop();
+  return webStatus();
 }
 
 function notify(title, body) {
@@ -340,14 +375,14 @@ async function handleSliceFile(full, attempt) {
 
 // ---------- IPC ----------
 function registerIpc() {
-  ipcMain.handle('data:get', () => ({
+  handle('data:get', () => ({
     data: store.snapshot(),
     app: { version: app.getVersion(), platform: process.platform, dataPath: app.getPath('userData') }
   }));
 
-  ipcMain.handle('settings:set', (e, patch) => store.setSettings(patch));
+  handle('settings:set', (e, patch) => store.setSettings(patch));
 
-  ipcMain.handle('item:upsert', (e, collection, item) => {
+  handle('item:upsert', (e, collection, item) => {
     const before = item.id ? JSON.stringify(store.get(collection, item.id) || {}) : null;
     const saved = store.upsert(collection, item);
     if (collection === 'printers') {
@@ -359,12 +394,12 @@ function registerIpc() {
     return saved;
   });
 
-  ipcMain.handle('item:remove', (e, collection, id) => {
+  handle('item:remove', (e, collection, id) => {
     if (collection === 'printers') { stopConnection(id); delete store.data.runtime.active[id]; }
     return store.remove(collection, id);
   });
 
-  ipcMain.handle('job:save', (e, job, opts) => {
+  handle('job:save', (e, job, opts) => {
     opts = opts || {};
     const settings = store.data.settings;
     const old = job.id ? store.get('jobs', job.id) : null;
@@ -392,7 +427,7 @@ function registerIpc() {
     return saved;
   });
 
-  ipcMain.handle('job:remove', (e, id, opts) => {
+  handle('job:remove', (e, id, opts) => {
     const old = store.get('jobs', id);
     if (old && opts && opts.restore && Array.isArray(old.deducted)) {
       store.mutate(d => old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; }), 'spools');
@@ -400,7 +435,7 @@ function registerIpc() {
     return store.remove('jobs', id);
   });
 
-  ipcMain.handle('data:replace', (e, data) => {
+  handle('data:replace', (e, data) => {
     if (!data || typeof data !== 'object' || !Array.isArray(data.spools)) throw new Error('Súbor nie je záloha Filamentára.');
     [...connections.keys()].forEach(stopConnection);
     store.replaceAll(data);
@@ -408,16 +443,16 @@ function registerIpc() {
     return true;
   });
 
-  ipcMain.handle('printer:connect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = true; store.save(); startConnection(p); } return true; });
-  ipcMain.handle('printer:disconnect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = false; store.save(); } stopConnection(id); return true; });
-  ipcMain.handle('printer:command', (e, id, name, arg) => {
+  handle('printer:connect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = true; store.save(); startConnection(p); } return true; });
+  handle('printer:disconnect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = false; store.save(); } stopConnection(id); return true; });
+  handle('printer:command', (e, id, name, arg) => {
     const c = connections.get(id);
     if (!c || c.status !== 'connected') return { ok: false, message: 'Tlačiareň nie je pripojená.' };
     const p = store.get('printers', id);
     log(p || id, `Odoslaný príkaz: ${name}${arg !== undefined ? ' ' + arg : ''}`);
     return { ok: c.command(name, arg) };
   });
-  ipcMain.handle('printer:test', (e, cfg) => testConnection(cfg, cfg.connection === 'cloud' ? 15000 : 12000, { getCloudCredentials: () => cloud.mqttCredentials() }));
+  handle('printer:test', (e, cfg) => testConnection(cfg, cfg.connection === 'cloud' ? 15000 : 12000, { getCloudCredentials: () => cloud.mqttCredentials() }));
 
   // ---------- Bambu účet ----------
   const cloudCall = fn => async (...args) => {
@@ -428,20 +463,20 @@ function registerIpc() {
     if (r && r.status === 'ok') store.data.printers.filter(p => p.connection === 'cloud' && p.connect).forEach(startConnection);
     return r;
   };
-  ipcMain.handle('cloud:status', () => cloud.status());
-  ipcMain.handle('cloud:login', cloudCall(async (e, email, password, region) => afterLogin(await cloud.login(String(email).trim(), String(password), region))));
-  ipcMain.handle('cloud:code', cloudCall(async (e, code) => afterLogin(await cloud.loginWithCode(code))));
-  ipcMain.handle('cloud:tfa', cloudCall(async (e, code) => afterLogin(await cloud.loginWithTfa(code))));
-  ipcMain.handle('cloud:token', cloudCall(async (e, token, region) => afterLogin(await cloud.loginWithToken(token, '', region))));
-  ipcMain.handle('cloud:web', cloudCall(async (e, region) => afterLogin(await webLogin(region))));
-  ipcMain.handle('cloud:logout', async () => {
+  handle('cloud:status', () => cloud.status());
+  handle('cloud:login', cloudCall(async (e, email, password, region) => afterLogin(await cloud.login(String(email).trim(), String(password), region))));
+  handle('cloud:code', cloudCall(async (e, code) => afterLogin(await cloud.loginWithCode(code))));
+  handle('cloud:tfa', cloudCall(async (e, code) => afterLogin(await cloud.loginWithTfa(code))));
+  handle('cloud:token', cloudCall(async (e, token, region) => afterLogin(await cloud.loginWithToken(token, '', region))));
+  handle('cloud:web', cloudCall(async (e, region) => afterLogin(await webLogin(region))));
+  handle('cloud:logout', async () => {
     store.data.printers.filter(p => p.connection === 'cloud').forEach(p => stopConnection(p.id));
     cloud.logout();
     try { await bambuSession.clearStorageData({ storages: ['cookies'] }); } catch (err) { /* */ }
     return { status: 'ok' };
   });
-  ipcMain.handle('cloud:devices', cloudCall(async () => ({ status: 'ok', devices: await cloud.devices() })));
-  ipcMain.handle('printer:snapshots', () => {
+  handle('cloud:devices', cloudCall(async () => ({ status: 'ok', devices: await cloud.devices() })));
+  handle('printer:snapshots', () => {
     const out = {};
     store.data.printers.forEach(p => {
       const c = connections.get(p.id);
@@ -449,30 +484,30 @@ function registerIpc() {
     });
     return out;
   });
-  ipcMain.handle('printer:thumb', (e, id) => { const a = store.data.runtime.active[id]; return a && a.slice ? a.slice.thumbnail || null : null; });
-  ipcMain.handle('printer:retrySlice', async (e, id) => {
+  handle('printer:thumb', (e, id) => { const a = store.data.runtime.active[id]; return a && a.slice ? a.slice.thumbnail || null : null; });
+  handle('printer:retrySlice', async (e, id) => {
     const p = store.get('printers', id);
     if (!p) return { ok: false, message: 'Tlačiareň neexistuje.' };
     const r = await tracker.retrySlice(p);
     send('printer:update', id, (connections.get(id) || { snapshot: () => ({ id, status: 'disconnected', state: { ams: [] } }) }).snapshot(), activeSummary(store.data.runtime.active[id]));
     return r;
   });
-  ipcMain.handle('watch:choose', async () => {
+  handle('watch:choose', async () => {
     const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Priečinok, kam ukladáš narezané súbory', properties: ['openDirectory', 'createDirectory'] });
     if (canceled || !filePaths.length) return null;
     store.setSettings({ watchFolder: filePaths[0] });
     startWatch();
     return filePaths[0];
   });
-  ipcMain.handle('watch:clear', () => { store.setSettings({ watchFolder: '' }); startWatch(); return true; });
-  ipcMain.handle('printer:finishNow', async (e, id, status) => {
+  handle('watch:clear', () => { store.setSettings({ watchFolder: '' }); startWatch(); return true; });
+  handle('printer:finishNow', async (e, id, status) => {
     const p = store.get('printers', id);
     const c = connections.get(id);
     if (!p || !store.data.runtime.active[id]) return null;
     return tracker.finish(p, c ? c.snapshot().state : { ams: [] }, status || 'cancelled');
   });
 
-  ipcMain.handle('camera:start', (e, id) => {
+  handle('camera:start', (e, id) => {
     stopCamera(id);
     const p = store.get('printers', id);
     if (!p) return { ok: false, message: 'Tlačiareň neexistuje.' };
@@ -486,20 +521,20 @@ function registerIpc() {
     cam.start();
     return { ok: true };
   });
-  ipcMain.handle('camera:stop', (e, id) => { stopCamera(id); return true; });
+  handle('camera:stop', (e, id) => { stopCamera(id); return true; });
 
-  ipcMain.handle('plug:read', async (e, plug) => {
+  handle('plug:read', async (e, plug) => {
     try { const r = await readPlug(plug); return { ok: !!r, ...r }; }
     catch (err) { return { ok: false, message: String(err.message || err) }; }
   });
 
-  ipcMain.handle('file:save', async (e, { defaultName, content, filters, encoding }) => {
+  handle('file:save', async (e, { defaultName, content, filters, encoding }) => {
     const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters });
     if (canceled || !filePath) return { ok: false };
     fs.writeFileSync(filePath, encoding === 'base64' ? Buffer.from(content, 'base64') : content);
     return { ok: true, path: filePath };
   });
-  ipcMain.handle('file:open', async (e, { filters, title }) => {
+  handle('file:open', async (e, { filters, title }) => {
     const { canceled, filePaths } = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] });
     if (canceled || !filePaths.length) return null;
     const p = filePaths[0];
@@ -507,15 +542,25 @@ function registerIpc() {
     if (stat.size > 300 * 1024 * 1024) throw new Error('Súbor je príliš veľký.');
     return { name: path.basename(p), data: new Uint8Array(fs.readFileSync(p)) };
   });
-  ipcMain.handle('backup:export', () => exportBackup());
-  ipcMain.handle('shell:open', (e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return true; });
-  ipcMain.handle('shell:dataFolder', () => shell.openPath(app.getPath('userData')));
-  ipcMain.handle('qr:svg', (e, text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }));
-  ipcMain.handle('notify', (e, title, body) => { notify(title, body); return true; });
-  ipcMain.handle('update:status', () => updater.state());
-  ipcMain.handle('update:check', () => updater.check());
-  ipcMain.handle('update:install', () => { updater.install(); return true; });
-  ipcMain.handle('update:setToken', (e, token) => updater.setToken(token));
+  handle('backup:export', () => exportBackup());
+  handle('shell:open', (e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return true; });
+  handle('shell:dataFolder', () => shell.openPath(app.getPath('userData')));
+  handle('qr:svg', (e, text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }));
+  handle('notify', (e, title, body) => { notify(title, body); return true; });
+  // nastavenie prístupu z tabletu – len v počítači (nie je v zozname povolených pre tablet)
+  ipcMain.handle('web:status', () => webStatus());
+  ipcMain.handle('web:set', async (e, patch) => {
+    const cur = webConfig();
+    const port = Math.round(Number(patch && patch.port !== undefined ? patch.port : cur.port));
+    if (!(port >= 1024 && port <= 65535)) return Object.assign(webStatus(), { error: 'Port musí byť číslo od 1024 do 65535.' });
+    store.setSettings({ webAccess: { enabled: patch && patch.enabled !== undefined ? !!patch.enabled : cur.enabled, port } });
+    return applyWeb();
+  });
+  ipcMain.handle('web:newKey', () => { store.data.webKey = newKey(); store.save(true); if (web) web.stop(); return applyWeb(); });
+  handle('update:status', () => updater.state());
+  handle('update:check', () => updater.check());
+  handle('update:install', () => { updater.install(); return true; });
+  handle('update:setToken', (e, token) => updater.setToken(token));
 }
 
 app.whenReady().then(() => {
@@ -546,6 +591,7 @@ app.whenReady().then(() => {
   });
   store.data.printers.forEach(p => { if (p.connect) startConnection(p); });
   tracker.checkLowStock();
+  applyWeb().catch(() => {});
   app.on('activate', () => showWindow());
 });
 
@@ -555,6 +601,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   quitting = true;
+  if (web) web.stop();
   [...cameras.keys()].forEach(stopCamera);
   [...connections.values()].forEach(c => c.disconnect());
   if (store) store.save(true);

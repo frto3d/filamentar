@@ -112,6 +112,7 @@
     forecastDays: 60,
     runInBackground: true,
     watchFolder: '',
+    webAccess: { enabled: false, port: 8765 },
     materials: null // null = použijú sa MATERIALS; po úprave sa uloží celá tabuľka
   };
 

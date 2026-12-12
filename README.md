@@ -34,6 +34,13 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
 - Upozornenia na koniec tlače, chyby a dochádzajúci filament. Po zatvorení okna beží ďalej v lište.
 
+**Prístup z tabletu a mobilu**
+- Filamentár v počítači sprístupní svoje rozhranie v domácej Wi-Fi. Otvoríš ho v prehliadači na iPade, Androide, mobile aj inom počítači, bez inštalácie a bez cloudu.
+- Zapneš ho v Nastaveniach → Prístup z tabletu a mobilu. Tablet naskenuje QR kód a je spárovaný. Potom si ho pridaj na plochu: v Safari Zdieľať → Pridať na plochu, v Chrome menu ⋮ → Pridať na plochu.
+- Dáta zostávajú v počítači. Čo pridáš na tablete, hneď vidíš v počítači aj na ostatných zariadeniach, a naopak. Počítač musí byť zapnutý a Filamentár spustený, stačí v lište.
+- Bezpečnosť: bez prístupového kľúča z QR kódu sa nedá nič čítať ani meniť. Pripojiť sa dá len z domácej siete. Tlačidlom „Nový kľúč“ odpojíš všetky zariadenia naraz. Z tabletu sa nedá prihlásiť do Bambu účtu, obnoviť zálohu, meniť cestu k ffmpeg ani sledovaný priečinok, tie veci sú len v počítači.
+- Windows sa pri prvom zapnutí opýta na bránu firewall. Povoľ v nej Súkromné siete.
+
 **História a štatistiky**: náklady po mesiacoch, na čo išli peniaze, úspešnosť, filtre a export do CSV pre Excel.
 
 ## Aktualizácie

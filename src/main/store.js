@@ -92,7 +92,7 @@ class Store {
   }
 
   snapshot() {
-    const { runtime, cloud, updateToken, ...rest } = this.data;
+    const { runtime, cloud, updateToken, webKey, ...rest } = this.data;
     const out = JSON.parse(JSON.stringify(Object.assign(rest, { active: runtime.active })));
     // token Bambu účtu nikdy neopustí hlavný proces (ani v zálohe)
     out.cloud = cloud && cloud.token ? { loggedIn: true, email: cloud.email || '', region: cloud.region || 'global', expiresAt: cloud.expiresAt || null } : { loggedIn: false, region: (cloud && cloud.region) || 'global' };
@@ -137,10 +137,12 @@ class Store {
     const keepRuntime = this.data.runtime;
     const keepCloud = this.data.cloud;
     const keepUpdateToken = this.data.updateToken;
+    const keepWebKey = this.data.webKey;
     this.data = this._migrate(Object.assign({}, newData));
     this.data.runtime = keepRuntime;
     this.data.cloud = keepCloud || null;
     this.data.updateToken = keepUpdateToken || null;
+    this.data.webKey = keepWebKey || null;
     this.save(true); this._emit('all');
   }
 
