@@ -16,6 +16,7 @@
     open(params) {
       if (params === 'new' || (params && params.new)) setTimeout(() => V.edit(null), 50);
       if (params === 'shopping') this.tab = 'shopping';
+      if (params === 'library') this.tab = 'library';
     },
     onAction(act) { if (act === 'new') this.edit(null); if (act === 'labels') this.labels(); },
     onData() { FM.rerender(); },
@@ -27,12 +28,14 @@
       root.innerHTML = `<div class="tabs">
           <button class="${this.tab === 'spools' ? 'on' : ''}" data-tab="spools">${FM.icons.spool}Cievky</button>
           <button class="${this.tab === 'shopping' ? 'on' : ''}" data-tab="shopping">${FM.icons.cart}Nákupný zoznam${shopCount ? `<span class="badge warn">${shopCount}</span>` : ''}</button>
+          <button class="${this.tab === 'library' ? 'on' : ''}" data-tab="library">${FM.icons.book || FM.icons.list}Knižnica filamentov</button>
           <button class="${this.tab === 'usage' ? 'on' : ''}" data-tab="usage">${FM.icons.history}Spotreba</button>
         </div><div data-body></div>`;
       root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tab; this.render(root); }));
       const body = root.querySelector('[data-body]');
       if (this.tab === 'spools') this.renderSpools(body, spools);
       else if (this.tab === 'shopping') this.renderShopping(body);
+      else if (this.tab === 'library') FM.libraryTab.render(body);
       else this.renderUsage(body);
     },
 
@@ -53,7 +56,7 @@
         if (this.filter === 'empty' && s.status !== 'empty') return false;
         if (this.filter === 'archived' && s.status !== 'archived') return false;
         if (this.mat && M.materialBase(s.material) !== this.mat) return false;
-        if (q && ![s.code, s.brand, s.material, s.subtype, s.colorName, s.location, s.notes].join(' ').toLowerCase().includes(q)) return false;
+        if (q && ![s.code, s.brand, s.material, s.subtype, s.colorName, s.colorCode, s.location, s.notes].join(' ').toLowerCase().includes(q)) return false;
         return true;
       });
       const sorters = {
@@ -96,17 +99,14 @@
     // ---------- Formulár cievky ----------
     edit(spool, preset) {
       const isNew = !spool;
+      let picker = null;
       const s = Object.assign({ brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: '', colorHex: '#1B1B1D', netWeight: 1000, remaining: 1000, tareWeight: 250, price: '', purchaseDate: U.today(), shop: '', shopUrl: '', location: '', lowThreshold: FM.store.settings().lowStockDefault, diameter: 1.75, status: 'active', notes: '', rfid: '', syncRemain: true }, spool || {}, preset || {});
       const printers = FM.store.printers();
       const loc = s.ams ? `${FM.store.printerName(s.ams.printerId)} · AMS ${Number(s.ams.unit) + 1}, slot ${Number(s.ams.tray) + 1}` : '';
       U.modal({
         title: isNew ? 'Nová cievka' : `Cievka ${s.code}`, wide: true,
         body: `<div class="grid3">
-            <label class="field">Výrobca<input class="input" name="brand" list="dl-brands" value="${U.esc(s.brand)}"></label>
-            <label class="field">Materiál<select class="input" name="material">${ui.materialOptions(M.materialBase(s.material))}</select></label>
-            <label class="field">Variant<input class="input" name="subtype" list="dl-sub" value="${U.esc(s.subtype)}" placeholder="Basic, Matte, Silk…"></label>
-            <label class="field">Názov farby<input class="input" name="colorName" value="${U.esc(s.colorName)}" placeholder="napr. Jadeitová biela"></label>
-            <label class="field span2">Farba<div class="row"><input type="color" class="input" name="colorHex" value="${U.esc(s.colorHex)}"><div class="palette">${M.COLOR_PRESETS.map(([n, h]) => `<button type="button" title="${n}" data-c="${h}" data-n="${n}" style="background:${h}"></button>`).join('')}</div></div></label>
+            ${FM.libPicker.html(s)}
             <label class="field">Filament na cievke (nová)<div class="input-unit"><input class="input" name="netWeight" data-num value="${s.netWeight}"><span>g</span></div></label>
             <label class="field">Zostáva<div class="input-unit"><input class="input" name="remaining" data-num value="${Math.round(s.remaining * 10) / 10}"><span>g</span></div><span class="hint">Alebo neskôr použi „Odvážiť“.</span></label>
             <label class="field">Prázdna cievka váži<div class="input-unit"><input class="input" name="tareWeight" data-num value="${s.tareWeight}"><span>g</span></div><select class="input sm" data-tare><option value="">Vybrať typ cievky…</option>${M.SPOOL_TARES.map(t => `<option value="${t.grams}">${t.label} (${t.grams} g)</option>`).join('')}</select></label>
@@ -123,17 +123,23 @@
             <label class="check span3 ${s.rfid ? '' : 'hidden'}"><input type="checkbox" name="syncRemain" ${s.syncRemain !== false ? 'checked' : ''}> Zostatok preberať z AMS (originálne Bambu cievky hlásia percentá)</label>
             ${isNew ? `<label class="field">Počet rovnakých cievok<div class="input-unit"><input class="input" name="count" data-num value="1"><span>ks</span></div></label>` : ''}
             <label class="field ${isNew ? 'span2' : 'span3'}">Poznámka<input class="input" name="notes" value="${U.esc(s.notes)}"></label>
-          </div>
-          <datalist id="dl-brands">${M.BRANDS.map(b => `<option value="${U.esc(b)}">`).join('')}</datalist>
-          <datalist id="dl-sub">${M.SUBTYPES.map(b => `<option value="${U.esc(b)}">`).join('')}</datalist>`,
+          </div>`,
         onOpen: el => {
           const ppk = () => { const f = U.formData(el); el.querySelector('[data-ppk]').textContent = f.price && f.netWeight ? `${U.money(f.price / f.netWeight * 1000)} za kg` : ''; };
           ppk(); el.addEventListener('input', ppk);
-          el.querySelectorAll('.palette button').forEach(b => b.addEventListener('click', () => {
-            el.querySelector('[name=colorHex]').value = b.dataset.c;
-            const cn = el.querySelector('[name=colorName]'); if (!cn.value) cn.value = b.dataset.n;
-          }));
-          el.querySelector('[name=colorHex]').addEventListener('change', e => { const cn = el.querySelector('[name=colorName]'); if (!cn.value) cn.value = U.colorName(e.target.value); });
+          // vybraný rad z knižnice doplní hmotnosť, cievku, priemer a poslednú cenu
+          picker = FM.libPicker.bind(el, s, { isNew, onLine: (line, v) => {
+            const set = (n, val) => { const i = el.querySelector(`[name=${n}]`); if (i && val !== undefined && val !== null && val !== '') i.value = val; };
+            if (isNew && line) {
+              set('netWeight', line.netWeight); set('remaining', line.netWeight);
+              if (line.tareWeight !== null) set('tareWeight', line.tareWeight);
+              set('diameter', String(line.diameter || 1.75));
+            }
+            const prev = FM.store.spools().filter(x => x.brand === v.brand && M.materialBase(x.material) === v.material && (x.subtype || '') === v.subtype && Number(x.price) > 0)
+              .sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')))[0];
+            if (isNew && prev) { set('price', prev.price); if (!el.querySelector('[name=shop]').value) set('shop', prev.shop); if (!el.querySelector('[name=shopUrl]').value) set('shopUrl', prev.shopUrl); }
+            ppk();
+          } });
           el.querySelector('[data-tare]').addEventListener('change', e => { if (e.target.value !== '') el.querySelector('[name=tareWeight]').value = e.target.value; });
           const net = el.querySelector('[name=netWeight]'), rem = el.querySelector('[name=remaining]');
           if (isNew) net.addEventListener('input', () => { rem.value = net.value; });
@@ -147,6 +153,10 @@
           { label: 'Zrušiť' },
           { label: isNew ? 'Pridať do skladu' : 'Uložiť', kind: 'primary', onClick: async el => {
             const f = U.formData(el);
+            const lv = picker.values();
+            Object.assign(f, { brand: lv.brand, material: lv.material, subtype: lv.subtype, colors: lv.colors || null });
+            if (lv.brand === '' && !isNew) f.brand = '';
+            if (lv.save) await FM.libPicker.remember(lv, { name: f.colorName, hex: f.colorHex, code: f.colorCode }, { diameter: f.diameter, netWeight: f.netWeight, tareWeight: f.tareWeight });
             const count = Math.max(1, Math.min(50, f.count || 1)); delete f.count;
             f.diameter = Number(f.diameter);
             if (f.remaining > 0 && f.status === 'empty') f.status = 'active';
@@ -295,7 +305,7 @@
             const s = FM.store.spool(id);
             const m = mats[M.materialBase(s.material)] || {};
             const qr = await window.api.qrSvg(`${s.code} | ${FM.store.spoolLabel(s)} | ${s.netWeight} g | ${s.purchaseDate || ''}`);
-            items.push(`<div class="label"><div class="qr">${qr}</div><div><div class="c">${U.esc(s.code)}</div><div class="n"><span class="sw" style="background:${U.esc(s.colorHex)}"></span>${U.esc(FM.store.spoolLabel(s))}</div>
+            items.push(`<div class="label"><div class="qr">${qr}</div><div><div class="c">${U.esc(s.code)}${s.colorCode ? ` <span style="font-weight:500">· ${U.esc(s.colorCode)}</span>` : ''}</div><div class="n"><span class="sw" style="background:${U.esc(s.colorHex)}"></span>${U.esc(FM.store.spoolLabel(s))}</div>
               <div class="d">Tryska ${U.esc(m.nozzle || '–')} · podložka ${U.esc(m.bed || '–')}</div><div class="d">${U.esc(s.netWeight)} g · ${U.esc(s.diameter)} mm${s.purchaseDate ? ' · kúpené ' + U.date(s.purchaseDate) : ''}</div></div></div>`);
           }
           area.innerHTML = `<div class="labels">${items.join('')}</div>`;
@@ -306,7 +316,7 @@
   };
 
   function rebuyPreset(s) {
-    return { brand: s.brand, material: s.material, subtype: s.subtype, colorName: s.colorName, colorHex: s.colorHex, netWeight: s.netWeight, remaining: s.netWeight, tareWeight: s.tareWeight, price: s.price, shop: s.shop, shopUrl: s.shopUrl, lowThreshold: s.lowThreshold, diameter: s.diameter, location: '', purchaseDate: U.today(), rfid: '', status: 'active', notes: '' };
+    return { brand: s.brand, material: s.material, subtype: s.subtype, colorName: s.colorName, colorHex: s.colorHex, colorCode: s.colorCode || '', colors: s.colors || null, netWeight: s.netWeight, remaining: s.netWeight, tareWeight: s.tareWeight, price: s.price, shop: s.shop, shopUrl: s.shopUrl, lowThreshold: s.lowThreshold, diameter: s.diameter, location: '', purchaseDate: U.today(), rfid: '', status: 'active', notes: '' };
   }
 
   function suggestions() {
@@ -341,10 +351,10 @@
     const ams = s.ams ? `AMS ${Number(s.ams.unit) + 1}·${Number(s.ams.tray) + 1}` : '';
     const ppk = FM.calc.spoolPricePerKg(s, FM.store.settings());
     return `<div class="spool-card ${low ? 'low' : ''} ${s.status === 'empty' || s.status === 'archived' ? 'empty-spool' : ''}">
-      <div class="spool-top">${FM.spoolSvg(s.colorHex, frac, { rfid: !!s.rfid })}
+      <div class="spool-top">${FM.spoolSvg(s.colorHex, frac, { rfid: !!s.rfid, colors: s.colors })}
         <div class="grow"><div class="spool-code">${U.esc(s.code)}${s.brand ? ' · ' + U.esc(s.brand) : ''}</div>
           <div class="spool-name">${U.esc(s.colorName || U.colorName(s.colorHex))}</div>
-          <div class="spool-sub">${U.esc([s.material, s.subtype].filter(Boolean).join(' '))}${s.diameter && Number(s.diameter) !== 1.75 ? ' · ' + s.diameter + ' mm' : ''}</div></div></div>
+          <div class="spool-sub">${U.esc(M.productName(s.material, s.subtype))}${s.colorCode ? ` · <span title="Kód farby">${U.esc(s.colorCode)}</span>` : ''}${s.diameter && Number(s.diameter) !== 1.75 ? ' · ' + s.diameter + ' mm' : ''}</div></div></div>
       <div><div class="spool-weight"><span class="g">${U.grams(s.remaining)}</span><span class="muted small">z ${U.grams(s.netWeight)} · ${U.money(ppk)}/kg</span></div>
         <div class="progress ${low ? 'warn' : ''}" style="height:5px;margin-top:4px"><i style="width:${(frac * 100).toFixed(1)}%;background:${low ? '' : U.esc(s.colorHex)};${U.luma(s.colorHex) > .85 && !low ? 'box-shadow:inset 0 0 0 1px var(--line-strong)' : ''}"></i></div></div>
       <div class="spool-badges">
@@ -366,7 +376,7 @@
   function spoolTable(list, isLow, rates) {
     return `<div class="panel flush"><table class="list"><thead><tr><th></th><th>Kód</th><th>Cievka</th><th>Umiestnenie</th><th class="num">Zostáva</th><th class="num">Cena/kg</th><th class="num">Vydrží</th><th></th></tr></thead><tbody>
       ${list.map(s => { const d = ui.forecast(s, rates); return `<tr class="${isLow(s) ? 'review' : ''}"><td style="width:44px"><div style="width:32px;height:32px">${FM.spoolSvg(s.colorHex, s.netWeight ? s.remaining / s.netWeight : 0)}</div></td>
-        <td>${U.esc(s.code)}</td><td><b>${U.esc(s.colorName)}</b> <span class="muted">${U.esc([s.brand, s.material, s.subtype].filter(Boolean).join(' '))}</span></td>
+        <td>${U.esc(s.code)}</td><td><b>${U.esc(s.colorName)}</b>${s.colorCode ? ` <span class="muted small">${U.esc(s.colorCode)}</span>` : ''} <span class="muted">${U.esc([s.brand, M.productName(s.material, s.subtype)].filter(Boolean).join(' '))}</span></td>
         <td>${s.ams ? `AMS ${Number(s.ams.unit) + 1}·${Number(s.ams.tray) + 1}` : U.esc(s.location || '')}</td>
         <td class="num"><b>${U.grams(s.remaining)}</b></td><td class="num">${U.money(FM.calc.spoolPricePerKg(s, FM.store.settings()))}</td>
         <td class="num">${d !== null ? d + ' dní' : '–'}</td>

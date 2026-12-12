@@ -13,7 +13,11 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Sledovaný priečinok (Nastavenia → Súbory zo slicera): keď doň uložíš narezaný súbor z Bambu Studia (File → Export → Export plate sliced file), Filamentár ho hneď prečíta, upozorní ťa a jedným klikom ho otvorí v kalkulačke. Cenu tak vidíš ešte pred tlačou.
 
 **Sklad filamentov**
-- Cievky s farbou, materiálom, variantom, cenou, zostatkom, umiestnením a odkazom do obchodu.
+- Cievky s farbou, materiálom, variantom, kódom farby, cenou, zostatkom, umiestnením a odkazom do obchodu.
+- Knižnica filamentov: pri pridávaní cievky vyberáš výrobcu, materiál, variant a farbu zo zoznamu. Bambu Lab má všetky rady (PLA Basic, Matte, Silk+, PETG HF, TPU…) s oficiálnymi názvami a kódmi farieb, napríklad Jade White 10100. Kód zo štítka cievky stačí napísať do hľadania. Ďalších vyše 30 výrobcov (Prusament, Polymaker, eSun, Sunlu, Elegoo, Devil Design, Fiberlogy, Spectrum…) má rady a farby z otvorenej databázy SpoolmanDB.
+- Nového výrobcu, variant alebo farbu pridáš priamo vo formulári alebo v záložke Knižnica filamentov. Uložia sa do tvojej knižnice a nabudúce ich vyberieš zo zoznamu.
+- Záložka Knižnica filamentov: prehľad všetkých farieb výrobcu, hľadanie podľa názvu alebo kódu, prepínač „Len farby, ktoré mám“ a pridanie cievky jedným klikom.
+- Originálna Bambu cievka pridaná z AMS dostane oficiálny názov a kód farby. Pri starších cievkach s vlastným názvom aplikácia ponúkne najbližšiu oficiálnu farbu.
 - Vizuálna cievka, ktorej návin zodpovedá zostatku. Filtre, vyhľadávanie, súhrn podľa materiálu a hodnota zásob.
 - Odváženie cievky (od hmotnosti na váhe sa odpočíta prázdna cievka), záznam sušenia aj s cenou elektriny.
 - Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej.
@@ -120,7 +124,7 @@ src/renderer/  rozhranie (čisté HTML/CSS/JS bez zostavovania)
 test/          testy: npm test
 ```
 
-Protokol tlačiarní vychádza z komunitnej dokumentácie [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI). Rozhranie sa dá otvoriť aj v prehliadači (`src/renderer/index.html`). Vtedy beží so simulovanými ukážkovými dátami.
+Protokol tlačiarní vychádza z komunitnej dokumentácie [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI). Knižnica filamentov: farby Bambu Lab z údajov Bambu Studia, ostatní výrobcovia zo [SpoolmanDB](https://github.com/Donkie/SpoolmanDB) (MIT). Knižnicu znova zostavíš skriptom `scripts/build-library.py`. Rozhranie sa dá otvoriť aj v prehliadači (`src/renderer/index.html`). Vtedy beží so simulovanými ukážkovými dátami.
 
 ## Licencia
 

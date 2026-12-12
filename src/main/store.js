@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const models = require('../shared/models');
 
-const COLLECTIONS = ['printers', 'spools', 'jobs', 'shopping'];
+const COLLECTIONS = ['printers', 'spools', 'jobs', 'shopping', 'library'];
 const SCHEMA_VERSION = 1;
 
 function uid(prefix) {

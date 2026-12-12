@@ -49,6 +49,7 @@
     settings: () => S.data.settings,
     printers: () => S.data.printers,
     spools: () => S.data.spools,
+    library: () => S.data.library || [],
     jobs: () => S.data.jobs,
     printer: id => S.data.printers.find(p => p.id === id) || null,
     spool: id => S.data.spools.find(s => s.id === id) || null,
@@ -57,7 +58,7 @@
     async setSettings(patch) { S.data.settings = await api.setSettings(patch); return S.data.settings; },
     async save(collection, item) {
       const saved = await api.upsert(collection, item);
-      const list = S.data[collection];
+      const list = S.data[collection] || (S.data[collection] = []);
       const i = list.findIndex(x => x.id === saved.id);
       if (i >= 0) list[i] = saved; else list.push(saved);
       return saved;
@@ -73,7 +74,7 @@
     },
     async removeJob(id, opts) { await api.removeJob(id, opts); const r = await api.getData(); S.data = r.data; },
 
-    spoolLabel(s) { return s ? [s.brand, s.material, s.subtype, s.colorName].filter(Boolean).join(' ') : ''; },
+    spoolLabel(s) { return FM.models.spoolTitle(s); },
     printerName(id) { const p = FM.store.printer(id); return p ? (p.name || p.model) : '—'; },
 
     /** Výpočet zákazky s aktuálnymi nastaveniami. */

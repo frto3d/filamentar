@@ -154,6 +154,21 @@
     return 'Iný';
   }
 
+  /** Materiál a variant v jednom názve bez opakovania: „PLA Basic“, „PLA+“ (nie „PLA PLA+“), „PA6-CF“. */
+  function productName(material, subtype) {
+    const m = String(material || '').trim(), v = String(subtype || '').trim();
+    if (!v) return m === 'Iný' ? '' : m;
+    if (m === 'Iný' || !m) return v;
+    const prefix = m.split('-')[0].toUpperCase();
+    return v.toUpperCase().replace(/\s+/g, '').startsWith(prefix) ? v : m + ' ' + v;
+  }
+
+  /** Celý názov cievky: výrobca, materiál s variantom a farba. */
+  function spoolTitle(s) {
+    if (!s) return '';
+    return [s.brand, productName(s.material, s.subtype), s.colorName].filter(Boolean).join(' ');
+  }
+
   /** Priemerný príkon tlačiarne (W) pre daný materiál vrátane AMS. */
   function printerPowerW(printer, material, settings) {
     const prof = modelProfile(printer && printer.model);
@@ -189,6 +204,6 @@
   return {
     PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
-    modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf
+    modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
   };
 });

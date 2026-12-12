@@ -281,11 +281,18 @@
           <p class="muted small">Alebo ju pridaj ako novú – údaje sa vyplnia z AMS.</p>`,
         actions: [
           { label: 'Pridať ako novú', left: true, icon: 'plus', onClick: () => {
-            setTimeout(() => FM.views.inventory.edit(null, {
+            const preset = {
               brand: t.uid ? 'Bambu Lab' : '', material: M.materialBase(t.type), subtype: sub, colorHex: t.color || '#999999', colorName: U.colorName(t.color || '#999999'),
               netWeight: t.weight || 1000, remaining: t.remain >= 0 ? Math.round(t.remain / 100 * (t.weight || 1000)) : (t.weight || 1000),
               rfid: t.uid || '', tareWeight: t.uid ? 250 : 230, ams: { printerId: p.id, unit, tray: unit === 'ext' ? '254' : tray }, location: unit === 'ext' ? 'Externá' : `AMS ${Number(unit) + 1}·${Number(tray) + 1}`
-            }), 50);
+            };
+            // originálna Bambu cievka: oficiálny rad, názov a kód farby z knižnice
+            const m = t.uid ? FM.library.matchTray(t, FM.store.library()) : null;
+            if (m) {
+              Object.assign(preset, { material: m.line.material, subtype: m.line.subtype, diameter: m.line.diameter });
+              if (m.color) Object.assign(preset, { colorName: m.color.name, colorCode: m.color.code, colors: m.color.hexes || null });
+            }
+            setTimeout(() => FM.views.inventory.edit(null, preset), 50);
           } },
           { label: 'Zrušiť' },
           { label: 'Priradiť', kind: 'primary', onClick: async el => {

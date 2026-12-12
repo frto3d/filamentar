@@ -1,10 +1,10 @@
-## Novinky vo verzii 1.5.1
+## Novinky vo verzii 1.6.0
 
-- Opravené automatické aktualizácie. Nainštalovaná aplikácia nepoznala adresu, odkiaľ má aktualizácie sťahovať, a v Nastaveniach písala „Automatické aktualizácie nie sú nastavené“. Túto verziu treba raz nainštalovať ručne, ďalšie už prídu samy.
-- Z Nastavení zmizol návod na kľúč pre súkromný repozitár. Repozitár je verejný, takže kľúč netreba.
-
-## Z verzie 1.5.0
-
-- Nové tlačiarne P3C a H3C.
-- Panel „Práve sa tlačí“: názov, čas, gramy pre každý filament, cievky a odhad ceny bežiacej tlače.
-- Sledovaný priečinok pre súbory zo slicera: cena ešte pred tlačou.
+- Knižnica filamentov. Pri pridávaní cievky vyberáš výrobcu, materiál, variant a farbu zo zoznamu namiesto písania.
+- Bambu Lab: všetky rady s oficiálnymi názvami a kódmi farieb (napríklad PLA Basic Jade White 10100). Kód zo štítka cievky stačí napísať do hľadania.
+- Ďalších vyše 30 výrobcov s radmi a farbami (Prusament, Polymaker, eSun, Sunlu, Elegoo, Devil Design, Fiberlogy, Spectrum a ďalší).
+- Nový výrobca, variant alebo farba sa uloží do tvojej knižnice a nabudúce ju vyberieš zo zoznamu.
+- Nová záložka Sklad → Knižnica filamentov: všetky farby výrobcu, hľadanie podľa názvu alebo kódu, „Len farby, ktoré mám“ a pridanie cievky jedným klikom.
+- Kód farby sa ukazuje na karte cievky a na štítku s QR kódom.
+- Cievka pridaná z AMS dostane oficiálny názov a kód farby. Pri starších cievkach aplikácia ponúkne najbližšiu oficiálnu farbu.
+- Viacfarebné (prechodové) filamenty majú na obrázku cievky všetky svoje farby.

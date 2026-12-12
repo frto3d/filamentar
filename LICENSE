@@ -25,3 +25,17 @@ Viewing this repository and forking it on GitHub are governed by the GitHub Term
 Service. They grant no further rights outside GitHub.
 
 The software is provided "as is", without warranty of any kind.
+
+---
+
+Súčasti tretích strán / Third-party components
+
+Knižnica farieb filamentov (src/shared/library-data.js) obsahuje údaje zo SpoolmanDB
+(https://github.com/Donkie/SpoolmanDB), MIT License, Copyright (c) 2024 Donkie. Plné znenie
+licencie MIT je uvedené v hlavičke súboru src/shared/library-data.js. Obmedzenia vyššie sa
+na tieto údaje nevzťahujú.
+Názvy a kódy farieb Bambu Lab sú názvy produktov výrobcu Bambu Lab.
+
+The filament colour library (src/shared/library-data.js) contains data from SpoolmanDB,
+MIT License, Copyright (c) 2024 Donkie; the full licence text is in that file's header.
+The restrictions above do not apply to that data.

@@ -310,7 +310,7 @@ class JobTracker {
       const low = Number(s.remaining) <= limit;
       if (low && !s.lowNotified) {
         s.lowNotified = true; changed = true;
-        if (settings.notifyLowStock) this.notify('Dochádza filament', `${s.code} ${[s.brand, s.material, s.subtype, s.colorName].filter(Boolean).join(' ')} – zostáva ${Math.round(s.remaining)} g`);
+        if (settings.notifyLowStock) this.notify('Dochádza filament', `${s.code} ${models.spoolTitle(s)} – zostáva ${Math.round(s.remaining)} g`);
       } else if (!low && s.lowNotified) { s.lowNotified = false; changed = true; }
     });
     if (changed) this.store.save();

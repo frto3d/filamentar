@@ -69,6 +69,7 @@
     const b = FM.demo.build();
     data = Object.assign({ version: 1, settings: Object.assign({}, M.DEFAULT_SETTINGS), meta: { spoolCounter: 12 }, active: {}, cloud: { loggedIn: true, email: 'ukazka@example.com', region: 'global', expiresAt: new Date(Date.now() + 80 * 86400000).toISOString() } }, b);
   }
+  if (!Array.isArray(data.library)) data.library = [];
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* */ } };
   const clone = o => JSON.parse(JSON.stringify(o));
   const changed = kind => { persist(); setTimeout(() => emit('data:changed', kind), 0); };
@@ -145,7 +146,7 @@
       if (old && opts && opts.restore && old.deducted) old.deducted.forEach(x => { const s = data.spools.find(y => y.id === x.spoolId); if (s) s.remaining += x.grams; });
       data.jobs = data.jobs.filter(j => j.id !== jid); changed('jobs'); return true;
     },
-    replaceData: async d => { data = Object.assign({ meta: { spoolCounter: 0 }, active: {} }, clone(d)); data.settings = Object.assign({}, M.DEFAULT_SETTINGS, data.settings || {}); changed('all'); return true; },
+    replaceData: async d => { data = Object.assign({ meta: { spoolCounter: 0 }, active: {} }, clone(d)); data.settings = Object.assign({}, M.DEFAULT_SETTINGS, data.settings || {}); if (!Array.isArray(data.library)) data.library = []; changed('all'); return true; },
     printerConnect: async pid => { const p = data.printers.find(x => x.id === pid); if (p) p.connect = true; return true; },
     printerDisconnect: async pid => { const p = data.printers.find(x => x.id === pid); if (p) p.connect = false; emit('printer:status', pid, { status: 'disconnected' }); return true; },
     printerCommand: async (pid, name, arg) => {

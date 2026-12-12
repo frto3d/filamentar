@@ -12,6 +12,7 @@
     history: ic('<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 7.5V12l3 2"/>'),
     settings: ic('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
     list: ic('<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
+    book: ic('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 0 6.5 23H20v-5"/><circle cx="10" cy="10" r="2.2"/><circle cx="15" cy="10" r="2.2"/>'),
     user: ic('<circle cx="12" cy="8" r="4"/><path d="M4 20.5a8 8 0 0 1 16 0"/>'),
     cloud: ic('<path d="M7 18.5h10.5a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.6 9.1 4.7 4.7 0 0 0 7 18.5z"/>'),
     plus: ic('<path d="M12 5v14M5 12h14"/>'),
@@ -56,11 +57,18 @@
     const f = Math.max(0, Math.min(1, Number(fraction) || 0));
     const r0 = 15, rMax = 43;
     const R = Math.sqrt(r0 * r0 + f * (rMax * rMax - r0 * r0));
-    const col = hex || '#999999';
-    const light = U.luma(col) > 0.85;
+    let col = hex || '#999999';
+    let defs = '';
+    if (opts.colors && opts.colors.length > 1) {
+      const gid = 'spg' + Math.random().toString(36).slice(2, 9);
+      const n = opts.colors.length;
+      defs = `<defs><radialGradient id="${gid}" cx="50" cy="50" r="${R.toFixed(2)}" gradientUnits="userSpaceOnUse">${opts.colors.map((c, i) => `<stop offset="${(r0 / R + (1 - r0 / R) * i / (n - 1)).toFixed(3)}" stop-color="${c}"/>`).join('')}</radialGradient></defs>`;
+      col = `url(#${gid})`;
+    }
+    const light = !defs && U.luma(col) > 0.85;
     const winds = [];
     for (let r = r0 + 3; r < R - 1; r += 3.2) winds.push(`<circle class="wind" cx="50" cy="50" r="${r.toFixed(1)}"/>`);
-    return `<svg class="spool-svg" viewBox="0 0 100 100" aria-hidden="true">
+    return `<svg class="spool-svg" viewBox="0 0 100 100" aria-hidden="true">${defs}
       <circle cx="50" cy="50" r="47" fill="var(--panel-2)"/>
       ${f > 0 ? `<circle cx="50" cy="50" r="${R.toFixed(2)}" fill="${col}" ${light ? 'stroke="var(--line-strong)" stroke-width="1"' : ''}/>${winds.join('')}` : ''}
       <circle class="flange" cx="50" cy="50" r="46.5"/>

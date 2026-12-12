@@ -68,6 +68,9 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
     assert.ok(ev && ev[1].name === 'Drziak.gcode.3mf' && ev[1].data.length > 100, 'priečinok so súbormi zo slicera nezachytil nový súbor');
     assert.ok(E.__test.notes.some(n => /Narezané: Držiak na slúchadlá/.test(n.title) && /18 g/.test(n.body)), JSON.stringify(E.__test.notes.slice(-2)));
   }
+  // vlastná knižnica filamentov sa ukladá ako kolekcia
+  const lib = await call('item:upsert', 'library', { brand: 'Filament PM', material: 'PETG', subtype: '', colors: [{ name: 'Černá', hex: '#111111', code: 'PM-01' }] });
+  assert.ok(lib.id && (await call('data:get')).data.library.some(x => x.id === lib.id), 'vlastný rad sa neuložil');
   const th = await call('printer:thumb', 'neexistuje');
   assert.strictEqual(th, null);
   const rs = await call('printer:retrySlice', cam.id);
