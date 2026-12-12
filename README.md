@@ -127,3 +127,7 @@ test/          testy: npm test
 ```
 
 Protokol tlačiarní vychádza z komunitnej dokumentácie [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI). Rozhranie sa dá otvoriť aj v prehliadači (`src/renderer/index.html`). Vtedy beží so simulovanými ukážkovými dátami.
+
+## Licencia
+
+Copyright © 2026 frto3d. Všetky práva vyhradené. Kód je zverejnený len na nahliadnutie, podmienky sú v súbore [LICENSE](LICENSE). Chybu nahlásiš v záložke [Issues](../../issues).
