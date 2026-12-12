@@ -1,5 +1,5 @@
 # Vydanie novej verzie: keď sa do vetvy main dostane nové číslo verzie v package.json,
-# spustia sa testy, zostaví sa inštalačka pre Windows a aplikácia pre macOS, nahrajú sa
+# spustia sa testy, zostaví sa inštalačka pre Windows (macOS len na požiadanie), nahrajú sa
 # do konceptu vydania a až keď je všetko nahraté, vydanie sa zverejní.
 # Nainštalovaný Filamentár si novú verziu stiahne sám (vidí len zverejnené vydania).
 name: Vydanie novej verzie
@@ -7,6 +7,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      mac:
+        description: 'Zostaviť aj verziu pre macOS (minie viac z bezplatného limitu)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -79,8 +84,11 @@ jobs:
           msg=$(tail -n 30 build.log 2>/dev/null | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::error title=Zostavenie pre Windows zlyhalo::$msg"
 
+  # Mac sa zostavuje len na požiadanie (Actions → Vydanie novej verzie → Run workflow → zaškrtnúť macOS),
+  # aby bežné vydania zostali hlboko v bezplatnom limite GitHubu.
   mac:
     needs: [check, windows]
+    if: github.event_name == 'workflow_dispatch' && inputs.mac
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4

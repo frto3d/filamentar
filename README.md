@@ -44,7 +44,7 @@ Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. F
 3. Repozitár: Settings → General → Danger Zone → **Change repository visibility → Make private**.
 4. V Nastaveniach klikni na „Skontrolovať teraz“. Malo by sa ukázať „Máš najnovšiu verziu“.
 
-Pri súkromnom repozitári zostavovanie verzií čerpá bezplatný mesačný limit GitHub Actions. Zostavenie pre Mac je oveľa drahšie ako pre Windows.
+Pri súkromnom repozitári zostavovanie čerpá bezplatný mesačný limit GitHub Actions. Bez platobnej karty na GitHube sa nič neplatí. Keď sa limit minie, zostavovanie sa do ďalšieho mesiaca zastaví. Bežné vydanie zostavuje len Windows a minie zlomok limitu. Verziu pre Mac zostavíš na požiadanie: Actions → Vydanie novej verzie → Run workflow → zaškrtni macOS.
 
 **Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md` a nahraj zmenu do vetvy `main`. GitHub Actions spozná nové číslo verzie, spustí testy, zostaví inštalačky a zverejní ich v Releases. Bežné zmeny bez nového čísla verzie nič nevydávajú.
 
