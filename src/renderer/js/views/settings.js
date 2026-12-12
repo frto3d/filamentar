@@ -109,12 +109,36 @@
       }[u.state] || '';
       return `<div class="split"><div><div>Máš verziu <b>${U.esc(cur)}</b></div><div class="muted small" style="margin-top:2px;${u.state === 'error' ? 'color:var(--warn)' : ''}">${U.esc(msg)}</div>
           ${u.notes && (u.state === 'ready' || u.state === 'available') ? `<div class="note small" style="margin-top:8px;white-space:pre-line">${U.esc(u.notes)}</div>` : ''}</div>
-        <div class="row">${u.state === 'ready' ? `<button class="btn primary" data-update-install>${FM.icons.refresh}Reštartovať a aktualizovať</button>` : u.state === 'available' ? `<button class="btn primary" data-update-install>${FM.icons.download}Stiahnuť</button>` : ['dev', 'off'].includes(u.state) ? '' : `<button class="btn" data-update-check ${u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>${FM.icons.refresh}Skontrolovať teraz</button>`}</div></div>`;
+        <div class="row" style="align-self:flex-start">${u.state === 'ready' ? `<button class="btn primary" data-update-install>${FM.icons.refresh}Reštartovať a aktualizovať</button>` : u.state === 'available' ? `<button class="btn primary" data-update-install>${FM.icons.download}Stiahnuť</button>` : ['dev', 'off'].includes(u.state) ? '' : `<button class="btn" data-update-check ${u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>${FM.icons.refresh}Skontrolovať teraz</button>`}</div></div>
+        <details class="more section-gap" ${u.hasToken || /kľúč/i.test(u.error || '') ? 'open' : ''}><summary>${FM.icons.chevron}Kľúč na aktualizácie zo súkromného repozitára ${u.hasToken ? '<span class="badge good">uložený</span>' : ''}</summary>
+          <div class="more-body stack">
+            <p class="small muted">Treba ho len vtedy, keď je repozitár s aplikáciou súkromný. Kľúč vie aktualizácie iba čítať. Uloží sa zašifrovaný v tomto počítači a do zálohy sa nedostane.</p>
+            <ol class="small" style="margin:0;padding-left:20px">
+              <li>Na github.com klikni na svoju ikonu → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
+              <li>Názov napr. „Filamentár aktualizácie“, platnosť 1 rok, Repository access: <b>Only select repositories</b> → <b>filamentar</b>.</li>
+              <li>Permissions → Repository permissions → <b>Contents: Read-only</b>. Nič iné nepridávaj.</li>
+              <li>Generate token, skopíruj ho (začína sa <code>github_pat_</code>) a vlož ho sem.</li>
+            </ol>
+            <div class="row"><input class="input" type="password" data-upd-token-input placeholder="${u.hasToken ? 'Kľúč je uložený – sem vlož nový, ak ho chceš vymeniť' : 'github_pat_…'}" autocomplete="off" style="max-width:420px">
+              <button class="btn" data-upd-token-save>Uložiť kľúč</button>${u.hasToken ? '<button class="btn danger" data-upd-token-del>Odstrániť</button>' : ''}</div>
+          </div></details>`;
     },
     onUpdate() { const el = this.root && this.root.querySelector('[data-upd]'); if (el) el.innerHTML = this.updateHtml(); },
 
     bind(root) {
-      root.firstElementChild.addEventListener('click', e => { if (e.target.closest('[data-update-check]')) window.api.updateCheck(); });
+      root.firstElementChild.addEventListener('click', async e => {
+        if (e.target.closest('[data-update-check]')) window.api.updateCheck();
+        if (e.target.closest('[data-upd-token-save]')) {
+          const inp = root.querySelector('[data-upd-token-input]');
+          const t = inp.value.trim();
+          if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { U.toast('Toto nevyzerá ako kľúč z GitHubu', 'Kľúč sa začína github_pat_.', 'bad'); return; }
+          FM.state.update = await window.api.updateSetToken(t);
+          inp.value = '';
+          U.toast('Kľúč uložený', 'Skúšam s ním skontrolovať aktualizácie…', 'good');
+          this.onUpdate();
+        }
+        if (e.target.closest('[data-upd-token-del]')) { FM.state.update = await window.api.updateSetToken(null); this.onUpdate(); U.toast('Kľúč odstránený'); }
+      });
       const save = async (patch, rerender) => {
         await FM.store.setSettings(patch);
         if (patch.theme) FM.applyTheme();

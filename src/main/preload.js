@@ -45,6 +45,7 @@ contextBridge.exposeInMainWorld('api', {
   updateStatus: () => ipcRenderer.invoke('update:status'),
   updateCheck: () => ipcRenderer.invoke('update:check'),
   updateInstall: () => ipcRenderer.invoke('update:install'),
+  updateSetToken: (token) => ipcRenderer.invoke('update:setToken', token),
   onUpdateStatus: on('update:status'),
 
   onPrinterUpdate: on('printer:update'),

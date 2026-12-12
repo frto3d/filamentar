@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 test/sample.gcode.3mf
 .DS_Store

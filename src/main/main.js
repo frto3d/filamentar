@@ -215,10 +215,15 @@ async function exportBackup() {
 }
 
 // ---------- Bambu účet ----------
+/** Tajné údaje (token Bambu účtu, kľúč na aktualizácie) šifruje systém – Windows DPAPI / macOS Keychain. */
+const secret = {
+  encrypt: t => (safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + t),
+  decrypt: s => (String(s).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(s).slice(4), 'base64')) : String(s).replace(/^raw:/, ''))
+};
+
 function setupCloud() {
   bambuSession = session.fromPartition('persist:bambu');
   bambuSession.setUserAgent(bambuSession.getUserAgent() + ' Filamentar/' + app.getVersion());
-  const enc = safeStorage.isEncryptionAvailable();
   cloud = new BambuCloud({
     store,
     userAgent: 'Filamentar/' + app.getVersion(),
@@ -227,8 +232,8 @@ function setupCloud() {
       delete headers['User-Agent'];
       return bambuSession.fetch(url, Object.assign({}, init, { headers }));
     },
-    encrypt: t => (enc ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + t),
-    decrypt: s => (String(s).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(s).slice(4), 'base64')) : String(s).replace(/^raw:/, '')),
+    encrypt: secret.encrypt,
+    decrypt: secret.decrypt,
     getCookie: async name => {
       const list = await bambuSession.cookies.get({ name });
       const c = list.find(x => /bambulab\.(com|cn)$/.test(String(x.domain).replace(/^\./, '')) && x.value && x.value.length > 20);
@@ -429,6 +434,7 @@ function registerIpc() {
   ipcMain.handle('update:status', () => updater.state());
   ipcMain.handle('update:check', () => updater.check());
   ipcMain.handle('update:install', () => { updater.install(); return true; });
+  ipcMain.handle('update:setToken', (e, token) => updater.setToken(token));
 }
 
 app.whenReady().then(() => {
@@ -447,6 +453,8 @@ app.whenReady().then(() => {
   createTray();
   updater = setupUpdater({
     send, notify,
+    getToken: () => { try { return store.data.updateToken ? secret.decrypt(store.data.updateToken) : null; } catch (e) { return null; } },
+    saveToken: t => { store.data.updateToken = t ? secret.encrypt(t) : null; store.save(true); },
     beforeInstall: () => {
       quitting = true;
       [...cameras.keys()].forEach(stopCamera);

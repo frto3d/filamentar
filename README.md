@@ -38,6 +38,14 @@ Prechod zo staršej verzie: raz si stiahni `Filamentar-Setup-x.y.z.exe` zo strá
 
 Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. Filamentár novú verziu oznámi a otvorí stránku na stiahnutie.
 
+**Súkromný repozitár (aplikácia len pre teba):** Ak má aplikáciu vidieť a stiahnuť iba majiteľ repozitára, prepni repozitár na súkromný. Aktualizácie potom fungujú s kľúčom len na čítanie:
+1. Na github.com: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Repository access: Only select repositories → `filamentar`. Permissions: **Contents: Read-only**.
+2. Kľúč (`github_pat_…`) vlož do Filamentára v **Nastavenia → Aktualizácie → Kľúč na aktualizácie**. Uloží sa zašifrovaný, do zálohy sa nedostane.
+3. Repozitár: Settings → General → Danger Zone → **Change repository visibility → Make private**.
+4. V Nastaveniach klikni na „Skontrolovať teraz“. Malo by sa ukázať „Máš najnovšiu verziu“.
+
+Pri súkromnom repozitári zostavovanie verzií čerpá bezplatný mesačný limit GitHub Actions. Zostavenie pre Mac je oveľa drahšie ako pre Windows.
+
 **Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md` a nahraj zmenu do vetvy `main`. GitHub Actions spozná nové číslo verzie, spustí testy, zostaví inštalačky a zverejní ich v Releases. Bežné zmeny bez nového čísla verzie nič nevydávajú.
 
 ## Spustenie

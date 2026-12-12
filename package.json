@@ -1,7 +1,7 @@
 {
   "name": "filamentar",
   "productName": "Filamentár",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Náklady na 3D tlač, sklad filamentov a živé napojenie na Bambu Lab tlačiarne",
   "main": "src/main/main.js",
   "author": "Filamentár",

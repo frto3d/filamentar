@@ -156,6 +156,7 @@
     updateStatus: async () => ({ state: 'dev', current: '1.2.0 (náhľad)' }),
     updateCheck: async () => ({ state: 'dev' }),
     updateInstall: async () => true,
+    updateSetToken: async t => ({ state: 'dev', current: '1.3.0 (náhľad)', hasToken: !!t }),
     onUpdateStatus: () => () => {},
     cloudStatus: async () => data.cloud || { loggedIn: false },
     cloudLogin: async (email) => { data.pendingEmail = email; return { status: 'code', message: `Bambu Lab poslal overovací kód na ${email}. (V náhľade funguje ľubovoľný kód.)` }; },

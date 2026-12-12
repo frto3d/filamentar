@@ -1,5 +1,4 @@
-## Novinky vo verzii 1.2.0
+## Novinky vo verzii 1.3.0
 
-- Automatické aktualizácie: nová verzia sa stiahne na pozadí a nainštaluješ ju jedným kliknutím na „Reštartovať a aktualizovať“.
-- Pripojenie tlačiarne cez Bambu účet (ako Bambu Studio). Na tlačiarni nemusíš nič prepínať.
-- Prehľad aktualizácií v Nastaveniach.
+- Aplikácia sa vie aktualizovať aj zo súkromného GitHub repozitára. Kľúč len na čítanie vložíš v Nastaveniach → Aktualizácie.
+- Verzia pre Mac sa zostavuje pre Apple Silicon aj pre Intel.
