@@ -19,7 +19,7 @@
       const prev = FM.store.summary(prevStart, mStart);
       const rate = cur.ok + cur.failed ? Math.round(cur.ok / (cur.ok + cur.failed) * 100) : null;
 
-      const low = FM.store.activeSpools().filter(s => Number(s.remaining) <= Number(s.lowThreshold || FM.store.settings().lowStockDefault)).sort((a, b) => a.remaining - b.remaining);
+      const low = FM.store.activeSpools().filter(s => !s.noRebuy && Number(s.remaining) <= Number(s.lowThreshold || FM.store.settings().lowStockDefault)).sort((a, b) => a.remaining - b.remaining);
       const rates = FM.calc.consumptionByKey(d.jobs, d.spools, Number(FM.store.settings().forecastDays) || 60);
       const recent = d.jobs.filter(j => j.status !== 'quote').sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 7);
 

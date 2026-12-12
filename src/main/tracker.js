@@ -257,6 +257,7 @@ class JobTracker {
     // Odpočet zo skladu
     if (settings.autoDeduct) {
       job.deducted = [];
+      job.deductedAt = new Date(endedAt).toISOString(); // pre zlúčenie s vážením v mobile
       filaments.forEach(f => {
         const sp = spools.find(s => s.id === f.spoolId);
         if (!sp || f.grams <= 0) return;
@@ -310,7 +311,7 @@ class JobTracker {
       const low = Number(s.remaining) <= limit;
       if (low && !s.lowNotified) {
         s.lowNotified = true; changed = true;
-        if (settings.notifyLowStock) this.notify('Dochádza filament', `${s.code} ${models.spoolTitle(s)} – zostáva ${Math.round(s.remaining)} g`);
+        if (settings.notifyLowStock && !s.noRebuy) this.notify('Dochádza filament', `${s.code} ${models.spoolTitle(s)} – zostáva ${Math.round(s.remaining)} g`);
       } else if (!low && s.lowNotified) { s.lowNotified = false; changed = true; }
     });
     if (changed) this.store.save();

@@ -9,7 +9,7 @@ const QRCode = require('qrcode');
 const models = require('../shared/models');
 const calc = require('../shared/calc');
 const parsers = require('../shared/parsers');
-const { Store } = require('./store');
+const { Store, uid } = require('./store');
 const { PrinterConnection, testConnection } = require('./bambu');
 const { createCameraStream } = require('./camera');
 const { fetchPrintFile } = require('./ftp');
@@ -18,6 +18,8 @@ const { JobTracker } = require('./tracker');
 const { BambuCloud, REGIONS } = require('./cloud');
 const { setupUpdater } = require('./updater');
 const { WebServer, lanAddresses, newKey } = require('./webserver');
+const mobileSync = require('../shared/mobilesync');
+const { buildOfflineHtml } = require('./offline-build');
 
 const isMac = process.platform === 'darwin';
 
@@ -409,6 +411,8 @@ function registerIpc() {
         old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; });
       }
       job.deducted = [];
+      // kedy sa spotreba odpočítala – pri úprave staršieho záznamu sa čas nemení (zlúčenie s vážením v mobile)
+      job.deductedAt = (old && old.deductedAt) || (old && old.created) || new Date().toISOString();
       if (opts.deduct) {
         const runs = Math.max(1, Number(job.runs) || 1);
         (job.filaments || []).forEach(f => {
@@ -547,6 +551,23 @@ function registerIpc() {
   handle('shell:dataFolder', () => shell.openPath(app.getPath('userData')));
   handle('qr:svg', (e, text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }));
   handle('notify', (e, title, body) => { notify(title, body); return true; });
+  // offline sklad v mobile: export skladu, náhľad a zápis zmien, samostatná stránka
+  handle('mobile:snapshot', () => mobileSync.snapshotForMobile(store.data, app.getVersion()));
+  handle('mobile:preview', (e, changes) => mobileSync.planChanges(store.data, changes));
+  handle('mobile:apply', (e, changes) => {
+    let result;
+    store.mutate(d => {
+      result = mobileSync.applyChanges(d, changes, {
+        newSpool: fields => { const s = Object.assign({ id: uid('s'), code: store._nextSpoolCode(), created: new Date().toISOString() }, fields); d.spools.push(s); return s; },
+        newId: () => uid('l')
+      });
+    }, 'spools');
+    store.save(true);
+    tracker.checkLowStock();
+    return { applied: result.applied, counts: result.plan.counts };
+  });
+  handle('offline:html', () => buildOfflineHtml({ version: app.getVersion() }));
+
   // nastavenie prístupu z tabletu – len v počítači (nie je v zozname povolených pre tablet)
   ipcMain.handle('web:status', () => webStatus());
   ipcMain.handle('web:set', async (e, patch) => {

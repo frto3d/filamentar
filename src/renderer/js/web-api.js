@@ -19,7 +19,8 @@
     getData: 'data:get', setSettings: 'settings:set', upsert: 'item:upsert', remove: 'item:remove', saveJob: 'job:save', removeJob: 'job:remove',
     printerConnect: 'printer:connect', printerDisconnect: 'printer:disconnect', printerCommand: 'printer:command', printerTest: 'printer:test',
     printerSnapshots: 'printer:snapshots', printerFinishNow: 'printer:finishNow', printerThumb: 'printer:thumb', printerRetrySlice: 'printer:retrySlice',
-    cameraStart: 'camera:start', cameraStop: 'camera:stop', plugRead: 'plug:read', cloudStatus: 'cloud:status', cloudDevices: 'cloud:devices', qrSvg: 'qr:svg'
+    cameraStart: 'camera:start', cameraStop: 'camera:stop', plugRead: 'plug:read', cloudStatus: 'cloud:status', cloudDevices: 'cloud:devices', qrSvg: 'qr:svg',
+    mobileSnapshot: 'mobile:snapshot', mobilePreview: 'mobile:preview', mobileApply: 'mobile:apply', offlineHtml: 'offline:html'
   };
   const EVENTS = {
     onSliceFile: 'slice:file', onSliceOpen: 'slice:open', onUpdateStatus: 'update:status', onWebStatus: 'web:status',

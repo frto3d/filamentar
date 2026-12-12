@@ -20,7 +20,7 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Originálna Bambu cievka pridaná z AMS dostane oficiálny názov a kód farby. Pri starších cievkach s vlastným názvom aplikácia ponúkne najbližšiu oficiálnu farbu.
 - Vizuálna cievka, ktorej návin zodpovedá zostatku. Filtre, vyhľadávanie, súhrn podľa materiálu a hodnota zásob.
 - Odváženie cievky (od hmotnosti na váhe sa odpočíta prázdna cievka), záznam sušenia aj s cenou elektriny.
-- Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej.
+- Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej. Tlačidlo „Nekupovať znova“ cievku zo zoznamu a z upozornení vyradí (dá sa vrátiť).
 - Štítky s QR kódom na cievky.
 
 **Tlačiarne Bambu Lab (A1, A1 mini, A2L, P1P, P1S, P2S, P3C, X1, X1C, X1E, X2D, H2S, H2D, H2C, H3C)**
@@ -40,6 +40,14 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Dáta zostávajú v počítači. Čo pridáš na tablete, hneď vidíš v počítači aj na ostatných zariadeniach, a naopak. Počítač musí byť zapnutý a Filamentár spustený, stačí v lište.
 - Bezpečnosť: bez prístupového kľúča z QR kódu sa nedá nič čítať ani meniť. Pripojiť sa dá len z domácej siete. Tlačidlom „Nový kľúč“ odpojíš všetky zariadenia naraz. Z tabletu sa nedá prihlásiť do Bambu účtu, obnoviť zálohu, meniť cestu k ffmpeg ani sledovaný priečinok, tie veci sú len v počítači.
 - Windows sa pri prvom zapnutí opýta na bránu firewall. Povoľ v nej Súkromné siete.
+
+**Offline sklad v mobile a tablete**
+- Sklad si vezmeš do mobilu a cievky pridávaš (aj s knižnicou a kódmi farieb), vážiš a odoberáš bez internetu a bez počítača.
+- Adresa: https://frto3d.github.io/filamentar/ (otvor v Safari alebo Chrome a pridaj na plochu, potom funguje offline). Na Androide môžeš použiť aj samostatný súbor HTML.
+- V počítači: Sklad filamentov → Mobil → Stiahnuť sklad pre mobil. Súbor si pošli do mobilu a načítaj ho v offline sklade.
+- V mobile: Uložiť zmeny pre počítač. V počítači: Sklad filamentov → Mobil → Načítať zmeny z mobilu. Pred zápisom uvidíš, čo sa zmení.
+- Zostatok odvážený v mobile sa v počítači zníži o to, čo tlačiarne spotrebovali po vážení. Ten istý súbor zmien sa dá načítať aj viackrát, nič sa nezdvojí.
+- Offline sklad na GitHub Pages treba raz zapnúť: na GitHube Settings → Pages → Source: GitHub Actions, potom Actions → Offline sklad (GitHub Pages) → Run workflow.
 
 **História a štatistiky**: náklady po mesiacoch, na čo išli peniaze, úspešnosť, filtre a export do CSV pre Excel.
 

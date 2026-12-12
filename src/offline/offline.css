@@ -1,0 +1,21 @@
+/* Offline sklad – doplnky k app.css */
+html, body { height: auto; }
+body { background: var(--bg); min-height: 100vh; }
+.off-app { max-width: 1120px; margin: 0 auto; padding: 0 16px calc(96px + env(safe-area-inset-bottom)); }
+.off-head { display: flex; align-items: center; gap: 12px; padding: calc(14px + env(safe-area-inset-top)) 0 14px; flex-wrap: wrap; }
+.off-head .brand { padding: 0; display: flex; align-items: center; gap: 10px; }
+.off-head .brand-name { display: block !important; }
+.off-head .brand-name { font-family: var(--font-cond); font-weight: 700; font-size: 24px; line-height: 1; }
+.off-status { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px 18px; align-items: center; margin-bottom: 16px; }
+.off-status h2 { margin: 0 0 4px; font-size: 18px; }
+.off-status .acts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.off-pending { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--accent); }
+.fab { position: fixed; right: max(18px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); z-index: 40; border-radius: 999px; height: 52px; padding: 0 22px; font-size: 16px; box-shadow: var(--shadow); }
+.spool-card .tag-new { color: var(--good); }
+.off-empty { text-align: center; padding: 40px 16px; }
+.off-steps { text-align: left; max-width: 520px; margin: 12px auto 0; line-height: 1.55; }
+@media (max-width: 640px) {
+  .off-status { grid-template-columns: minmax(0, 1fr); }
+  .off-status .acts { justify-content: flex-start; }
+  .off-status .acts .btn { flex: 1 1 auto; justify-content: center; }
+}

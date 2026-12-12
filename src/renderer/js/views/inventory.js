@@ -12,13 +12,77 @@
       const val = act.reduce((a, s) => a + Number(s.remaining || 0) / 1000 * FM.calc.spoolPricePerKg(s, FM.store.settings()), 0);
       return `${act.length} ${U.plural(act.length, 'cievka', 'cievky', 'cievok')} · ${U.grams(g)} · hodnota zásob ${U.money(val)}`;
     },
-    actions: () => `<button class="btn" data-act="labels">${FM.icons.tag}Vytlačiť štítky</button><button class="btn primary" data-act="new">${FM.icons.plus}Pridať cievku</button>`,
+    actions: () => `<button class="btn" data-act="mobile">${FM.icons.phone}Mobil</button><button class="btn" data-act="labels">${FM.icons.tag}Vytlačiť štítky</button><button class="btn primary" data-act="new">${FM.icons.plus}Pridať cievku</button>`,
     open(params) {
       if (params === 'new' || (params && params.new)) setTimeout(() => V.edit(null), 50);
       if (params === 'shopping') this.tab = 'shopping';
       if (params === 'library') this.tab = 'library';
     },
-    onAction(act) { if (act === 'new') this.edit(null); if (act === 'labels') this.labels(); },
+    onAction(act) { if (act === 'new') this.edit(null); if (act === 'labels') this.labels(); if (act === 'mobile') this.mobile(); },
+
+    // ---------- Offline sklad v mobile ----------
+    async mobile() {
+      const url = FM.OFFLINE_URL;
+      const m = U.modal({
+        title: 'Offline sklad v mobile', wide: true,
+        body: `<p class="muted">Sklad si vezmeš do mobilu alebo tabletu a cievky pridávaš, vážiš aj odoberáš bez internetu a bez počítača. Zmeny potom načítaš sem. Čo medzitým spotrebovala tlačiareň, sa odpočíta.</p>
+          <div class="mob-steps">
+            <div class="mob-step"><b>1. Otvor offline sklad v mobile</b>
+              <div class="row" style="align-items:flex-start;gap:14px;margin-top:8px"><div class="qr mob-qr" data-qr></div>
+                <div class="stack tight"><code style="word-break:break-all">${U.esc(url)}</code><span class="muted small">Otvor v Safari alebo Chrome a pridaj si ho na plochu. Potom funguje aj bez internetu.</span>
+                  <span class="muted small">Na Androide môžeš použiť aj samostatný súbor:</span><button class="btn sm" data-mob="html" style="align-self:flex-start">${FM.icons.download}Stiahnuť offline sklad (HTML)</button></div></div></div>
+            <div class="mob-step"><b>2. Prenes sklad do mobilu</b><p class="muted small">Stiahni súbor a pošli si ho do mobilu, napríklad e-mailom, cez Disk Google alebo iCloud. V offline sklade ho načítaš tlačidlom „Načítať sklad z počítača“.</p>
+              <button class="btn" data-mob="snapshot">${FM.icons.download}Stiahnuť sklad pre mobil</button></div>
+            <div class="mob-step"><b>3. Načítaj zmeny z mobilu</b><p class="muted small">V offline sklade daj „Uložiť zmeny pre počítač“ a súbor načítaj tu. Pred zápisom uvidíš, čo sa zmení.</p>
+              <button class="btn primary" data-mob="changes">${FM.icons.upload}Načítať zmeny z mobilu</button></div>
+          </div>`,
+        actions: [{ label: 'Zavrieť' }]
+      });
+      try { m.el.querySelector('[data-qr]').innerHTML = await window.api.qrSvg(url); } catch (e) { /* */ }
+      m.el.addEventListener('click', async e => {
+        const b = e.target.closest('[data-mob]');
+        if (!b) return;
+        const day = U.today();
+        if (b.dataset.mob === 'html') {
+          const html = await window.api.offlineHtml();
+          const r = await window.api.saveFile({ defaultName: 'Filamentar-offline-sklad.html', content: html, filters: [{ name: 'Stránka', extensions: ['html'] }] });
+          if (r && r.ok) U.toast('Offline sklad uložený', 'Otvor ho v Chrome v tablete.', 'good');
+        }
+        if (b.dataset.mob === 'snapshot') {
+          const snap = await window.api.mobileSnapshot();
+          const r = await window.api.saveFile({ defaultName: `filamentar-sklad-${day}.json`, content: JSON.stringify(snap), filters: [{ name: 'Sklad', extensions: ['json'] }] });
+          if (r && r.ok) U.toast('Sklad pre mobil uložený', `${snap.spools.length} cievok`, 'good');
+        }
+        if (b.dataset.mob === 'changes') { m.close(); this.importMobile(); }
+      });
+    },
+
+    async importMobile() {
+      const f = await window.api.openFile({ title: 'Vyber zmeny z offline skladu', filters: [{ name: 'Zmeny z mobilu', extensions: ['json'] }] });
+      if (!f) return;
+      let changes;
+      try { changes = JSON.parse(new TextDecoder().decode(f.data)); } catch (e) { U.toast('Súbor sa nedá prečítať', '', 'bad'); return; }
+      let plan;
+      try { plan = await window.api.mobilePreview(changes); } catch (e) { U.toast('Toto nie sú zmeny z offline skladu', e.message, 'bad'); return; }
+      const ICON = { add: 'plus', edit: 'edit', remaining: 'scale', delete: 'trash', library: 'book', skip: 'check', missing: 'warn' };
+      const NAME = { add: 'Pridať', edit: 'Upraviť', remaining: 'Zostatok', delete: 'Vymazať', library: 'Knižnica', skip: 'Bez zmeny', missing: 'Chýba' };
+      const rows = plan.items.map(i => `<div class="mob-item ${i.kind} ${i.conflict ? 'conflict' : ''}"><span class="badge ${i.kind === 'delete' || i.kind === 'missing' ? 'warn' : i.kind === 'skip' ? '' : 'accent'}">${FM.icons[ICON[i.kind]] || ''}${NAME[i.kind] || i.kind}</span>
+        <div><b>${U.esc(i.code ? i.code + ' · ' : '')}${U.esc(i.label)}</b><div class="muted small">${U.esc(i.detail)}</div></div></div>`).join('');
+      U.modal({
+        title: 'Zmeny z mobilu', wide: true,
+        body: `${plan.already ? '<div class="note small">Tento súbor si už načítal. Zapíše sa len to, čo sa medzitým nezapísalo.</div>' : ''}
+          <p class="muted small">Súbor ${U.esc(f.name)}${changes.createdAt ? ' z ' + U.esc(new Date(changes.createdAt).toLocaleString('sk-SK')) : ''}. Zostatok odvážený v mobile sa zníži o to, čo tlačiarne spotrebovali po vážení.</p>
+          <div class="mob-list">${rows || '<p class="muted">Súbor neobsahuje žiadne zmeny.</p>'}</div>`,
+        actions: [{ label: 'Zrušiť' }, { label: plan.active ? `Zapísať zmeny (${plan.active})` : 'Nie je čo zapísať', kind: 'primary', onClick: async () => {
+          if (!plan.active) return;
+          const r = await window.api.mobileApply(changes);
+          U.toast('Zmeny z mobilu zapísané', `${r.applied} ${U.plural(r.applied, 'zmena', 'zmeny', 'zmien')}`, 'good', { label: 'Stiahnuť nový sklad pre mobil', onClick: async () => {
+            const snap = await window.api.mobileSnapshot();
+            await window.api.saveFile({ defaultName: `filamentar-sklad-${U.today()}.json`, content: JSON.stringify(snap), filters: [{ name: 'Sklad', extensions: ['json'] }] });
+          } });
+        } }]
+      });
+    },
     onData() { FM.rerender(); },
 
     render(root) {
@@ -46,7 +110,7 @@
         return;
       }
       const settings = FM.store.settings();
-      const isLow = s => s.status !== 'archived' && s.status !== 'empty' && Number(s.remaining) <= Number(s.lowThreshold || settings.lowStockDefault);
+      const isLow = s => !s.noRebuy && s.status !== 'archived' && s.status !== 'empty' && Number(s.remaining) <= Number(s.lowThreshold || settings.lowStockDefault);
       const byMat = {};
       spools.filter(s => s.status !== 'archived' && s.status !== 'empty').forEach(s => { const k = M.materialBase(s.material); byMat[k] = byMat[k] || { g: 0, n: 0 }; byMat[k].g += Number(s.remaining) || 0; byMat[k].n++; });
       const q = this.q.toLowerCase();
@@ -115,6 +179,7 @@
             <label class="field">Obchod<input class="input" name="shop" value="${U.esc(s.shop)}" placeholder="napr. Bambu Lab EU Store"></label>
             <label class="field span2">Odkaz na produkt (na rýchle dokúpenie)<input class="input" name="shopUrl" value="${U.esc(s.shopUrl)}" placeholder="https://…"></label>
             <label class="field">Upozorniť, keď zostane menej ako<div class="input-unit"><input class="input" name="lowThreshold" data-num value="${s.lowThreshold}"><span>g</span></div></label>
+            <label class="check" style="align-self:end;min-height:40px"><input type="checkbox" name="noRebuy" ${s.noRebuy ? 'checked' : ''}> Nekupovať znova (neupozorňovať na dokúpenie)</label>
             <label class="field">Umiestnenie<input class="input" name="location" value="${U.esc(s.location)}" placeholder="Regál 2, sušička…"></label>
             <label class="field">V AMS${loc ? '' : ' (priradíš v detaile tlačiarne)'}<input class="input" value="${U.esc(loc || '—')}" disabled></label>
             <label class="field">Stav<select class="input" name="status"><option value="active" ${s.status === 'active' ? 'selected' : ''}>Aktívna</option><option value="empty" ${s.status === 'empty' ? 'selected' : ''}>Prázdna</option><option value="archived" ${s.status === 'archived' ? 'selected' : ''}>Archivovaná</option></select></label>
@@ -220,6 +285,7 @@
     // ---------- Nákupný zoznam ----------
     renderShopping(body) {
       const sug = suggestions();
+      const noRebuy = FM.store.spools().filter(s => s.noRebuy && s.status !== 'archived' && s.status !== 'empty');
       const manual = FM.state.data.shopping || [];
       body.innerHTML = `<div class="cols dash">
         <div class="panel">
@@ -228,8 +294,9 @@
               ${FM.spoolSvg(x.spool.colorHex, x.spool.netWeight ? x.spool.remaining / x.spool.netWeight : 0)}
               <div><div style="font-weight:700">${U.esc(FM.store.spoolLabel(x.spool))}</div>
                 <div class="muted small">${U.esc(x.spool.code)} · zostáva ${U.grams(x.spool.remaining)}${x.days !== null ? ` · pri spotrebe ${U.grams(x.rate)} denne vydrží asi ${x.days} ${U.plural(x.days, 'deň', 'dni', 'dní')}` : ''}${x.spool.price ? ` · naposledy ${U.money(x.spool.price)}` : ''}</div></div>
-              <div class="row">${x.spool.shopUrl ? `<button class="btn sm" data-url="${U.esc(x.spool.shopUrl)}">${FM.icons.external}Obchod</button>` : ''}<button class="btn sm" data-add-list="${x.spool.id}">${FM.icons.plus}Do zoznamu</button><button class="btn sm primary" data-bought="${x.spool.id}">${FM.icons.check}Kúpené</button></div>
+              <div class="row wrap">${x.spool.shopUrl ? `<button class="btn sm" data-url="${U.esc(x.spool.shopUrl)}">${FM.icons.external}Obchod</button>` : ''}<button class="btn sm" data-add-list="${x.spool.id}">${FM.icons.plus}Do zoznamu</button><button class="btn sm ghost" data-norebuy="${x.spool.id}" title="Už ju nechcem kupovať – prestane sa ukazovať tu aj v upozorneniach">${FM.icons.x}Nekupovať znova</button><button class="btn sm primary" data-bought="${x.spool.id}">${FM.icons.check}Kúpené</button></div>
             </div>`).join('') : '<p class="muted">Nič nedochádza. Keď cievka klesne pod svoju hranicu a nemáš ďalšiu rovnakú, objaví sa tu.</p>'}
+          ${noRebuy.length ? `<details class="more section-gap"><summary>${FM.icons.chevron}Nekupujem znova (${noRebuy.length})</summary><div class="more-body stack tight">${noRebuy.map(s => `<div class="row"><span class="dot" style="background:${U.esc(s.colorHex)}"></span><span class="grow">${U.esc(s.code)} · ${U.esc(FM.store.spoolLabel(s))} <span class="muted small">· ${U.grams(s.remaining)}</span></span><button class="btn sm ghost" data-rebuy="${s.id}">Znova upozorňovať</button></div>`).join('')}</div></details>` : ''}
         </div>
         <div class="panel">
           <div class="panel-head"><h2>Môj zoznam</h2></div>
@@ -247,6 +314,13 @@
       body.querySelectorAll('[data-url]').forEach(b => b.addEventListener('click', () => window.api.openExternal(b.dataset.url)));
       body.querySelectorAll('[data-add-list]').forEach(b => b.addEventListener('click', () => { const s = FM.store.spool(b.dataset.addList); addItem(FM.store.spoolLabel(s) + (s.shop ? ` (${s.shop})` : '')); }));
       body.querySelectorAll('[data-bought]').forEach(b => b.addEventListener('click', () => { const s = FM.store.spool(b.dataset.bought); this.edit(null, rebuyPreset(s)); }));
+      body.querySelectorAll('[data-norebuy]').forEach(b => b.addEventListener('click', async () => {
+        const s = FM.store.spool(b.dataset.norebuy);
+        await FM.store.save('spools', { id: s.id, noRebuy: true });
+        FM.rerender();
+        U.toast('Už sa nebude ponúkať na dokúpenie', `${s.code} ${FM.store.spoolLabel(s)}`, 'good', { label: 'Vrátiť späť', onClick: async () => { await FM.store.save('spools', { id: s.id, noRebuy: false }); FM.rerender(); } });
+      }));
+      body.querySelectorAll('[data-rebuy]').forEach(b => b.addEventListener('click', async () => { await FM.store.save('spools', { id: b.dataset.rebuy, noRebuy: false }); FM.rerender(); }));
     },
 
     // ---------- Spotreba ----------
@@ -325,6 +399,7 @@
     const rates = FM.calc.consumptionByKey(FM.store.jobs(), FM.store.spools(), Number(settings.forecastDays) || 60);
     const out = [];
     spools.forEach(s => {
+      if (s.noRebuy) return; // označené „Nekupovať znova“
       const limit = Number(s.lowThreshold || settings.lowStockDefault);
       if (Number(s.remaining) > limit) return;
       const key = FM.calc.spoolKey(s);
@@ -359,7 +434,7 @@
         <div class="progress ${low ? 'warn' : ''}" style="height:5px;margin-top:4px"><i style="width:${(frac * 100).toFixed(1)}%;background:${low ? '' : U.esc(s.colorHex)};${U.luma(s.colorHex) > .85 && !low ? 'box-shadow:inset 0 0 0 1px var(--line-strong)' : ''}"></i></div></div>
       <div class="spool-badges">
         ${s.status === 'empty' ? '<span class="badge">Prázdna</span>' : ''}${s.status === 'archived' ? '<span class="badge">Archív</span>' : ''}
-        ${low ? `<span class="badge warn">${FM.icons.warn}Dochádza</span>` : ''}
+        ${low ? `<span class="badge warn">${FM.icons.warn}Dochádza</span>` : ''}${s.noRebuy && s.status !== 'archived' ? '<span class="badge" title="Pri tejto cievke sa neupozorňuje na dokúpenie">Nekupujem znova</span>' : ''}
         ${ams ? `<span class="badge accent">${ams}</span>` : (s.location ? `<span class="badge">${U.esc(s.location)}</span>` : '')}
         ${days !== null && s.status === 'active' ? `<span class="badge">${days} ${U.plural(days, 'deň', 'dni', 'dní')}</span>` : ''}
         ${s.dryLast ? `<span class="badge" title="Naposledy sušená">${FM.icons.heat}${U.dateShort(s.dryLast)}</span>` : ''}

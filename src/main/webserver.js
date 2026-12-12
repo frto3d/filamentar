@@ -22,7 +22,8 @@ const MIME = {
 const ALLOWED = new Set([
   'data:get', 'settings:set', 'item:upsert', 'item:remove', 'job:save', 'job:remove',
   'printer:connect', 'printer:disconnect', 'printer:command', 'printer:test', 'printer:snapshots', 'printer:finishNow',
-  'printer:thumb', 'printer:retrySlice', 'camera:start', 'camera:stop', 'plug:read', 'cloud:status', 'cloud:devices', 'qr:svg'
+  'printer:thumb', 'printer:retrySlice', 'camera:start', 'camera:stop', 'plug:read', 'cloud:status', 'cloud:devices', 'qr:svg',
+  'mobile:snapshot', 'mobile:preview', 'mobile:apply', 'offline:html'
 ]);
 // Nastavenia, ktoré môžu spustiť program alebo čítať súbory v počítači – z tabletu sa nemenia.
 const BLOCKED_SETTINGS = ['ffmpegPath', 'watchFolder', 'webAccess'];
