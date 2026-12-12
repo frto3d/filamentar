@@ -25,10 +25,10 @@
     "start": "electron .",
     "test": "node test/core.test.js && node test/cloud.test.js && node test/main.smoke.js",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",
-    "dist:mac": "electron-builder --mac dmg zip --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never",
     "dist:linux": "electron-builder --linux AppImage --publish never",
     "release:win": "electron-builder --win nsis --x64 --publish always",
-    "release:mac": "electron-builder --mac dmg zip --publish always"
+    "release:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish always"
   },
   "build": {
     "appId": "sk.filamentar.app",
