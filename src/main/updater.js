@@ -7,8 +7,14 @@
  */
 const { app, shell } = require('electron');
 
+// Kde sú zverejnené verzie. Pevne v kóde, lebo electron-builder pri zostavení
+// z package.json vyhodí časť „build“ a nainštalovaná aplikácia by adresu nepoznala.
+const REPO = { provider: 'github', owner: 'frto3d', repo: 'filamentar' };
+
 function publishConfig() {
-  try { return [].concat(require('../../package.json').build.publish || [])[0] || null; } catch (e) { return null; }
+  let pub = null;
+  try { pub = [].concat(require('../../package.json').build.publish || [])[0] || null; } catch (e) { /* v zostavenej aplikácii tu nie je */ }
+  return pub && pub.owner && pub.repo ? { provider: 'github', owner: pub.owner, repo: pub.repo } : Object.assign({}, REPO);
 }
 
 function releasesUrl() {
@@ -33,7 +39,7 @@ function humanize(err, hasToken) {
   return 'Kontrola aktualizácií zlyhala: ' + m.split('\n')[0].slice(0, 160);
 }
 
-function setupUpdater({ send, notify, beforeInstall, getToken, saveToken }) {
+function setupUpdater({ send, notify, beforeInstall, getToken, saveToken, autoUpdater: injected, isPackaged }) {
   const mac = process.platform === 'darwin';
   const url = releasesUrl();
   const pub = publishConfig();
@@ -51,18 +57,17 @@ function setupUpdater({ send, notify, beforeInstall, getToken, saveToken }) {
       return api.state();
     }
   };
-  if (!app.isPackaged) { state.state = 'dev'; return api; }
-  if (!url) { state.state = 'off'; return api; }
+  if (!(isPackaged === undefined ? app.isPackaged : isPackaged)) { state.state = 'dev'; return api; }
 
-  let autoUpdater;
-  try { autoUpdater = require('electron-updater').autoUpdater; }
+  let autoUpdater = injected;
+  try { if (!autoUpdater) autoUpdater = require('electron-updater').autoUpdater; }
   catch (e) { state.state = 'off'; state.error = 'Modul aktualizácií chýba.'; return api; }
 
   // súkromný repozitár: aktualizácie cez GitHub API s kľúčom len na čítanie (zadáva ho používateľ)
   const configureFeed = () => {
     const token = getToken ? getToken() : null;
-    if (token && pub) autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo, private: true, token });
-    else if (pub) autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo });
+    if (token) autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo, private: true, token });
+    else autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo });
   };
   configureFeed();
   autoUpdater.autoDownload = !mac;
@@ -99,9 +104,11 @@ function setupUpdater({ send, notify, beforeInstall, getToken, saveToken }) {
     if (state.state !== 'downloading' && state.state !== 'ready') { state.state = 'idle'; await api.check(); }
     return api.state();
   };
-  setTimeout(api.check, 10000);
-  setInterval(api.check, 4 * 3600 * 1000);
+  if (!injected) {
+    setTimeout(api.check, 10000);
+    setInterval(api.check, 4 * 3600 * 1000);
+  }
   return api;
 }
 
-module.exports = { setupUpdater, notesText, humanize };
+module.exports = { setupUpdater, notesText, humanize, publishConfig };

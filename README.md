@@ -34,19 +34,13 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 
 ## Aktualizácie
 
-Od verzie 1.2.0 sa Filamentár aktualizuje sám z GitHub Releases. Pri spustení a potom každé 4 hodiny skontroluje, či je nová verzia, a stiahne ju na pozadí. Vľavo dole sa potom ukáže „Nová verzia je pripravená“. Klikneš na **Reštartovať a aktualizovať**, alebo sa nainštaluje sama pri ďalšom ukončení aplikácie. Stav aktualizácií nájdeš aj v Nastaveniach.
+Od verzie 1.5.1 sa Filamentár aktualizuje sám z GitHub Releases. Pri spustení a potom každé 4 hodiny skontroluje, či je nová verzia, a stiahne ju na pozadí. Vľavo dole sa potom ukáže „Nová verzia je pripravená“. Klikneš na **Reštartovať a aktualizovať**, alebo sa nainštaluje sama pri ďalšom ukončení aplikácie. Stav aktualizácií nájdeš aj v Nastaveniach.
 
-Prechod zo staršej verzie: raz si stiahni `Filamentar-Setup-x.y.z.exe` zo stránky Releases na GitHube a nainštaluj ju cez starú verziu. Ďalej už všetko pôjde samo.
+Prechod zo staršej verzie: verzie do 1.5.0 sa kvôli chybe samy neaktualizovali (v Nastaveniach písali „Automatické aktualizácie nie sú nastavené“). Raz si stiahni `Filamentar-Setup-x.y.z.exe` zo stránky [Releases](https://github.com/frto3d/filamentar/releases/latest) a nainštaluj ju cez starú verziu. Dáta zostanú. Od verzie 1.5.1 už všetko pôjde samo.
 
 Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. Filamentár novú verziu oznámi a otvorí stránku na stiahnutie.
 
-**Súkromný repozitár (aplikácia len pre teba):** Ak má aplikáciu vidieť a stiahnuť iba majiteľ repozitára, prepni repozitár na súkromný. Aktualizácie potom fungujú s kľúčom len na čítanie:
-1. Na github.com: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Repository access: Only select repositories → `filamentar`. Permissions: **Contents: Read-only**.
-2. Kľúč (`github_pat_…`) vlož do Filamentára v **Nastavenia → Aktualizácie → Kľúč na aktualizácie**. Uloží sa zašifrovaný, do zálohy sa nedostane.
-3. Repozitár: Settings → General → Danger Zone → **Change repository visibility → Make private**.
-4. V Nastaveniach klikni na „Skontrolovať teraz“. Malo by sa ukázať „Máš najnovšiu verziu“.
-
-Pri súkromnom repozitári zostavovanie čerpá bezplatný mesačný limit GitHub Actions. Bez platobnej karty na GitHube sa nič neplatí. Keď sa limit minie, zostavovanie sa do ďalšieho mesiaca zastaví. Bežné vydanie zostavuje len Windows a minie zlomok limitu. Verziu pre Mac zostavíš na požiadanie: Actions → Vydanie novej verzie → Run workflow → zaškrtni macOS.
+Zostavovanie na GitHube je pri verejnom repozitári zadarmo. Bežné vydanie zostavuje len Windows. Verziu pre Mac zostavíš na požiadanie: Actions → Vydanie novej verzie → Run workflow → zaškrtni macOS.
 
 **Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md` a nahraj zmenu do vetvy `main`. GitHub Actions spozná nové číslo verzie, spustí testy, zostaví inštalačky a zverejní ich v Releases. Bežné zmeny bez nového čísla verzie nič nevydávajú.
 
@@ -64,8 +58,6 @@ Potrebuješ [Node.js LTS](https://nodejs.org) (jednorazovo).
 2. Na `Spustit-Mac.command` klikni pravým tlačidlom → Otvoriť (iba prvýkrát, kvôli Gatekeeperu).
 3. Aplikáciu do priečinka Aplikácie vytvoríš cez `Vytvorit-aplikaciu-Mac.command`. V `dist` vznikne `.dmg` pre tvoj Mac.
 4. Ak si `.dmg` stiahol z iného počítača a macOS hlási „poškodená aplikácia“, spusti v Termináli `xattr -cr /Applications/Filamentár.app`.
-
-**Inštalačky cez GitHub:** pri každom novom čísle verzie vo vetve `main` sa workflow „Vydanie novej verzie“ spustí sám. Zostaví inštalačky pre Windows aj macOS a zverejní ich v Releases.
 
 Z príkazového riadku: `npm install`, potom `npm start`. Inštalačky vytvoríš cez `npm run dist:win` alebo `npm run dist:mac`.
 
