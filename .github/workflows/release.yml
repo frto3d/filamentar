@@ -1,7 +1,7 @@
-# Vydanie novej verzie: keď sa do vetvy main dostane nové číslo verzie v package.json
-# (a na GitHube ešte neexistuje značka v<verzia>), spustia sa testy, zostaví sa inštalačka
-# pre Windows a aplikácia pre macOS a zverejnia sa v GitHub Releases.
-# Nainštalovaný Filamentár si novú verziu odtiaľ stiahne sám.
+# Vydanie novej verzie: keď sa do vetvy main dostane nové číslo verzie v package.json,
+# spustia sa testy, zostaví sa inštalačka pre Windows a aplikácia pre macOS, nahrajú sa
+# do konceptu vydania a až keď je všetko nahraté, vydanie sa zverejní.
+# Nainštalovaný Filamentár si novú verziu stiahne sám (vidí len zverejnené vydania).
 name: Vydanie novej verzie
 on:
   push:
@@ -15,6 +15,9 @@ concurrency:
   group: release
   cancel-in-progress: false
 
+env:
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -27,15 +30,21 @@ jobs:
         run: |
           VERSION=$(node -p "require('./package.json').version")
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          if git ls-remote --tags origin "refs/tags/v$VERSION" | grep -q .; then
+          INFO=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft,assets 2>/dev/null || true)
+          if [ -n "$INFO" ] && echo "$INFO" | jq -e '(.isDraft | not) and ([.assets[].name] | index("latest.yml"))' >/dev/null; then
             echo "Verzia $VERSION už je vydaná – nič nezostavujem."
             echo "release=false" >> "$GITHUB_OUTPUT"
           else
+            if [ -n "$INFO" ] && echo "$INFO" | jq -e '.isDraft | not' >/dev/null; then
+              echo "Neúplné vydanie v$VERSION vraciam do konceptu, aby sa doň dalo nahrať."
+              gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=true
+            fi
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
   test:
     needs: check
+    if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -50,7 +59,6 @@ jobs:
 
   windows:
     needs: [check, test]
-    if: needs.check.outputs.release == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -59,13 +67,20 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run release:win
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Zostaviť a nahrať inštalačku
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run release:win 2>&1 | tee build.log
+      - name: Vypísať chybu
+        if: failure()
+        shell: bash
+        run: |
+          msg=$(tail -n 30 build.log 2>/dev/null | sed 's/%/%25/g; s/\r//g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::error title=Zostavenie pre Windows zlyhalo::$msg"
 
   mac:
     needs: [check, windows]
-    if: needs.check.outputs.release == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -74,7 +89,25 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run release:mac
+      - name: Zostaviť a nahrať aplikáciu
+        run: |
+          set -o pipefail
+          npm run release:mac 2>&1 | tee build.log
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Vypísať chybu
+        if: failure()
+        run: |
+          msg=$(tail -n 30 build.log 2>/dev/null | sed 's/%/%25/g' | sed -e ':a' -e 'N' -e '$!ba' -e 's/\n/%0A/g')
+          echo "::error title=Zostavenie pre macOS zlyhalo::$msg"
+
+  publish:
+    needs: [check, windows, mac]
+    if: always() && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zverejniť vydanie
+        run: |
+          VERSION=${{ needs.check.outputs.version }}
+          gh release edit "v$VERSION" --repo "$GITHUB_REPOSITORY" --draft=false --latest --title "Filamentár $VERSION" --notes-file build/release-notes.md

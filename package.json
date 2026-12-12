@@ -103,7 +103,7 @@
         "provider": "github",
         "owner": "frto3d",
         "repo": "filamentar",
-        "releaseType": "release"
+        "releaseType": "draft"
       }
     ]
   }
