@@ -1,0 +1,305 @@
+/*
+ * Automatický záznam tlačí z pripojených tlačiarní:
+ *  - pri štarte si zapamätá čas, stav počítadla smart zásuvky a zostatky v AMS,
+ *  - stiahne z tlačiarne .3mf a prečíta presnú spotrebu filamentu,
+ *  - počas tlače sleduje, z ktorých slotov AMS sa tlačí,
+ *  - po skončení vytvorí záznam v histórii, spočíta náklady a odpočíta filament zo skladu.
+ * Synchronizuje tiež zostatky originálnych Bambu cievok (RFID) podľa AMS.
+ */
+const models = require('../shared/models');
+const calc = require('../shared/calc');
+
+const ACTIVE_STATES = ['RUNNING', 'PREPARE', 'PAUSE', 'SLICING'];
+const END_STATES = ['FINISH', 'FAILED', 'IDLE'];
+
+function hexToRgb(h) { const n = parseInt(String(h || '#999999').slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function colorDist(a, b) { const x = hexToRgb(a), y = hexToRgb(b); return Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2); }
+
+function trayIndex(state) {
+  const map = {};
+  (state.ams || []).forEach(u => u.trays.forEach(t => {
+    const unit = Number(u.id); const tray = Number(t.id);
+    const global = unit >= 128 ? String(unit) : String(unit * 4 + tray);
+    map[global] = Object.assign({ unit: u.id, tray: t.id, global }, t);
+  }));
+  if (state.vt) map['254'] = Object.assign({ unit: 'ext', tray: '254', global: '254' }, state.vt);
+  return map;
+}
+
+class JobTracker {
+  constructor(deps) {
+    this.store = deps.store;
+    this.readPlug = deps.readPlug;
+    this.fetchPrintFile = deps.fetchPrintFile;
+    this.parse3mf = deps.parse3mf;
+    this.notify = deps.notify || (() => {});
+    this.makeThumb = deps.makeThumb || (() => null);
+    this.log = deps.log || (() => {});
+    this.onJob = deps.onJob || (() => {});
+    this.fetchCloudInfo = deps.fetchCloudInfo || null;
+    this.fetchImage = deps.fetchImage || (async () => null);
+    this.last = {};
+    Object.values(this.store.data.runtime.active || {}).forEach(a => { delete a.finishing; });
+  }
+
+  active(printerId) { return this.store.data.runtime.active[printerId] || null; }
+
+  async handleUpdate(printer, state) {
+    const prev = this.last[printer.id];
+    this.last[printer.id] = state.gcodeState;
+    let act = this.active(printer.id);
+    const key = `${state.subtaskName}|${state.startTime || ''}`;
+
+    if (ACTIVE_STATES.includes(state.gcodeState)) {
+      if (act && act.finishing) act = null;
+      if (act && act.key !== key && state.subtaskName && act.name !== state.subtaskName) {
+        this.finish(printer, state, 'cancelled');
+        act = null;
+      }
+      if (!act) act = await this.start(printer, state, key, prev);
+      this.tick(act, state);
+      return;
+    }
+    if (act && END_STATES.includes(state.gcodeState)) {
+      let status = 'done';
+      if (state.gcodeState === 'FAILED') status = 'failed';
+      else if (state.gcodeState === 'IDLE' && (act.maxPercent || 0) < 99) status = 'cancelled';
+      await this.finish(printer, state, status);
+    }
+  }
+
+  async start(printer, state, key, prevState) {
+    const now = Date.now();
+    const startedFromPrinter = state.startTime && state.startTime > 1e9 ? state.startTime * 1000 : null;
+    // Ak sme sa pripojili až počas tlače, berieme čas štartu z tlačiarne
+    const midPrint = prevState === undefined;
+    const startedAt = midPrint && startedFromPrinter && startedFromPrinter < now ? startedFromPrinter : now;
+    const trays = trayIndex(state);
+    const act = {
+      key, name: state.subtaskName || 'Tlač', gcodeFile: state.gcodeFile, startedAt,
+      partial: midPrint && !startedFromPrinter, joinedMidPrint: midPrint,
+      trayTime: {}, lastTick: now, maxPercent: state.percent || 0,
+      remainStart: {}, trayInfo: {}, slice: null, sliceTried: false, plugStartKWh: null
+    };
+    Object.values(trays).forEach(t => {
+      if (!t.empty) {
+        act.remainStart[t.global] = t.remain;
+        act.trayInfo[t.global] = { type: t.type, sub: t.sub, color: t.color, weight: t.weight, uid: t.uid, unit: t.unit, tray: t.tray };
+      }
+    });
+    this.store.data.runtime.active[printer.id] = act;
+    this.store.save();
+    this.log(printer, `Začala tlač „${act.name}“.`);
+
+    if (!midPrint && printer.plug && printer.plug.type !== 'none') {
+      try { const r = await this.readPlug(printer.plug); if (r) { act.plugStartKWh = r.totalKWh; this.store.save(); } } catch (e) { /* */ }
+    }
+    // spotreba: z cloudu jeden dopyt ~1 min po štarte (úloha sa tam medzitým zapíše), v LAN zo súboru v tlačiarni
+    setTimeout(() => { const cur = this.active(printer.id); if (cur && cur.key === act.key) this.loadSlice(printer, cur); }, printer.connection === 'cloud' ? 60000 : 15000);
+    return act;
+  }
+
+  async loadSlice(printer, act) {
+    if (act.sliceTried) return;
+    if (printer.connection === 'cloud') {
+      if (!this.fetchCloudInfo) return;
+      act.sliceTried = true;
+      try {
+        const info = await this.fetchCloudInfo(printer, act);
+        if (info && info.filaments.length) {
+          act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud' };
+          this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g.`);
+        } else this.log(printer, 'Táto tlač sa v Bambu cloude nenašla – spotrebu doplním z AMS alebo ju zadáš ručne.');
+      } catch (e) { this.log(printer, 'Spotrebu z Bambu cloudu sa nepodarilo načítať: ' + e.message); }
+      this.store.save();
+      return;
+    }
+    if (!this.fetchPrintFile || !this.parse3mf) return;
+    act.sliceTried = true;
+    const res = await this.fetchPrintFile(printer, act.name);
+    if (!res.ok) { this.log(printer, 'Spotrebu filamentu z tlačiarne sa nepodarilo načítať: ' + res.message); this.store.save(); return; }
+    try {
+      const parsed = await this.parse3mf(res.buffer);
+      const plateNo = Number((act.gcodeFile.match(/plate_(\d+)/) || [])[1]) || 1;
+      const plate = parsed.plates.find(p => p.index === plateNo) || parsed.plates[0];
+      if (plate) {
+        act.slice = {
+          timeS: plate.timeS, weightG: plate.weightG,
+          filaments: plate.filaments.map(f => ({ id: f.id, type: f.type, color: f.color, usedG: f.usedG })),
+          thumbnail: plate.thumbnail ? this.makeThumb(plate.thumbnail) : null
+        };
+        this.log(printer, `Načítaná spotreba z tlačiarne: ${Math.round(plate.weightG)} g.`);
+      }
+    } catch (e) { this.log(printer, 'Súbor z tlačiarne sa nepodarilo prečítať.'); }
+    this.store.save();
+  }
+
+  tick(act, state) {
+    const now = Date.now();
+    const dt = Math.min(120, Math.max(0, (now - (act.lastTick || now)) / 1000));
+    act.lastTick = now;
+    if (state.gcodeState === 'RUNNING' && state.trayNow && state.trayNow !== '255') {
+      act.trayTime[state.trayNow] = (act.trayTime[state.trayNow] || 0) + dt;
+    }
+    act.maxPercent = Math.max(act.maxPercent || 0, state.percent || 0);
+    if (act.lastSaved === undefined || now - act.lastSaved > 30000) { act.lastSaved = now; this.store.save(); }
+  }
+
+  matchSpoolForTray(printerId, info) {
+    const spools = this.store.data.spools.filter(s => s.status !== 'archived');
+    if (info && info.uid) {
+      const byUid = spools.find(s => s.rfid && s.rfid === info.uid);
+      if (byUid) return byUid;
+    }
+    if (info) {
+      const byLoc = spools.find(s => s.ams && s.ams.printerId === printerId && String(s.ams.unit) === String(info.unit) && String(s.ams.tray) === String(info.tray));
+      if (byLoc) return byLoc;
+    }
+    return null;
+  }
+
+  async finish(printer, state, status) {
+    const act = this.active(printer.id);
+    if (!act) return null;
+    if (act.finishing) return null;
+    act.finishing = true;
+    if (!act.sliceTried && !act.slice) await this.loadSlice(printer, act);
+    if (this.store.data.runtime.active[printer.id] === act) delete this.store.data.runtime.active[printer.id];
+    const settings = this.store.data.settings;
+    const endedAt = Date.now();
+    const durationS = Math.max(60, (endedAt - act.startedAt) / 1000);
+    const ratio = status === 'done' ? 1 : Math.min(1, Math.max(0.02, (act.maxPercent || 0) / 100));
+
+    // Filament
+    const usedTrays = Object.keys(act.trayTime).filter(k => act.trayTime[k] > 5);
+    const trays = trayIndex(state);
+    let filaments = [];
+    let filamentSource = 'none';
+    if (act.slice && act.slice.filaments.length) {
+      filamentSource = act.slice.source === 'cloud' ? 'cloud' : 'file';
+      const candidates = (usedTrays.length ? usedTrays : Object.keys(act.trayInfo)).map(k => ({ key: k, info: act.trayInfo[k] || trays[k] })).filter(c => c.info);
+      const taken = new Set();
+      filaments = act.slice.filaments.map(f => {
+        // cloud uvádza presný slot AMS
+        if (f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null) {
+          const key = String(Number(f.unit) * 4 + Number(f.tray));
+          const info = act.trayInfo[key] || trays[key];
+          if (info) {
+            taken.add(key);
+            const spool = this.matchSpoolForTray(printer.id, Object.assign({ unit: String(f.unit), tray: String(f.tray) }, info));
+            return { spoolId: spool ? spool.id : null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * ratio * 10) / 10 };
+          }
+        }
+        let best = null;
+        candidates.forEach(c => {
+          const typeOk = models.materialBase(c.info.type) === models.materialBase(f.type) ? 0 : 120;
+          const d = colorDist(c.info.color, f.color) + typeOk + (taken.has(c.key) ? 60 : 0);
+          if (!best || d < best.d) best = { c, d };
+        });
+        let spool = null;
+        if (best && best.d < 200) { taken.add(best.c.key); spool = this.matchSpoolForTray(printer.id, best.c.info); }
+        return { spoolId: spool ? spool.id : null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * ratio * 10) / 10 };
+      });
+    } else {
+      // Odhad podľa poklesu % v AMS (len originálne Bambu cievky s RFID)
+      Object.keys(act.remainStart).forEach(k => {
+        const s = act.remainStart[k]; const now = trays[k];
+        const info = act.trayInfo[k];
+        if (now && s >= 0 && now.remain >= 0 && s > now.remain && info) {
+          const weight = info.weight || 1000;
+          const spool = this.matchSpoolForTray(printer.id, info);
+          filaments.push({ spoolId: spool ? spool.id : null, material: info.type, colorHex: info.color, grams: Math.round((s - now.remain) / 100 * weight) });
+          filamentSource = 'ams';
+        }
+      });
+    }
+
+    // Energia
+    let energyKWh = null; let energyMode = 'estimate';
+    if (act.plugStartKWh !== null && printer.plug && printer.plug.type !== 'none') {
+      try {
+        const r = await this.readPlug(printer.plug);
+        if (r && r.totalKWh >= act.plugStartKWh) { energyKWh = Math.round((r.totalKWh - act.plugStartKWh) * 1000) / 1000; energyMode = 'measured'; }
+      } catch (e) { /* */ }
+    }
+
+    const job = {
+      name: act.name, date: new Date(act.startedAt).toISOString(), finishedAt: new Date(endedAt).toISOString(),
+      startAt: new Date(act.startedAt).toISOString(),
+      printerId: printer.id, status, source: 'printer', filamentSource,
+      timeMin: Math.round(durationS / 60), slicedTimeMin: act.slice ? Math.round(act.slice.timeS / 60) : null,
+      progress: Math.round(act.maxPercent || 0),
+      filaments, purgeG: 0, quantity: 1, runs: 1,
+      prepMin: Number(settings.autoJobPrepMin) || 0, postMin: Number(settings.autoJobPostMin) || 0,
+      extras: [], energyMode, energyKWh,
+      thumbnail: act.slice ? act.slice.thumbnail : null,
+      needsReview: filamentSource === 'none' || filaments.some(f => !f.spoolId) || act.partial,
+      notes: act.joinedMidPrint ? 'Aplikácia sa pripojila až počas tlače.' : ''
+    };
+    const spools = this.store.data.spools;
+    job.cost = calc.computeJob(job, { settings, printer, spools });
+
+    // Odpočet zo skladu
+    if (settings.autoDeduct) {
+      job.deducted = [];
+      filaments.forEach(f => {
+        const sp = spools.find(s => s.id === f.spoolId);
+        if (!sp || f.grams <= 0) return;
+        if (sp.rfid && sp.syncRemain !== false) return; // zostatok berieme z AMS
+        sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - f.grams) * 10) / 10);
+        sp.updated = new Date().toISOString();
+        job.deducted.push({ spoolId: sp.id, grams: f.grams });
+      });
+    }
+
+    const saved = this.store.upsert('jobs', job);
+    this.checkLowStock();
+    this.onJob(saved);
+
+    const cur = settings.currency || 'EUR';
+    const money = v => new Intl.NumberFormat('sk-SK', { style: 'currency', currency: cur }).format(v);
+    if (settings.notifyFinish) {
+      const title = status === 'done' ? `Hotovo: ${job.name}` : status === 'failed' ? `Tlač zlyhala: ${job.name}` : `Tlač zrušená: ${job.name}`;
+      this.notify(title, `${printer.name || printer.model} · ${Math.round(job.cost.grams)} g · ${money(job.cost.cost)}${job.needsReview ? ' · skontroluj záznam' : ''}`);
+    }
+    return saved;
+  }
+
+  /** Synchronizácia AMS → sklad (RFID cievky Bambu Lab). */
+  syncAms(printer, state) {
+    const spools = this.store.data.spools;
+    let changed = false;
+    Object.values(trayIndex(state)).forEach(t => {
+      if (t.empty) return;
+      let sp = t.uid ? spools.find(s => s.rfid && s.rfid === t.uid && s.status !== 'archived') : null;
+      if (sp && (!sp.ams || sp.ams.printerId !== printer.id || String(sp.ams.unit) !== String(t.unit) || String(sp.ams.tray) !== String(t.tray))) {
+        spools.forEach(o => { if (o !== sp && o.ams && o.ams.printerId === printer.id && String(o.ams.unit) === String(t.unit) && String(o.ams.tray) === String(t.tray)) { o.ams = null; } });
+        sp.ams = { printerId: printer.id, unit: t.unit, tray: t.tray };
+        changed = true;
+      }
+      if (!sp) sp = spools.find(s => s.ams && s.ams.printerId === printer.id && String(s.ams.unit) === String(t.unit) && String(s.ams.tray) === String(t.tray));
+      if (sp && sp.rfid && sp.syncRemain !== false && t.remain >= 0 && t.remain <= 100) {
+        const g = Math.round(t.remain / 100 * (Number(sp.netWeight) || t.weight || 1000));
+        if (Math.abs(g - Number(sp.remaining)) >= 2) { sp.remaining = g; changed = true; }
+      }
+    });
+    if (changed) { this.store.save(); this.store._emit('spools'); this.checkLowStock(); }
+  }
+
+  checkLowStock() {
+    const settings = this.store.data.settings;
+    let changed = false;
+    this.store.data.spools.forEach(s => {
+      if (s.status === 'archived') return;
+      const limit = Number(s.lowThreshold || settings.lowStockDefault || 0);
+      const low = Number(s.remaining) <= limit;
+      if (low && !s.lowNotified) {
+        s.lowNotified = true; changed = true;
+        if (settings.notifyLowStock) this.notify('Dochádza filament', `${s.code} ${[s.brand, s.material, s.subtype, s.colorName].filter(Boolean).join(' ')} – zostáva ${Math.round(s.remaining)} g`);
+      } else if (!low && s.lowNotified) { s.lowNotified = false; changed = true; }
+    });
+    if (changed) this.store.save();
+  }
+}
+
+module.exports = { JobTracker, trayIndex, colorDist };

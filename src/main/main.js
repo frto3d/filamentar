@@ -1,0 +1,471 @@
+/*
+ * Filamentár – hlavný proces Electronu.
+ */
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage, Menu, Tray, session, safeStorage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const QRCode = require('qrcode');
+
+const models = require('../shared/models');
+const calc = require('../shared/calc');
+const parsers = require('../shared/parsers');
+const { Store } = require('./store');
+const { PrinterConnection, testConnection } = require('./bambu');
+const { createCameraStream } = require('./camera');
+const { fetchPrintFile } = require('./ftp');
+const { readPlug } = require('./plug');
+const { JobTracker } = require('./tracker');
+const { BambuCloud, REGIONS } = require('./cloud');
+const { setupUpdater } = require('./updater');
+
+const isMac = process.platform === 'darwin';
+let win = null;
+let tray = null;
+let quitting = false;
+let shownBackgroundHint = false;
+let store = null;
+let tracker = null;
+let cloud = null;
+let updater = null;
+let bambuSession = null;
+const connections = new Map();
+const cameras = new Map();
+const logs = new Map();
+const lastSent = new Map();
+
+if (!app.requestSingleInstanceLock()) { app.quit(); }
+app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); showWindow(); } });
+if (process.platform === 'win32') app.setAppUserModelId('sk.filamentar.app');
+
+function send(channel, ...args) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
+}
+
+function notify(title, body) {
+  try { if (Notification.isSupported()) new Notification({ title, body, silent: false }).show(); } catch (e) { /* */ }
+  send('app:toast', { title, body });
+}
+
+function log(printer, text) {
+  const id = printer.id || printer;
+  const arr = logs.get(id) || [];
+  arr.push({ t: Date.now(), text });
+  while (arr.length > 80) arr.shift();
+  logs.set(id, arr);
+  send('printer:log', id, { t: Date.now(), text });
+}
+
+function makeThumb(bytes) {
+  try {
+    const img = nativeImage.createFromBuffer(Buffer.from(bytes));
+    if (img.isEmpty()) return null;
+    return img.resize({ width: 220, quality: 'good' }).toDataURL();
+  } catch (e) { return null; }
+}
+
+// ---------- Tlačiarne ----------
+function startConnection(printer) {
+  stopConnection(printer.id);
+  if (!printer.connect) return;
+  const conn = new PrinterConnection(printer, { getCloudCredentials: () => cloud.mqttCredentials() });
+  connections.set(printer.id, conn);
+  conn.on('status', s => {
+    send('printer:status', printer.id, s);
+    if (s.status === 'connected') log(printer, 'Pripojené k tlačiarni.');
+    if (s.status === 'error') log(printer, s.error);
+  });
+  conn.on('info', info => send('printer:info', printer.id, info));
+  conn.on('commandResult', r => {
+    const ok = r.result === 'success' || r.result === 'SUCCESS' || r.result === 0;
+    if (!ok) log(printer, `Príkaz ${r.command} bol odmietnutý${r.reason ? ' (' + r.reason + ')' : ''}. Na ovládanie treba zapnutý Developer Mode.`);
+    send('printer:cmdResult', printer.id, Object.assign({ ok }, r));
+  });
+  let lastHms = '';
+  conn.on('update', state => {
+    const cfg = store.get('printers', printer.id) || printer;
+    tracker.handleUpdate(cfg, state).catch(e => log(printer, 'Chyba záznamu tlače: ' + e.message));
+    tracker.syncAms(cfg, state);
+    const hmsKey = state.hms.map(h => h.code).join(',') + '|' + state.printError;
+    if (hmsKey !== lastHms) {
+      if (state.hms.length && store.data.settings.notifyErrors) notify(`Upozornenie tlačiarne ${cfg.name || cfg.model}`, state.hms.map(h => 'HMS ' + h.code).join(', '));
+      lastHms = hmsKey;
+    }
+    const now = Date.now();
+    if (now - (lastSent.get(printer.id) || 0) > 400) {
+      lastSent.set(printer.id, now);
+      updateTrayTitle();
+      send('printer:update', printer.id, conn.snapshot(), store.data.runtime.active[printer.id] || null);
+    }
+  });
+  conn.connect();
+}
+
+function stopConnection(id) {
+  const c = connections.get(id);
+  if (c) { c.removeAllListeners(); c.disconnect(); connections.delete(id); }
+  stopCamera(id);
+  send('printer:status', id, { status: 'disconnected', error: '' });
+}
+
+function stopCamera(id) {
+  const cam = cameras.get(id);
+  if (cam) { cam.removeAllListeners(); cam.stop(); cameras.delete(id); }
+}
+
+// ---------- Okno ----------
+function createWindow() {
+  const theme = store.data.settings.theme;
+  win = new BrowserWindow({
+    width: 1440, height: 920, minWidth: 1080, minHeight: 680,
+    title: 'Filamentár',
+    backgroundColor: theme === 'dark' ? '#151b24' : '#eef1f5',
+    titleBarStyle: isMac ? 'hiddenInset' : 'default',
+    trafficLightPosition: { x: 16, y: 18 },
+    icon: path.join(__dirname, '../../build/icon.png'),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      spellcheck: false
+    }
+  });
+  win.once('ready-to-show', () => win.show());
+  win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
+  win.on('close', e => {
+    if (!quitting && store.data.settings.runInBackground !== false) {
+      e.preventDefault();
+      win.hide();
+      if (isMac && app.dock) app.dock.hide();
+      if (!shownBackgroundHint) {
+        shownBackgroundHint = true;
+        notify('Filamentár beží na pozadí', 'Tlače sa zaznamenávajú ďalej. Aplikáciu ukončíš cez ikonu v lište.');
+      }
+    }
+  });
+  win.on('closed', () => { win = null; });
+}
+
+function showWindow() {
+  if (!win) createWindow();
+  if (isMac && app.dock) app.dock.show();
+  win.show(); win.focus();
+}
+
+function createTray() {
+  try {
+    const iconFile = path.join(__dirname, '../../build', isMac ? 'trayTemplate.png' : 'tray.png');
+    let img = nativeImage.createFromPath(iconFile);
+    if (img.isEmpty()) return;
+    if (isMac) img.setTemplateImage(true);
+    tray = new Tray(img);
+    tray.setToolTip('Filamentár');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Otvoriť Filamentár', click: showWindow },
+      { type: 'separator' },
+      { label: 'Ukončiť', click: () => { quitting = true; app.quit(); } }
+    ]));
+    tray.on('click', showWindow);
+  } catch (e) { /* lišta nie je kritická */ }
+}
+
+function updateTrayTitle() {
+  if (!tray) return;
+  const running = [...connections.values()].map(c => c.snapshot()).filter(s => s.state.gcodeState === 'RUNNING');
+  const tip = running.length ? running.map(s => `${s.state.subtaskName}: ${s.state.percent} %`).join('\n') : 'Filamentár';
+  tray.setToolTip(tip);
+  if (isMac) tray.setTitle(running.length === 1 ? ` ${running[0].state.percent} %` : '');
+}
+
+function buildMenu() {
+  const template = [
+    ...(isMac ? [{ role: 'appMenu', label: 'Filamentár' }] : []),
+    {
+      label: 'Súbor', submenu: [
+        { label: 'Exportovať zálohu…', click: () => exportBackup() },
+        { label: 'Obnoviť zo zálohy…', click: () => send('app:menu', 'import-backup') },
+        { type: 'separator' },
+        { label: 'Otvoriť priečinok s dátami', click: () => shell.openPath(app.getPath('userData')) },
+        { type: 'separator' },
+        isMac ? { role: 'close', label: 'Zavrieť okno' } : { label: 'Ukončiť', accelerator: 'Ctrl+Q', click: () => { quitting = true; app.quit(); } }
+      ]
+    },
+    { label: 'Úpravy', submenu: [{ role: 'undo', label: 'Späť' }, { role: 'redo', label: 'Znova' }, { type: 'separator' }, { role: 'cut', label: 'Vystrihnúť' }, { role: 'copy', label: 'Kopírovať' }, { role: 'paste', label: 'Prilepiť' }, { role: 'selectAll', label: 'Vybrať všetko' }] },
+    { label: 'Zobraziť', submenu: [{ role: 'reload', label: 'Obnoviť' }, { role: 'toggleDevTools', label: 'Vývojárske nástroje' }, { type: 'separator' }, { role: 'resetZoom', label: 'Pôvodná veľkosť' }, { role: 'zoomIn', label: 'Zväčšiť' }, { role: 'zoomOut', label: 'Zmenšiť' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Celá obrazovka' }] },
+    { label: 'Okno', submenu: [{ role: 'minimize', label: 'Minimalizovať' }, { role: 'zoom', label: 'Zväčšiť okno' }] }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+async function exportBackup() {
+  const { canceled, filePath } = await dialog.showSaveDialog(win, {
+    title: 'Exportovať zálohu', defaultPath: `filamentar-zaloha-${new Date().toISOString().slice(0, 10)}.json`,
+    filters: [{ name: 'Záloha Filamentára', extensions: ['json'] }]
+  });
+  if (canceled || !filePath) return { ok: false };
+  const data = store.snapshot(); delete data.active;
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 1));
+  return { ok: true, path: filePath };
+}
+
+// ---------- Bambu účet ----------
+function setupCloud() {
+  bambuSession = session.fromPartition('persist:bambu');
+  bambuSession.setUserAgent(bambuSession.getUserAgent() + ' Filamentar/' + app.getVersion());
+  const enc = safeStorage.isEncryptionAvailable();
+  cloud = new BambuCloud({
+    store,
+    userAgent: 'Filamentar/' + app.getVersion(),
+    fetch: (url, init) => {
+      const headers = Object.assign({}, init && init.headers);
+      delete headers['User-Agent'];
+      return bambuSession.fetch(url, Object.assign({}, init, { headers }));
+    },
+    encrypt: t => (enc ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + t),
+    decrypt: s => (String(s).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(s).slice(4), 'base64')) : String(s).replace(/^raw:/, '')),
+    getCookie: async name => {
+      const list = await bambuSession.cookies.get({ name });
+      const c = list.find(x => /bambulab\.(com|cn)$/.test(String(x.domain).replace(/^\./, '')) && x.value && x.value.length > 20);
+      return c ? c.value : null;
+    }
+  });
+}
+
+/** Prihlásenie na webe Bambu Lab v okne aplikácie – poradí si aj s kódmi a overením „nie som robot“. */
+function webLogin(region) {
+  const r = REGIONS[region] || REGIONS.global;
+  cloud.pendingRegion = region || 'global';
+  return new Promise(resolve => {
+    const w = new BrowserWindow({
+      width: 480, height: 760, parent: win || undefined, modal: false, title: 'Prihlásenie do Bambu Lab',
+      autoHideMenuBar: true, webPreferences: { partition: 'persist:bambu', contextIsolation: true, nodeIntegration: false, sandbox: true }
+    });
+    let done = false;
+    const finish = res => { if (done) return; done = true; clearInterval(timer); if (!w.isDestroyed()) w.close(); resolve(res); };
+    const timer = setInterval(async () => {
+      try {
+        const tok = await cloud.getCookie('token');
+        if (tok) finish(await cloud.loginWithToken(tok, '', region));
+      } catch (err) { finish({ status: 'error', message: err.message }); }
+    }, 1500);
+    w.on('closed', () => finish({ status: 'cancel', message: 'Prihlásenie bolo zrušené.' }));
+    w.webContents.setWindowOpenHandler(({ url }) => { w.loadURL(url); return { action: 'deny' }; });
+    w.loadURL(r.web + (region === 'china' ? '/zh/sign-in' : '/en/sign-in'));
+  });
+}
+
+async function fetchImage(url) {
+  try {
+    const res = await bambuSession.fetch(url);
+    if (!res.ok) return null;
+    return makeThumb(new Uint8Array(await res.arrayBuffer()));
+  } catch (e) { return null; }
+}
+
+// ---------- IPC ----------
+function registerIpc() {
+  ipcMain.handle('data:get', () => ({
+    data: store.snapshot(),
+    app: { version: app.getVersion(), platform: process.platform, dataPath: app.getPath('userData') }
+  }));
+
+  ipcMain.handle('settings:set', (e, patch) => store.setSettings(patch));
+
+  ipcMain.handle('item:upsert', (e, collection, item) => {
+    const before = item.id ? JSON.stringify(store.get(collection, item.id) || {}) : null;
+    const saved = store.upsert(collection, item);
+    if (collection === 'printers') {
+      const b = before ? JSON.parse(before) : {};
+      const connChanged = ['ip', 'serial', 'accessCode', 'connect', 'connection'].some(k => b[k] !== saved[k]);
+      if (connChanged || !connections.has(saved.id)) { if (saved.connect) startConnection(saved); else stopConnection(saved.id); }
+      else { const c = connections.get(saved.id); if (c) c.cfg = saved; }
+    }
+    return saved;
+  });
+
+  ipcMain.handle('item:remove', (e, collection, id) => {
+    if (collection === 'printers') { stopConnection(id); delete store.data.runtime.active[id]; }
+    return store.remove(collection, id);
+  });
+
+  ipcMain.handle('job:save', (e, job, opts) => {
+    opts = opts || {};
+    const settings = store.data.settings;
+    const old = job.id ? store.get('jobs', job.id) : null;
+    store.mutate(d => {
+      // vrátiť predchádzajúci odpočet
+      if (old && Array.isArray(old.deducted)) {
+        old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; });
+      }
+      job.deducted = [];
+      if (opts.deduct) {
+        const runs = Math.max(1, Number(job.runs) || 1);
+        (job.filaments || []).forEach(f => {
+          const sp = d.spools.find(s => s.id === f.spoolId);
+          const g = (Number(f.grams) || 0) * runs + (f === job.filaments[0] ? Number(job.purgeG) || 0 : 0);
+          if (!sp || g <= 0) return;
+          sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - g) * 10) / 10);
+          job.deducted.push({ spoolId: sp.id, grams: g });
+        });
+      }
+      const printer = d.printers.find(p => p.id === job.printerId) || null;
+      job.cost = calc.computeJob(job, { settings, printer, spools: d.spools });
+    }, 'spools');
+    const saved = store.upsert('jobs', job);
+    tracker.checkLowStock();
+    return saved;
+  });
+
+  ipcMain.handle('job:remove', (e, id, opts) => {
+    const old = store.get('jobs', id);
+    if (old && opts && opts.restore && Array.isArray(old.deducted)) {
+      store.mutate(d => old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; }), 'spools');
+    }
+    return store.remove('jobs', id);
+  });
+
+  ipcMain.handle('data:replace', (e, data) => {
+    if (!data || typeof data !== 'object' || !Array.isArray(data.spools)) throw new Error('Súbor nie je záloha Filamentára.');
+    [...connections.keys()].forEach(stopConnection);
+    store.replaceAll(data);
+    store.data.printers.forEach(p => p.connect && startConnection(p));
+    return true;
+  });
+
+  ipcMain.handle('printer:connect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = true; store.save(); startConnection(p); } return true; });
+  ipcMain.handle('printer:disconnect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = false; store.save(); } stopConnection(id); return true; });
+  ipcMain.handle('printer:command', (e, id, name, arg) => {
+    const c = connections.get(id);
+    if (!c || c.status !== 'connected') return { ok: false, message: 'Tlačiareň nie je pripojená.' };
+    const p = store.get('printers', id);
+    log(p || id, `Odoslaný príkaz: ${name}${arg !== undefined ? ' ' + arg : ''}`);
+    return { ok: c.command(name, arg) };
+  });
+  ipcMain.handle('printer:test', (e, cfg) => testConnection(cfg, cfg.connection === 'cloud' ? 15000 : 12000, { getCloudCredentials: () => cloud.mqttCredentials() }));
+
+  // ---------- Bambu účet ----------
+  const cloudCall = fn => async (...args) => {
+    try { return await fn(...args); }
+    catch (err) { return { status: 'error', message: String(err && err.message || err) }; }
+  };
+  const afterLogin = r => {
+    if (r && r.status === 'ok') store.data.printers.filter(p => p.connection === 'cloud' && p.connect).forEach(startConnection);
+    return r;
+  };
+  ipcMain.handle('cloud:status', () => cloud.status());
+  ipcMain.handle('cloud:login', cloudCall(async (e, email, password, region) => afterLogin(await cloud.login(String(email).trim(), String(password), region))));
+  ipcMain.handle('cloud:code', cloudCall(async (e, code) => afterLogin(await cloud.loginWithCode(code))));
+  ipcMain.handle('cloud:tfa', cloudCall(async (e, code) => afterLogin(await cloud.loginWithTfa(code))));
+  ipcMain.handle('cloud:token', cloudCall(async (e, token, region) => afterLogin(await cloud.loginWithToken(token, '', region))));
+  ipcMain.handle('cloud:web', cloudCall(async (e, region) => afterLogin(await webLogin(region))));
+  ipcMain.handle('cloud:logout', async () => {
+    store.data.printers.filter(p => p.connection === 'cloud').forEach(p => stopConnection(p.id));
+    cloud.logout();
+    try { await bambuSession.clearStorageData({ storages: ['cookies'] }); } catch (err) { /* */ }
+    return { status: 'ok' };
+  });
+  ipcMain.handle('cloud:devices', cloudCall(async () => ({ status: 'ok', devices: await cloud.devices() })));
+  ipcMain.handle('printer:snapshots', () => {
+    const out = {};
+    store.data.printers.forEach(p => {
+      const c = connections.get(p.id);
+      out[p.id] = { snap: c ? c.snapshot() : { id: p.id, status: 'disconnected', error: '' }, logs: logs.get(p.id) || [], active: store.data.runtime.active[p.id] || null };
+    });
+    return out;
+  });
+  ipcMain.handle('printer:finishNow', async (e, id, status) => {
+    const p = store.get('printers', id);
+    const c = connections.get(id);
+    if (!p || !store.data.runtime.active[id]) return null;
+    return tracker.finish(p, c ? c.snapshot().state : { ams: [] }, status || 'cancelled');
+  });
+
+  ipcMain.handle('camera:start', (e, id) => {
+    stopCamera(id);
+    const p = store.get('printers', id);
+    if (!p) return { ok: false, message: 'Tlačiareň neexistuje.' };
+    if (p.connection === 'cloud' && (!p.ip || !p.accessCode)) return { ok: false, message: 'Pri pripojení cez Bambu účet Bambu Lab kameru iným aplikáciám nesprístupňuje. Kamera ide cez LAN + Developer Mode.' };
+    const cam = createCameraStream(p, models, store.data.settings);
+    if (!cam) return { ok: false, message: 'Pre tento model nie je kamera dostupná.' };
+    cameras.set(id, cam);
+    cam.on('frame', buf => send('camera:frame', id, buf));
+    cam.on('error', err => send('camera:error', id, String(err && err.message || err)));
+    cam.on('status', s => send('camera:status', id, s));
+    cam.start();
+    return { ok: true };
+  });
+  ipcMain.handle('camera:stop', (e, id) => { stopCamera(id); return true; });
+
+  ipcMain.handle('plug:read', async (e, plug) => {
+    try { const r = await readPlug(plug); return { ok: !!r, ...r }; }
+    catch (err) { return { ok: false, message: String(err.message || err) }; }
+  });
+
+  ipcMain.handle('file:save', async (e, { defaultName, content, filters, encoding }) => {
+    const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters });
+    if (canceled || !filePath) return { ok: false };
+    fs.writeFileSync(filePath, encoding === 'base64' ? Buffer.from(content, 'base64') : content);
+    return { ok: true, path: filePath };
+  });
+  ipcMain.handle('file:open', async (e, { filters, title }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] });
+    if (canceled || !filePaths.length) return null;
+    const p = filePaths[0];
+    const stat = fs.statSync(p);
+    if (stat.size > 300 * 1024 * 1024) throw new Error('Súbor je príliš veľký.');
+    return { name: path.basename(p), data: new Uint8Array(fs.readFileSync(p)) };
+  });
+  ipcMain.handle('backup:export', () => exportBackup());
+  ipcMain.handle('shell:open', (e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return true; });
+  ipcMain.handle('shell:dataFolder', () => shell.openPath(app.getPath('userData')));
+  ipcMain.handle('qr:svg', (e, text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }));
+  ipcMain.handle('notify', (e, title, body) => { notify(title, body); return true; });
+  ipcMain.handle('update:status', () => updater.state());
+  ipcMain.handle('update:check', () => updater.check());
+  ipcMain.handle('update:install', () => { updater.install(); return true; });
+}
+
+app.whenReady().then(() => {
+  store = new Store(app.getPath('userData'));
+  store.load();
+  setupCloud();
+  tracker = new JobTracker({
+    store, readPlug, fetchPrintFile, parse3mf: buf => parsers.parse3mf(buf), notify, makeThumb, log,
+    fetchCloudInfo: (printer, act) => cloud.printInfo(printer, act), fetchImage,
+    onJob: job => send('job:auto', job)
+  });
+  store.onChange(kind => send('data:changed', kind));
+  registerIpc();
+  buildMenu();
+  createWindow();
+  createTray();
+  updater = setupUpdater({
+    send, notify,
+    beforeInstall: () => {
+      quitting = true;
+      [...cameras.keys()].forEach(stopCamera);
+      [...connections.values()].forEach(c => c.disconnect());
+      store.save(true);
+    }
+  });
+  store.data.printers.forEach(p => { if (p.connect) startConnection(p); });
+  tracker.checkLowStock();
+  app.on('activate', () => showWindow());
+});
+
+app.on('window-all-closed', () => {
+  if (!isMac && store && store.data.settings.runInBackground === false) app.quit();
+});
+
+app.on('before-quit', () => {
+  quitting = true;
+  [...cameras.keys()].forEach(stopCamera);
+  [...connections.values()].forEach(c => c.disconnect());
+  if (store) store.save(true);
+});

@@ -1,0 +1,189 @@
+/*
+ * Filamentár – čítanie narezaných súborov (.gcode.3mf z Bambu Studia / Orca Slicera a .gcode).
+ * V Node sa použije balík jszip, v okne aplikácie globálny JSZip.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('jszip'));
+  else { root.FM = root.FM || {}; root.FM.parsers = factory(root.JSZip); }
+})(typeof self !== 'undefined' ? self : this, function (JSZip) {
+  const toNum = v => { const n = parseFloat(String(v).replace(',', '.')); return Number.isFinite(n) ? n : 0; };
+
+  function attr(tag, name) {
+    const m = tag.match(new RegExp('\\s' + name + '="([^"]*)"'));
+    return m ? m[1] : null;
+  }
+
+  function parseDuration(str) {
+    if (!str) return 0;
+    let s = 0, matched = false;
+    const re = /(\d+(?:\.\d+)?)\s*([dhms])/gi;
+    let m;
+    while ((m = re.exec(str))) {
+      matched = true;
+      const v = parseFloat(m[1]);
+      s += m[2].toLowerCase() === 'd' ? v * 86400 : m[2].toLowerCase() === 'h' ? v * 3600 : m[2].toLowerCase() === 'm' ? v * 60 : v;
+    }
+    if (!matched && /^\d+(\.\d+)?$/.test(String(str).trim())) s = parseFloat(str);
+    return Math.round(s);
+  }
+
+  function normColor(c) {
+    if (!c) return '#999999';
+    let h = String(c).trim().replace(/^#/, '');
+    if (h.length === 8) h = h.slice(0, 6);
+    if (!/^[0-9a-f]{6}$/i.test(h)) return '#999999';
+    return '#' + h.toUpperCase();
+  }
+
+  function parseSliceInfo(xml) {
+    const plates = [];
+    const plateRe = /<plate>([\s\S]*?)<\/plate>/g;
+    let pm;
+    while ((pm = plateRe.exec(xml))) {
+      const body = pm[1];
+      const meta = {};
+      (body.match(/<metadata\s[^>]*\/>/g) || []).forEach(t => { const k = attr(t, 'key'); if (k) meta[k] = attr(t, 'value'); });
+      const filaments = (body.match(/<filament\s[^>]*\/>/g) || []).map(t => ({
+        id: toNum(attr(t, 'id')),
+        type: attr(t, 'type') || 'PLA',
+        color: normColor(attr(t, 'color')),
+        usedM: toNum(attr(t, 'used_m')),
+        usedG: toNum(attr(t, 'used_g')),
+        profile: attr(t, 'tray_info_idx') || ''
+      }));
+      const objects = (body.match(/<object\s[^>]*\/>/g) || []).map(t => attr(t, 'name')).filter(Boolean);
+      const warnings = (body.match(/<warning\s[^>]*\/>/g) || []).map(t => attr(t, 'msg')).filter(Boolean);
+      plates.push({
+        index: toNum(meta.index) || plates.length + 1,
+        timeS: Math.round(toNum(meta.prediction)),
+        weightG: toNum(meta.weight) || filaments.reduce((a, f) => a + f.usedG, 0),
+        printerModel: meta.printer_model_id || '',
+        nozzle: meta.nozzle_diameters || '',
+        supportUsed: meta.support_used === 'true',
+        filaments, objects, warnings
+      });
+    }
+    const ver = xml.match(/X-BBL-Client-Version"\s+value="([^"]+)"/);
+    return { plates, slicerVersion: ver ? ver[1] : '' };
+  }
+
+  /**
+   * @param data ArrayBuffer | Uint8Array | Buffer
+   * @returns {Promise<{kind, sliced, plates, projectName, slicer, message}>}
+   */
+  async function parse3mf(data, opts) {
+    opts = opts || {};
+    const zip = await JSZip.loadAsync(data);
+    const files = Object.keys(zip.files);
+    const find = name => files.find(f => f.toLowerCase() === name.toLowerCase());
+    const out = { kind: '3mf', sliced: false, plates: [], slicer: '', projectName: '', message: '' };
+
+    const modelFile = find('3D/3dmodel.model');
+    if (modelFile) {
+      const head = (await zip.file(modelFile).async('string')).slice(0, 6000);
+      const app = head.match(/<metadata name="Application">([^<]*)</);
+      const title = head.match(/<metadata name="Title">([^<]*)</);
+      out.slicer = app ? app[1] : '';
+      out.projectName = title ? title[1] : '';
+    }
+
+    const sliceFile = find('Metadata/slice_info.config');
+    if (sliceFile) {
+      const info = parseSliceInfo(await zip.file(sliceFile).async('string'));
+      out.plates = info.plates.filter(p => p.timeS > 0 || p.weightG > 0);
+      if (info.slicerVersion && !out.slicer) out.slicer = 'Bambu Studio ' + info.slicerVersion;
+    }
+
+    // Náhradný zdroj: hlavička G-kódu v 3MF (ak slice_info chýba alebo je prázdne)
+    if (!out.plates.length) {
+      const gfiles = files.filter(f => /^Metadata\/plate_\d+\.gcode$/i.test(f));
+      for (const gf of gfiles) {
+        const text = await zip.file(gf).async('string');
+        const g = parseGcodeText(text.slice(0, 400000), text.slice(-200000));
+        if (g.timeS || g.weightG) {
+          out.plates.push({ index: toNum(gf.match(/plate_(\d+)/i)[1]), timeS: g.timeS, weightG: g.weightG, filaments: g.filaments, objects: [], warnings: [] });
+        }
+      }
+    }
+
+    // Náhľady
+    for (const p of out.plates) {
+      const thumbName = find(`Metadata/plate_${p.index}.png`) || find(`Metadata/top_plate_${p.index}.png`);
+      if (thumbName && opts.thumbnails !== false) p.thumbnail = await zip.file(thumbName).async('uint8array');
+    }
+
+    out.sliced = out.plates.length > 0;
+    if (!out.sliced) {
+      out.message = 'Súbor neobsahuje narezané dosky. V Bambu Studiu najprv nareže (Slice) a potom použi Súbor → Exportovať → Exportovať narezaný súbor dosky (.gcode.3mf).';
+      const ps = find('Metadata/project_settings.config');
+      if (ps) {
+        try {
+          const cfg = JSON.parse(await zip.file(ps).async('string'));
+          const types = cfg.filament_type || [];
+          const cols = cfg.filament_colour || [];
+          out.projectFilaments = types.map((t, i) => ({ id: i + 1, type: t, color: normColor(cols[i]) }));
+        } catch (e) { /* nevadí */ }
+      }
+    }
+    return out;
+  }
+
+  function splitList(v) {
+    return String(v || '').split(/[;,]/).map(s => s.trim()).filter(s => s !== '');
+  }
+
+  /** Spracuje začiatok a koniec G-kódu (stačí cca 400 kB z každej strany). */
+  function parseGcodeText(head, tail) {
+    const text = head + '\n' + (tail || '');
+    const get = re => { const m = text.match(re); return m ? m[1].trim() : null; };
+    let timeS = 0;
+    const bambuTotal = get(/total estimated time:\s*([^;\n]+)/i);
+    const prusa = get(/estimated printing time \(normal mode\)\s*=\s*([^\n]+)/i);
+    const cura = get(/^;TIME:(\d+)/m);
+    const simple = get(/;\s*(?:estimated )?print(?:ing)? time[^:=\n]*[:=]\s*([^\n]+)/i);
+    if (bambuTotal) timeS = parseDuration(bambuTotal);
+    else if (prusa) timeS = parseDuration(prusa);
+    else if (cura) timeS = parseInt(cura, 10);
+    else if (simple) timeS = parseDuration(simple);
+
+    let grams = [];
+    const bambuW = get(/total filament weight \[g\]\s*:\s*([^\n]+)/i);
+    const usedG = get(/filament used \[g\]\s*=\s*([^\n]+)/i);
+    const totalG = get(/total filament used \[g\]\s*=\s*([^\n]+)/i);
+    if (bambuW) grams = splitList(bambuW).map(toNum);
+    else if (usedG) grams = splitList(usedG).map(toNum);
+    else if (totalG) grams = [toNum(totalG)];
+
+    const types = splitList(get(/^;\s*filament_type\s*=\s*([^\n]+)/m));
+    const colors = splitList(get(/^;\s*(?:filament_colou?r|extruder_colou?r)\s*=\s*([^\n]+)/m));
+    const densities = splitList(get(/^;\s*filament_density\s*[=:]\s*([^\n]+)/m)).map(toNum);
+    const diameters = splitList(get(/^;\s*filament_diameter\s*[=:]\s*([^\n]+)/m)).map(toNum);
+
+    if (!grams.length || grams.every(g => !g)) {
+      // Cura: ;Filament used: 1.234m, 0.5m  → prepočet na gramy
+      const meters = get(/^;Filament used:\s*([^\n]+)/m) || get(/filament used \[mm\]\s*=\s*([^\n]+)/i);
+      if (meters) {
+        const isMm = /\[mm\]/.test(text) && !/^;Filament used:/m.test(text);
+        grams = splitList(meters).map((v, i) => {
+          const m = toNum(v) / (isMm ? 1000 : 1);
+          const d = (diameters[i] || 1.75) / 10;
+          const area = Math.PI * (d / 2) * (d / 2);
+          return Math.round(m * 100 * area * (densities[i] || 1.24) * 100) / 100;
+        });
+      }
+    }
+
+    const filaments = grams.map((g, i) => ({ id: i + 1, type: types[i] || types[0] || 'PLA', color: normColor(colors[i]), usedG: g })).filter(f => f.usedG > 0);
+    const weightG = filaments.reduce((a, f) => a + f.usedG, 0);
+    let slicer = '';
+    const gen = get(/^;\s*(?:generated by|BambuStudio|OrcaSlicer|PrusaSlicer|Generated with)\s*([^\n]*)/im);
+    if (/BambuStudio/i.test(head)) slicer = 'Bambu Studio';
+    else if (/OrcaSlicer/i.test(head)) slicer = 'Orca Slicer';
+    else if (/PrusaSlicer/i.test(head)) slicer = 'PrusaSlicer';
+    else if (/Cura/i.test(head)) slicer = 'Cura';
+    else if (gen) slicer = gen;
+    return { kind: 'gcode', timeS, weightG, filaments, slicer };
+  }
+
+  return { parse3mf, parseGcodeText, parseSliceInfo, parseDuration, normColor };
+});

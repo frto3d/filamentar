@@ -1,0 +1,221 @@
+/*
+ * Filamentár – výpočet nákladov na tlač.
+ *
+ * Náklady jednej tlače (jedného behu):
+ *   filament      = Σ gramy × cena/kg cievky
+ *   odpad/purge   = gramy odpadu × priemerná cena/g filamentov v zákazke
+ *   elektrina     = kWh × cena (jednotarifa alebo rozdelenie VT/NT podľa času štartu)
+ *   stroj         = (kúpna cena / životnosť v hodinách + údržba €/h) × hodiny
+ *   riziko        = (filament + odpad + elektrina + stroj) × f / (1 − f)
+ * Zákazka:
+ *   práca         = (príprava + dokončovanie na kus × kusy) / 60 × hodinová sadzba
+ *   doplnky       = položky na kus alebo na zákazku (magnety, krabica…)
+ *   cena          = náklady × (1 + prirážka) / (1 − poplatok platformy) × (1 + DPH)
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./models'));
+  else { root.FM = root.FM || {}; root.FM.calc = factory(root.FM.models); }
+})(typeof self !== 'undefined' ? self : this, function (models) {
+  const num = (v, d = 0) => { const n = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : Number(v); return Number.isFinite(n) ? n : d; };
+  const round2 = v => Math.round(v * 100) / 100;
+
+  function spoolPricePerKg(spool, settings) {
+    if (spool && num(spool.price) > 0 && num(spool.netWeight) > 0) return num(spool.price) / (num(spool.netWeight) / 1000);
+    const mats = models.materialTable(settings);
+    const base = models.materialBase(spool && spool.material);
+    return (mats[base] || mats.PLA).price;
+  }
+
+  function parseWindows(str) {
+    return String(str || '').split(/[,;]/).map(s => s.trim()).filter(Boolean).map(part => {
+      const m = part.match(/^(\d{1,2})(?::(\d{2}))?\s*-\s*(\d{1,2})(?::(\d{2}))?$/);
+      if (!m) return null;
+      return [num(m[1]) * 60 + num(m[2]), num(m[3]) * 60 + num(m[4])];
+    }).filter(Boolean);
+  }
+
+  function inWindows(minuteOfDay, wins) {
+    return wins.some(([a, b]) => (a <= b ? minuteOfDay >= a && minuteOfDay < b : minuteOfDay >= a || minuteOfDay < b));
+  }
+
+  /** Podiel času (0–1), ktorý pripadne na nízku tarifu. */
+  function lowTariffFraction(startAt, hours, windowsStr) {
+    const wins = parseWindows(windowsStr);
+    if (!wins.length || !(hours > 0)) return 0;
+    const start = startAt ? new Date(startAt) : new Date();
+    if (isNaN(start)) return 0;
+    const totalMin = Math.max(1, Math.round(hours * 60));
+    const step = totalMin > 3000 ? 5 : 1;
+    let low = 0, n = 0;
+    for (let t = 0; t < totalMin; t += step) {
+      const d = new Date(start.getTime() + t * 60000);
+      if (inWindows(d.getHours() * 60 + d.getMinutes(), wins)) low++;
+      n++;
+    }
+    return low / n;
+  }
+
+  function electricityPrice(settings, startAt, hours, override) {
+    if (num(override) > 0) return { price: num(override), lowShare: 0 };
+    const t = (settings && settings.tariff) || models.DEFAULT_SETTINGS.tariff;
+    if (t.mode !== 'dual') return { price: num(t.price, 0.2), lowShare: 0 };
+    const share = lowTariffFraction(startAt, hours, t.lowWindows);
+    return { price: num(t.low) * share + num(t.high) * (1 - share), lowShare: share };
+  }
+
+  function ceilTo(v, step) {
+    if (!(v > 0)) return 0;
+    if (!(step > 0)) return v;
+    return Math.ceil(v / step - 1e-9) * step;
+  }
+
+  /**
+   * @param job  údaje zákazky (pozri README)
+   * @param ctx  { settings, printer, spools }  spools = pole alebo mapa id → cievka
+   */
+  function computeJob(job, ctx) {
+    ctx = ctx || {};
+    const settings = Object.assign({}, models.DEFAULT_SETTINGS, ctx.settings || {});
+    const ov = job.overrides || {};
+    const pick = (k) => (ov[k] !== undefined && ov[k] !== null && ov[k] !== '' ? ov[k] : settings[k]);
+    const printer = ctx.printer || null;
+    const spoolMap = Array.isArray(ctx.spools) ? Object.fromEntries(ctx.spools.map(s => [s.id, s])) : (ctx.spools || {});
+
+    const runs = Math.max(1, Math.round(num(job.runs, 1)));
+    const pieces = Math.max(1, Math.round(num(job.quantity, 1)));
+    const totalPieces = runs * pieces;
+    const hours = Math.max(0, num(job.timeMin) / 60);
+    const warnings = [];
+
+    // Filament
+    const lines = (job.filaments || []).filter(f => num(f.grams) > 0 || f.spoolId).map(f => {
+      const spool = f.spoolId ? spoolMap[f.spoolId] : null;
+      const material = (spool && spool.material) || f.material || 'PLA';
+      const ppk = num(f.pricePerKg) > 0 ? num(f.pricePerKg) : spoolPricePerKg(spool || { material }, settings);
+      const grams = num(f.grams);
+      if (spool && spool.status !== 'archived' && grams * runs > num(spool.remaining) + 0.5) {
+        warnings.push({ type: 'stock', spoolId: spool.id, text: `Na cievke ${spool.code || ''} ${spool.colorName || ''} zostáva ${Math.round(num(spool.remaining))} g, zákazka potrebuje ${Math.round(grams * runs)} g.` });
+      }
+      return {
+        spoolId: spool ? spool.id : null, material,
+        colorHex: (spool && spool.colorHex) || f.colorHex || '#999999',
+        label: spool ? [spool.brand, spool.material, spool.subtype, spool.colorName].filter(Boolean).join(' ') : `${material}${f.colorName ? ' ' + f.colorName : ''}`,
+        grams, pricePerKg: ppk, cost: grams / 1000 * ppk
+      };
+    });
+    const grams = lines.reduce((a, l) => a + l.grams, 0);
+    const filamentCost = lines.reduce((a, l) => a + l.cost, 0);
+    const avgPerGram = grams > 0 ? filamentCost / grams : (spoolPricePerKg(null, settings) / 1000);
+    const purgeG = Math.max(0, num(job.purgeG));
+    const purgeCost = purgeG * avgPerGram;
+
+    // Elektrina
+    const mainMaterial = lines.length ? lines.slice().sort((a, b) => b.grams - a.grams)[0].material : 'PLA';
+    const powerW = printer ? models.printerPowerW(printer, mainMaterial, settings) : 110;
+    const measured = job.energyMode === 'measured' && num(job.energyKWh) > 0;
+    const kWhRun = measured ? num(job.energyKWh) / runs : powerW * hours / 1000;
+    const ep = electricityPrice(settings, job.startAt, hours, ov.electricityPrice);
+    const energyCost = kWhRun * ep.price;
+
+    // Stroj
+    const life = printer ? num(printer.lifetimeHours, 5000) : 5000;
+    const purchase = printer ? num(printer.purchasePrice) + num(printer.upgradesPrice) : 0;
+    const deprPerHour = life > 0 ? purchase / life : 0;
+    const maintPerHour = printer ? num(printer.maintenancePerHour) : 0;
+    const depreciation = deprPerHour * hours;
+    const maintenance = maintPerHour * hours;
+
+    const baseRun = filamentCost + purgeCost + energyCost + depreciation + maintenance;
+    const f = Math.min(0.9, Math.max(0, num(pick('failurePct')) / 100));
+    const failureRun = f > 0 ? baseRun * f / (1 - f) : 0;
+
+    // Zákazka
+    const laborRate = num(pick('laborRate'));
+    const laborMin = num(job.prepMin) + num(job.postMin) * totalPieces;
+    const labor = laborMin / 60 * laborRate;
+    const extras = (job.extras || []).reduce((a, e) => a + num(e.cost) * (e.per === 'piece' ? totalPieces : 1), 0);
+
+    const material = (filamentCost + purgeCost) * runs;
+    const energy = energyCost * runs;
+    const machine = (depreciation + maintenance) * runs;
+    const failure = failureRun * runs;
+    const cost = material + energy + machine + failure + labor + extras;
+
+    const markup = num(pick('markupPct')) / 100;
+    const fee = Math.min(0.9, Math.max(0, num(pick('platformFeePct')) / 100));
+    const vatOn = !!pick('vatEnabled');
+    const vatRate = vatOn ? num(pick('vatPct')) / 100 : 0;
+    const priceNetRaw = cost * (1 + markup);
+    const beforeVatRaw = priceNetRaw / (1 - fee);
+    const grossRaw = beforeVatRaw * (1 + vatRate);
+    const piecePrice = ceilTo(grossRaw / totalPieces, num(settings.roundPriceTo));
+    const priceGross = piecePrice * totalPieces;
+    const beforeVat = priceGross / (1 + vatRate);
+    const vat = priceGross - beforeVat;
+    const platformFee = beforeVat * fee;
+    const profit = beforeVat - platformFee - cost;
+
+    if (!(hours > 0) && !measured) warnings.push({ type: 'time', text: 'Chýba čas tlače – elektrina a opotrebenie sa nezapočítajú.' });
+    if (!(grams > 0)) warnings.push({ type: 'grams', text: 'Chýba množstvo filamentu.' });
+    if (!printer) warnings.push({ type: 'printer', text: 'Nie je vybraná tlačiareň – použije sa príkon 110 W a bez opotrebenia.' });
+
+    const breakdown = [
+      { key: 'material', label: 'Filament', value: round2(material) },
+      { key: 'energy', label: 'Elektrina', value: round2(energy) },
+      { key: 'machine', label: 'Opotrebenie tlačiarne', value: round2(machine) },
+      { key: 'labor', label: 'Práca', value: round2(labor) },
+      { key: 'extras', label: 'Doplnky a balenie', value: round2(extras) },
+      { key: 'failure', label: 'Rezerva na zlyhanie', value: round2(failure) }
+    ];
+
+    return {
+      runs, pieces, totalPieces, hours: hours * runs, hoursPerRun: hours,
+      grams: (grams + purgeG) * runs, gramsModel: grams * runs, purgeG: purgeG * runs,
+      lines: lines.map(l => Object.assign({}, l, { grams: l.grams * runs, cost: round2(l.cost * runs) })),
+      powerW, energyKWh: kWhRun * runs, energyMeasured: measured, energyPrice: ep.price, lowTariffShare: ep.lowShare,
+      deprPerHour, maintPerHour,
+      material: round2(material), energy: round2(energy), machine: round2(machine), failure: round2(failure),
+      labor: round2(labor), laborMin, extras: round2(extras),
+      cost: round2(cost), costPerPiece: round2(cost / totalPieces),
+      costPerHour: hours > 0 ? round2(cost / (hours * runs)) : 0,
+      priceNet: round2(beforeVat - 0), priceGross: round2(priceGross), piecePrice: round2(piecePrice),
+      vat: round2(vat), vatRate, platformFee: round2(platformFee), profit: round2(profit), markup, failureRate: f,
+      breakdown, warnings
+    };
+  }
+
+  /** Spotreba energie a cena sušenia filamentu. */
+  function dryingCost(watts, hours, settings, startAt) {
+    const kWh = num(watts) * num(hours) / 1000;
+    const ep = electricityPrice(settings, startAt, num(hours));
+    return { kWh, cost: round2(kWh * ep.price) };
+  }
+
+  /** Denná spotreba podľa histórie (g/deň) pre kľúč materiál+farba. */
+  function consumptionByKey(jobs, spools, days) {
+    const since = Date.now() - days * 86400000;
+    const spoolMap = Object.fromEntries((spools || []).map(s => [s.id, s]));
+    const out = {};
+    (jobs || []).forEach(j => {
+      if (j.status === 'quote' || j.status === 'planned') return;
+      const t = new Date(j.date).getTime();
+      if (!(t >= since)) return;
+      (j.filaments || []).forEach(fl => {
+        const sp = fl.spoolId ? spoolMap[fl.spoolId] : null;
+        const key = spoolKey(sp || fl);
+        out[key] = (out[key] || 0) + num(fl.grams) * Math.max(1, num(j.runs, 1));
+      });
+    });
+    Object.keys(out).forEach(k => { out[k] = out[k] / days; });
+    return out;
+  }
+
+  function spoolKey(s) {
+    if (!s) return '?';
+    const mat = models.materialBase(s.material);
+    const col = String(s.colorHex || '').toUpperCase();
+    return `${mat}|${s.subtype || ''}|${col}`;
+  }
+
+  return { computeJob, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+});

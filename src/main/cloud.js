@@ -1,0 +1,226 @@
+/*
+ * Pripojenie cez Bambu Lab účet – rovnaká cesta, ktorú používa Bambu Studio a Bambu Handy.
+ * Tlačiareň zostáva v bežnom (cloudovom) režime, nič sa na nej neprepína.
+ *
+ *  - prihlásenie: e-mail + heslo, potom e-mailový kód alebo kód z autentifikátora (2FA)
+ *    náhradne: prihlásenie na webe Bambu Lab v okne aplikácie alebo vložený token
+ *  - token sa ukladá zašifrovaný systémom (Windows DPAPI / macOS Keychain), heslo sa neukladá nikdy
+ *  - stav tlačiarne: MQTT na us.mqtt.bambulab.com:8883, používateľ u_<uid>, heslo = token
+ *  - spotreba filamentu: jeden dopyt na zoznam úloh za tlač (nie pri každej správe – Bambu Lab
+ *    žiada tretie strany, aby cloud nepreťažovali)
+ *
+ * Tretie aplikácie smú cez cloud tlačiareň iba sledovať – ovládanie, kamera a spúšťanie tlače
+ * idú len cez oficiálne aplikácie alebo cez LAN + Developer Mode.
+ */
+const REGIONS = {
+  global: { api: 'https://api.bambulab.com', web: 'https://bambulab.com', mqtt: 'us.mqtt.bambulab.com' },
+  china: { api: 'https://api.bambulab.cn', web: 'https://bambulab.cn', mqtt: 'cn.mqtt.bambulab.com' }
+};
+
+const MODEL_MAP = [
+  [/^X1\s*-?\s*CARBON|^X1C|BL-P001/i, 'X1C'], [/^X1E|C13/i, 'X1E'], [/^X1\b|BL-P002/i, 'X1'],
+  [/^P1S|C12/i, 'P1S'], [/^P1P|C11/i, 'P1P'], [/^P2S/i, 'P2S'],
+  [/^A1\s*-?\s*MINI|^N1$/i, 'A1 mini'], [/^A2\s*L/i, 'A2L'], [/^A1\b|^N2S$/i, 'A1'],
+  [/^H2D\s*PRO/i, 'H2D Pro'], [/^H2D|^O1D/i, 'H2D'], [/^H2S/i, 'H2S'], [/^H2C/i, 'H2C'], [/^X2D/i, 'X2D']
+];
+
+function mapModel(product, code) {
+  for (const s of [product, code]) {
+    if (!s) continue;
+    const hit = MODEL_MAP.find(([re]) => re.test(String(s).trim()));
+    if (hit) return hit[1];
+  }
+  return 'Iný';
+}
+
+const norm = s => String(s || '').toLowerCase().replace(/\.gcode\.3mf$|\.3mf$|\.gcode$/i, '').replace(/[^a-z0-9]+/g, '');
+const hex6 = c => { const h = String(c || '').replace('#', ''); return h.length >= 6 ? '#' + h.slice(0, 6).toUpperCase() : '#999999'; };
+
+class BambuCloud {
+  /**
+   * @param deps.store      Store (údaje sa ukladajú do store.data.cloud)
+   * @param deps.fetch      fetch(url, init) – v aplikácii session.fetch (sieť Chromia), v testoch náhrada
+   * @param deps.encrypt    text → reťazec na uloženie
+   * @param deps.decrypt    reťazec → text
+   * @param deps.getCookie  async (name) → hodnota cookie z prihlasovacej relácie (pre 2FA a web)
+   * @param deps.userAgent  identifikácia aplikácie
+   */
+  constructor(deps) {
+    this.store = deps.store;
+    this.fetch = deps.fetch;
+    this.encrypt = deps.encrypt || (s => s);
+    this.decrypt = deps.decrypt || (s => s);
+    this.getCookie = deps.getCookie || (async () => null);
+    this.userAgent = deps.userAgent || 'Filamentar/1.0';
+    this.cache = null;
+  }
+
+  get account() { return this.store.data.cloud || null; }
+  region() { return REGIONS[(this.account && this.account.region) || this.pendingRegion || 'global'] || REGIONS.global; }
+
+  status() {
+    const a = this.account;
+    if (!a || !a.token) return { loggedIn: false, region: (a && a.region) || 'global' };
+    return { loggedIn: true, email: a.email || '', uid: a.uid, region: a.region || 'global', expiresAt: a.expiresAt || null, savedAt: a.savedAt };
+  }
+
+  token() {
+    const a = this.account;
+    if (!a || !a.token) return null;
+    try { return this.decrypt(a.token); } catch (e) { return null; }
+  }
+
+  mqttCredentials() {
+    const a = this.account; const t = this.token();
+    if (!a || !t || !a.uid) return null;
+    return { host: (REGIONS[a.region] || REGIONS.global).mqtt, username: 'u_' + a.uid, password: t };
+  }
+
+  async request(method, path, body, opts) {
+    opts = opts || {};
+    const base = opts.web ? this.region().web : this.region().api;
+    const headers = { 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': this.userAgent };
+    const tok = opts.token !== undefined ? opts.token : this.token();
+    if (tok && opts.auth !== false) headers.Authorization = 'Bearer ' + tok;
+    let res;
+    try {
+      res = await this.fetch(base + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+    } catch (e) {
+      throw new Error('Bambu cloud je nedostupný. Skontroluj pripojenie na internet.');
+    }
+    let json = null;
+    const text = await res.text();
+    try { json = text ? JSON.parse(text) : {}; } catch (e) { json = null; }
+    if (res.status === 401) { const err = new Error('Prihlásenie vypršalo. Prihlás sa do Bambu účtu znova.'); err.code = 401; throw err; }
+    if (!json) {
+      if (/cloudflare|challenge/i.test(text)) throw new Error('Bambu cloud dočasne odmietol prihlásenie z aplikácie. Skús „Prihlásiť cez web Bambu Lab“.');
+      throw new Error(`Bambu cloud vrátil neočakávanú odpoveď (HTTP ${res.status}).`);
+    }
+    if (!res.ok && !opts.allowError) {
+      const msg = json.error || json.message || `HTTP ${res.status}`;
+      throw new Error(humanError(msg));
+    }
+    return { status: res.status, json };
+  }
+
+  /** Krok 1: e-mail a heslo. */
+  async login(email, password, region) {
+    this.pendingRegion = region || 'global';
+    this.pendingEmail = email;
+    const { status, json } = await this.request('POST', '/v1/user-service/user/login', { account: email, password }, { auth: false, allowError: true });
+    if (json.accessToken) return this.finish(json.accessToken, email, json.expiresIn);
+    if (json.loginType === 'verifyCode') {
+      try { await this.request('POST', '/v1/user-service/user/sendemail/code', { email, type: 'codeLogin' }, { auth: false, allowError: true }); } catch (e) { /* kód mohol prísť aj tak */ }
+      return { status: 'code', message: `Bambu Lab poslal overovací kód na ${email}.` };
+    }
+    if (json.loginType === 'tfa') {
+      this.pendingTfaKey = json.tfaKey;
+      return { status: 'tfa', message: 'Zadaj 6-miestny kód z autentifikačnej aplikácie.' };
+    }
+    return { status: 'error', message: humanError(json.error || json.message || `HTTP ${status}`) };
+  }
+
+  /** Krok 2a: kód z e-mailu. */
+  async loginWithCode(code) {
+    const email = this.pendingEmail;
+    const { json } = await this.request('POST', '/v1/user-service/user/login', { account: email, code: String(code).trim() }, { auth: false, allowError: true });
+    if (json.accessToken) return this.finish(json.accessToken, email, json.expiresIn);
+    return { status: 'error', message: humanError(json.error || json.message || 'Kód nesedí alebo vypršal.') };
+  }
+
+  /** Krok 2b: kód z autentifikátora (2FA). Token príde ako cookie „token“. */
+  async loginWithTfa(code) {
+    const { json } = await this.request('POST', '/api/sign-in/tfa', { tfaKey: this.pendingTfaKey, tfaCode: String(code).trim() }, { web: true, auth: false, allowError: true });
+    const tok = (json && (json.accessToken || json.token)) || await this.getCookie('token');
+    if (tok) return this.finish(tok, this.pendingEmail);
+    return { status: 'error', message: humanError((json && (json.error || json.message)) || 'Kód nesedí alebo vypršal.') };
+  }
+
+  /** Token získaný iným spôsobom (web, ručné vloženie). */
+  async loginWithToken(token, email, region) {
+    if (region) this.pendingRegion = region;
+    return this.finish(String(token).trim(), email || this.pendingEmail || '');
+  }
+
+  async finish(token, email, expiresIn) {
+    const { json } = await this.request('GET', '/v1/design-user-service/my/preference', null, { token });
+    const uid = json && (json.uid || (json.data && json.data.uid));
+    if (!uid) return { status: 'error', message: 'Z Bambu účtu sa nepodarilo zistiť ID používateľa.' };
+    const now = Date.now();
+    this.store.data.cloud = {
+      email: email || (json.email || ''), uid: String(uid), region: this.pendingRegion || 'global',
+      token: this.encrypt(token), savedAt: new Date(now).toISOString(),
+      expiresAt: expiresIn ? new Date(now + Number(expiresIn) * 1000).toISOString() : new Date(now + 85 * 86400000).toISOString()
+    };
+    this.cache = null;
+    this.store.save(true);
+    this.store._emit('cloud');
+    return { status: 'ok', message: 'Prihlásené.' };
+  }
+
+  logout() {
+    const region = this.account && this.account.region;
+    this.store.data.cloud = region ? { region } : null;
+    this.store.save(true);
+    this.store._emit('cloud');
+  }
+
+  /** Tlačiarne priradené k účtu. */
+  async devices() {
+    const { json } = await this.request('GET', '/v1/iot-service/api/user/bind');
+    return (json.devices || []).map(d => ({
+      serial: d.dev_id, name: d.name, online: !!d.online, printStatus: d.print_status,
+      product: d.dev_product_name, code: d.dev_model_name, model: mapModel(d.dev_product_name, d.dev_model_name),
+      accessCode: d.dev_access_code || '', nozzle: d.nozzle_diameter
+    }));
+  }
+
+  /** Posledné úlohy tlačiarne – volá sa najviac raz za tlač. */
+  async tasks(serial, limit) {
+    const q = `?deviceId=${encodeURIComponent(serial)}&limit=${limit || 5}`;
+    const { json } = await this.request('GET', '/v1/user-service/my/tasks' + q);
+    return json.hits || [];
+  }
+
+  /** Nájde úlohu zodpovedajúcu práve tlačenému súboru a vráti spotrebu po filamentoch. */
+  async printInfo(printer, act) {
+    const hits = await this.tasks(printer.serial, 6);
+    const target = norm(act.name);
+    let best = null;
+    hits.forEach(t => {
+      if (t.deviceId && t.deviceId !== printer.serial) return;
+      const title = norm(t.title || t.designTitle);
+      const start = t.startTime ? new Date(t.startTime).getTime() : 0;
+      const dt = start ? Math.abs(start - act.startedAt) / 60000 : 999;
+      let score = 0;
+      if (title && target && (title === target || title.startsWith(target) || target.startsWith(title))) score += 10;
+      if (dt < 15) score += 5 - dt / 5;
+      if (score > 0 && (!best || score > best.score)) best = { t, score };
+    });
+    if (!best) return null;
+    const t = best.t;
+    const filaments = (t.amsDetailMapping || []).filter(m => Number(m.weight) > 0).map(m => {
+      const amsId = m.amsId !== undefined && m.amsId !== null ? Number(m.amsId) : (Number(m.ams) >= 0 ? Math.floor(Number(m.ams) / 4) : null);
+      const slotId = m.slotId !== undefined && m.slotId !== null ? Number(m.slotId) : (Number(m.ams) >= 0 ? Number(m.ams) % 4 : null);
+      return {
+        type: m.targetFilamentType || m.filamentType || 'PLA',
+        color: hex6(m.targetColor || m.sourceColor),
+        usedG: Number(m.weight) || 0,
+        unit: amsId !== null && amsId < 254 ? String(amsId) : null,
+        tray: slotId !== null ? String(slotId) : null
+      };
+    });
+    return { taskId: t.id, title: t.title || t.designTitle, weightG: Number(t.weight) || filaments.reduce((a, f) => a + f.usedG, 0), timeS: Number(t.costTime) || 0, filaments, cover: t.cover || null };
+  }
+}
+
+function humanError(msg) {
+  const m = String(msg || '');
+  if (/password|incorrect|wrong|invalid account/i.test(m)) return 'Nesprávny e-mail alebo heslo.';
+  if (/code/i.test(m) && /(invalid|expired|wrong|incorrect)/i.test(m)) return 'Kód nesedí alebo vypršal. Vypýtaj si nový.';
+  if (/too many|frequent|limit/i.test(m)) return 'Príliš veľa pokusov. Počkaj pár minút a skús to znova.';
+  if (/not exist|not found|no account/i.test(m)) return 'Účet s týmto e-mailom neexistuje.';
+  return m || 'Prihlásenie zlyhalo.';
+}
+
+module.exports = { BambuCloud, REGIONS, mapModel, humanError };

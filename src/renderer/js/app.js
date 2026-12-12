@@ -1,0 +1,141 @@
+/* Filamentár – navigácia a spustenie */
+(function () {
+  const FM = window.FM;
+  const U = FM.util, ui = FM.ui;
+  const NAV = [
+    ['dashboard', 'Prehľad', 'dashboard'],
+    ['calculator', 'Kalkulačka', 'calc'],
+    ['inventory', 'Sklad filamentov', 'spool'],
+    ['printers', 'Tlačiarne', 'printer'],
+    ['history', 'História tlačí', 'history']
+  ];
+  let current = null;
+
+  FM.applyTheme = () => {
+    const t = FM.store.settings().theme;
+    const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  };
+
+  FM.go = (name, params) => {
+    const prev = FM.views[current];
+    if (prev && prev.destroy && current !== name) prev.destroy();
+    current = name;
+    const v = FM.views[name];
+    if (v.open) v.open(params);
+    renderChrome();
+    const view = document.getElementById('view');
+    view.scrollTop = 0;
+    v.render(view);
+  };
+
+  FM.rerender = () => {
+    if (!current) return;
+    const view = document.getElementById('view');
+    const top = view.scrollTop;
+    renderChrome();
+    FM.views[current].render(view);
+    view.scrollTop = top;
+  };
+
+  function renderChrome() {
+    const v = FM.views[current];
+    const low = FM.views.inventory.suggestions ? FM.views.inventory.suggestions().length : 0;
+    const review = FM.store.jobs().filter(j => j.needsReview).length;
+    document.getElementById('sidebar').innerHTML = `
+      <div class="brand">${FM.logoSvg(30)}<span class="brand-name">Filamentár</span></div>
+      ${window.api.isDesktop ? '' : '<div class="note info small" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
+      <nav class="nav">${NAV.map(([k, l, i]) => `<button class="${k === current ? 'active' : ''}" data-go="${k}">${FM.icons[i]}<span>${l}</span>${k === 'inventory' && low ? `<span class="count" title="Treba dokúpiť">${low}</span>` : ''}${k === 'history' && review ? `<span class="count" title="Na kontrolu" style="background:var(--warn)">${review}</span>` : ''}</button>`).join('')}</nav>
+      <div data-update>${updateBox()}</div>
+      <div class="side-printers" data-side-printers>${sidePrinters()}</div>
+      <nav class="nav side-foot"><button class="${current === 'settings' ? 'active' : ''}" data-go="settings">${FM.icons.settings}<span>Nastavenia</span></button></nav>`;
+    document.getElementById('topbar').innerHTML = `<div><h1>${U.esc(v.title)}</h1><div class="sub">${v.subtitle ? v.subtitle.call(v) : ''}</div></div><div class="row">${v.actions ? v.actions.call(v) : ''}</div>`;
+  }
+
+  function updateBox() {
+    const u = FM.state.update;
+    if (!u) return '';
+    if (u.state === 'ready') return `<div class="note info small" style="margin:12px 4px 0;padding:10px"><b>Nová verzia ${U.esc(u.version)} je pripravená.</b><button class="btn sm primary" data-update-install style="margin-top:8px;width:100%">${FM.icons.refresh}Reštartovať a aktualizovať</button></div>`;
+    if (u.state === 'downloading') return `<div class="note small" style="margin:12px 4px 0;padding:10px">Sťahujem verziu ${U.esc(u.version || '')}… ${u.percent || 0} %<div class="progress" style="height:4px;margin-top:6px"><i style="width:${u.percent || 0}%"></i></div></div>`;
+    if (u.state === 'available') return `<div class="note info small" style="margin:12px 4px 0;padding:10px"><b>Je dostupná verzia ${U.esc(u.version)}.</b><button class="btn sm primary" data-update-install style="margin-top:8px;width:100%">${FM.icons.download}Stiahnuť</button></div>`;
+    return '';
+  }
+  FM.updateBox = updateBox;
+
+  function sidePrinters() {
+    return FM.store.printers().map(p => {
+      const snap = ui.liveFor(p.id);
+      const s = ui.printerStatus(p, snap);
+      const st = snap.state || {};
+      const printing = snap.status === 'connected' && ['RUNNING', 'PAUSE'].includes(st.gcodeState);
+      return `<button class="side-printer" data-go="printers" data-id="${p.id}"><span class="status-dot ${s.dot}"></span><span class="nm">${U.esc(p.name || p.model)}</span><span class="st">${printing ? (st.percent || 0) + ' %' : U.esc(s.text)}</span>${printing ? `<span></span><span class="bar"><i style="width:${st.percent || 0}%"></i></span>` : ''}</button>`;
+    }).join('');
+  }
+
+  document.addEventListener('click', e => {
+    const g = e.target.closest('[data-go]');
+    if (g) {
+      e.preventDefault();
+      const param = g.dataset.id ? { id: g.dataset.id } : (g.dataset.param || undefined);
+      if (g.closest('.modal-backdrop')) g.closest('.modal-backdrop').remove();
+      FM.go(g.dataset.go, param);
+      return;
+    }
+    if (e.target.closest('[data-update-install]')) { window.api.updateInstall(); return; }
+    const a = e.target.closest('#topbar [data-act]');
+    if (a) { const v = FM.views[current]; if (v.onAction) v.onAction(a.dataset.act); }
+  });
+
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
+    if (idx >= 0) { e.preventDefault(); FM.go(NAV[idx][0]); }
+    if (e.key === ',') { e.preventDefault(); FM.go('settings'); }
+  });
+
+  async function start() {
+    document.body.classList.add('platform-' + ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase().replace(/^mac.*/, 'darwin').replace(/^win.*/, 'win32'));
+    await FM.store.init();
+    FM.applyTheme();
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', FM.applyTheme);
+    FM.store.on('data', kind => {
+      if (kind === 'menu:import-backup') { FM.restoreBackup(); return; }
+      const v = FM.views[current];
+      const ae = document.activeElement;
+      const typing = ae && document.getElementById('view').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
+      if (document.querySelector('.modal-backdrop') || typing) { FM._pendingData = kind; return; }
+      if (v && v.onData) v.onData(kind); else FM.rerender();
+    });
+    FM.store.on('update', () => {
+      const box = document.querySelector('[data-update]');
+      if (box) ui.setHtml(box, updateBox());
+      const v = FM.views[current];
+      if (v && v.onUpdate) v.onUpdate();
+    });
+    FM.store.on('printer', (id, what) => {
+      const side = document.querySelector('[data-side-printers]');
+      if (side) ui.setHtml(side, sidePrinters());
+      const v = FM.views[current];
+      if (v && v.onPrinter) v.onPrinter(id, what);
+    });
+    // po zatvorení modálneho okna dobehne odložené prekreslenie
+    new MutationObserver(() => {
+      if (FM._pendingData && !document.querySelector('.modal-backdrop')) {
+        const k = FM._pendingData; FM._pendingData = null;
+        const v = FM.views[current];
+        if (v && v.onData) v.onData(k); else FM.rerender();
+      }
+    }).observe(document.getElementById('modal-root'), { childList: true });
+    document.getElementById('view').addEventListener('focusout', () => setTimeout(() => {
+      const ae = document.activeElement;
+      if (!FM._pendingData || document.querySelector('.modal-backdrop') || (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName) && document.getElementById('view').contains(ae))) return;
+      const k = FM._pendingData; FM._pendingData = null;
+      const v = FM.views[current];
+      if (v && v.onData) v.onData(k); else FM.rerender();
+    }, 150));
+    const hash = location.hash.replace('#', '');
+    FM.go(FM.views[hash] ? hash : 'dashboard');
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();

@@ -1,0 +1,110 @@
+{
+  "name": "filamentar",
+  "productName": "Filamentár",
+  "version": "1.2.0",
+  "description": "Náklady na 3D tlač, sklad filamentov a živé napojenie na Bambu Lab tlačiarne",
+  "main": "src/main/main.js",
+  "author": "Filamentár",
+  "license": "MIT",
+  "private": true,
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "basic-ftp": "^5.3.1",
+    "electron-updater": "^6.8.11",
+    "jszip": "^3.10.2",
+    "mqtt": "^5.17.0",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "aedes": "^0.51.3",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "test": "node test/core.test.js && node test/cloud.test.js && node test/main.smoke.js",
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --publish never",
+    "dist:linux": "electron-builder --linux AppImage --publish never",
+    "release:win": "electron-builder --win nsis --x64 --publish always",
+    "release:mac": "electron-builder --mac dmg zip --publish always"
+  },
+  "build": {
+    "appId": "sk.filamentar.app",
+    "productName": "Filamentár",
+    "copyright": "Filamentár",
+    "directories": {
+      "buildResources": "build",
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "build/icon.png",
+      "build/tray.png",
+      "build/trayTemplate.png",
+      "build/trayTemplate@2x.png",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ],
+      "icon": "build/icon.png",
+      "executableName": "Filamentar"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Filamentar-Setup-${version}.${ext}",
+      "shortcutName": "Filamentár",
+      "createDesktopShortcut": true
+    },
+    "portable": {
+      "artifactName": "Filamentar-${version}-prenosna.${ext}"
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "category": "public.app-category.productivity",
+      "icon": "build/icon.png",
+      "artifactName": "Filamentar-${version}-${arch}.${ext}",
+      "identity": null
+    },
+    "dmg": {
+      "title": "Filamentár ${version}"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Utility",
+      "executableName": "filamentar",
+      "artifactName": "Filamentar-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "frto3d",
+        "repo": "filamentar",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

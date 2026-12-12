@@ -1,0 +1,121 @@
+# Filamentár
+
+Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí každá 3D tlač. Vedie sklad filamentov, upozorní na dokúpenie a je živo napojená na Bambu Lab tlačiarne.
+
+## Čo vie
+
+**Kalkulačka nákladov**
+- Načíta narezaný `.gcode.3mf` z Bambu Studia / Orca Slicera alebo `.gcode` (aj PrusaSlicer a Cura): čas, gramy pre každý filament, náhľad a výber dosky pri viacerých doskách.
+- Filamenty sa samé spárujú s cievkami zo skladu podľa materiálu a farby.
+- Počíta filament, odpad pri výmene farieb, elektrinu, opotrebenie tlačiarne, údržbu, prácu (príprava na zákazku, dokončovanie na kus), doplnky (magnety, krabica…) a rezervu na zlyhané tlače.
+- Navrhne predajnú cenu s prirážkou, poplatkom platformy a DPH, zaokrúhlenú za kus. Ponuku skopíruješ do správy alebo vytlačíš.
+- Upozorní, keď na cievke nezostáva dosť filamentu na zákazku.
+
+**Sklad filamentov**
+- Cievky s farbou, materiálom, variantom, cenou, zostatkom, umiestnením a odkazom do obchodu.
+- Vizuálna cievka, ktorej návin zodpovedá zostatku. Filtre, vyhľadávanie, súhrn podľa materiálu a hodnota zásob.
+- Odváženie cievky (od hmotnosti na váhe sa odpočíta prázdna cievka), záznam sušenia aj s cenou elektriny.
+- Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej.
+- Štítky s QR kódom na cievky.
+
+**Tlačiarne Bambu Lab (A1, A1 mini, A2L, P1P, P1S, P2S, X1, X1C, X1E, X2D, H2S, H2D, H2C)**
+- Pripojenie cez Bambu účet (ako Bambu Studio, na tlačiarni netreba nič prepínať) alebo priamo v sieti.
+- Živý stav: percentá, vrstvy, čas do konca, teploty, rýchlosť, svetlo, hlásenia HMS.
+- Ilustrácia tlačiarne, v ktorej rastie výtlačok vo farbe práve používaného filamentu, a obsah AMS so zostatkami.
+- Pri pripojení priamo v sieti aj kamera (A1 a P1 priamo, X1 / P2S / X2D / H2 cez ffmpeg) a ovládanie: pozastaviť, pokračovať, zastaviť (s potvrdením), svetlo a rýchlosť.
+- Automatický záznam každej tlače: po skončení vytvorí záznam v histórii s presnou spotrebou zo súboru v tlačiarni, spočíta náklady a odpočíta filament z priradených cievok. Zlyhané a zrušené tlače účtuje podľa toho, kam sa dostali.
+- Originálne Bambu cievky s RFID sa spárujú a ich zostatok sa preberá z AMS.
+- Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
+- Upozornenia na koniec tlače, chyby a dochádzajúci filament. Po zatvorení okna beží ďalej v lište.
+
+**História a štatistiky**: náklady po mesiacoch, na čo išli peniaze, úspešnosť, filtre a export do CSV pre Excel.
+
+## Aktualizácie
+
+Od verzie 1.2.0 sa Filamentár aktualizuje sám z GitHub Releases. Pri spustení a potom každé 4 hodiny skontroluje, či je nová verzia, a stiahne ju na pozadí. Vľavo dole sa potom ukáže „Nová verzia je pripravená“. Klikneš na **Reštartovať a aktualizovať**, alebo sa nainštaluje sama pri ďalšom ukončení aplikácie. Stav aktualizácií nájdeš aj v Nastaveniach.
+
+Prechod zo staršej verzie: raz si stiahni `Filamentar-Setup-x.y.z.exe` zo stránky Releases na GitHube a nainštaluj ju cez starú verziu. Ďalej už všetko pôjde samo.
+
+Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. Filamentár novú verziu oznámi a otvorí stránku na stiahnutie.
+
+**Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md`, potom commit a značku `vX.Y.Z` (napr. `git tag v1.2.1 && git push --tags`). GitHub Actions spustí testy, zostaví inštalačky a zverejní ich.
+
+## Spustenie
+
+Potrebuješ [Node.js LTS](https://nodejs.org) (jednorazovo).
+
+**Windows**
+1. Rozbaľ priečinok `filamentar`.
+2. Dvojklikom spusti `Spustit-Windows.bat`. Prvé spustenie stiahne balíčky (pár minút).
+3. Ak chceš klasickú inštalačku, spusti `Vytvorit-instalacku-Windows.bat`. V priečinku `dist` vznikne `Filamentar-Setup-1.0.0.exe` a prenosná verzia bez inštalácie. Windows môže pri prvom spustení ukázať SmartScreen. Klikni na „Ďalšie informácie“ → „Spustiť aj tak“, lebo aplikácia nie je podpísaná certifikátom.
+
+**macOS**
+1. Rozbaľ priečinok `filamentar`.
+2. Na `Spustit-Mac.command` klikni pravým tlačidlom → Otvoriť (iba prvýkrát, kvôli Gatekeeperu).
+3. Aplikáciu do priečinka Aplikácie vytvoríš cez `Vytvorit-aplikaciu-Mac.command`. V `dist` vznikne `.dmg` pre tvoj Mac.
+4. Ak si `.dmg` stiahol z iného počítača a macOS hlási „poškodená aplikácia“, spusti v Termináli `xattr -cr /Applications/Filamentár.app`.
+
+**Inštalačky cez GitHub:** v záložke Actions sa workflow „Vydanie novej verzie“ spustí sám pri značke `v…`. Zostaví inštalačky pre Windows aj macOS a zverejní ich v Releases.
+
+Z príkazového riadku: `npm install`, potom `npm start`. Inštalačky vytvoríš cez `npm run dist:win` alebo `npm run dist:mac`.
+
+## Pripojenie tlačiarne
+
+Sú dva spôsoby a pri každej tlačiarni si vyberieš jeden.
+
+**Cez Bambu účet (odporúčané)** – tak, ako sa pripája Bambu Studio cez Wi-Fi:
+1. Tlačiarne → **Bambu účet** → prihlás sa rovnakým e-mailom a heslom ako v Bambu Studiu. Ak príde overovací kód na e-mail (alebo ho máš v autentifikátore), zadáš ho v aplikácii.
+2. Zobrazia sa tlačiarne z účtu. Pri každej klikni na **Pridať**.
+3. Na tlačiarni nič neprepínaš a Bambu Handy funguje ďalej. Uvidíš stav tlače, teploty a AMS. Každá tlač sa zapíše do histórie aj so spotrebou filamentu z cloudu.
+4. Bambu Lab cez cloud iným aplikáciám nepovoľuje ovládanie ani kameru. Tie ostanú v Bambu Studiu a Handy.
+5. Ak si sa registroval cez Google alebo Apple, použi „Iné spôsoby prihlásenia → Prihlásiť sa cez web Bambu Lab“. Druhá možnosť je nastaviť si heslo v Bambu Handy (profil → Zabezpečenie účtu → Zmeniť heslo).
+
+Heslo sa posiela iba do Bambu Lab a aplikácia ho neukladá. Ukladá sa len prihlasovací token, zašifrovaný systémom (Windows DPAPI / macOS Keychain). Do záloh sa nedostane. Platí približne 3 mesiace, potom sa prihlásiš znova. Aplikácia sa pýta cloudu šetrne: zoznam tlačí si stiahne raz za tlač, nie pri každej správe.
+
+**Priamo v sieti (LAN)** – aj s kamerou a ovládaním:
+1. Na displeji tlačiarne v sieťových nastaveniach nájdeš **IP adresu** a **prístupový kód (Access Code)**. **Sériové číslo** je v informáciách o zariadení alebo v Bambu Studiu.
+2. Na aktuálnom firmvéri zapni **LAN Only Mode** a v ňom **Developer Mode** ([návod na Bambu Lab Wiki](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode)). V tomto režime nefunguje Bambu Handy ani cloud.
+3. V aplikácii pri tlačiarni zvoľ „Priamo v sieti“, vyplň údaje a klikni na Otestovať pripojenie. Ak sa Windows opýta na firewall, povoľ súkromné siete.
+
+Porty pri pripojení v sieti: 8883 (MQTT), 990 (FTPS), 6000 (kamera A1/P1), 322 (kamera X1/H2/P2S).
+
+## Ako sa počíta cena
+
+```
+filament       = Σ gramy × cena cievky za kg
+odpad          = gramy odpadu × priemerná cena filamentu za gram
+elektrina      = (príkon tlačiarne + AMS) × hodiny × cena kWh   (alebo namerané kWh)
+opotrebenie    = (kúpna cena + vylepšenia) / životnosť v hodinách × hodiny + údržba za hodinu × hodiny
+rezerva        = (filament + odpad + elektrina + opotrebenie) × f / (1 − f)
+práca          = (príprava + dokončovanie × kusy) / 60 × hodinová sadzba
+náklady        = všetko vyššie + doplnky
+predajná cena  = náklady × (1 + prirážka) / (1 − poplatok platformy) × (1 + DPH), zaokrúhlené nahor za kus
+```
+
+Príkon tlačiarní pri tlači je podľa [Bambu Lab Wiki – Power consumption](https://wiki.bambulab.com/en/general/power-consumption). Pre A2L, P2S, X2D, H2S a H2C ho výrobca na tej stránke nezverejnil, preto sú to odhady. Pri tlačiarni ich prepíšeš vlastnými číslami, napríklad zo smart zásuvky.
+
+## Dáta
+
+Všetko ostáva len v tvojom počítači, v jednom súbore `filamentar-data.json`. Aplikácia si každý deň robí zálohu a posledných 14 si nechá v priečinku `zalohy`.
+- Windows: `%APPDATA%\Filamentár`
+- macOS: `~/Library/Application Support/Filamentár`
+
+Zálohu exportuješ a obnovíš v Nastaveniach.
+
+## Obmedzenia
+
+- Cez Bambu účet je k dispozícii len sledovanie (bez kamery a ovládania). Tak to Bambu Lab určuje pre aplikácie tretích strán.
+- Presná spotreba z tlačiarne sa dá načítať, len keď tlačiareň ukladá súbor s tlačou na SD kartu alebo do `/cache`. Inak aplikácia použije pokles percent v AMS (iba originálne cievky s RFID) alebo záznam označí na kontrolu.
+- Kamera X1, P2S, X2D a H2 potrebuje [ffmpeg](https://ffmpeg.org) a v tlačiarni zapnuté „LAN Mode Liveview“.
+- Aplikácia nie je podpísaná certifikátom Apple ani Microsoft (pozri vyššie, ako ju povoliť).
+
+## Pre vývojárov
+
+```
+src/main/      hlavný proces Electronu (MQTT, Bambu účet, kamera, FTPS, smart zásuvka, automatický záznam, úložisko)
+src/shared/    modely tlačiarní, výpočet nákladov, čítanie .3mf a G-kódu (spoločné pre obe strany)
+src/renderer/  rozhranie (čisté HTML/CSS/JS bez zostavovania)
+test/          testy: npm test
+```
+
+Protokol tlačiarní vychádza z komunitnej dokumentácie [OpenBambuAPI](https://github.com/Doridian/OpenBambuAPI). Rozhranie sa dá otvoriť aj v prehliadači (`src/renderer/index.html`). Vtedy beží so simulovanými ukážkovými dátami.

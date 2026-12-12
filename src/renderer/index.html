@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="sk">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; connect-src 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Filamentár</title>
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <aside class="sidebar" id="sidebar"></aside>
+    <main class="main">
+      <header class="topbar" id="topbar"></header>
+      <section id="view" class="view"></section>
+    </main>
+  </div>
+  <div id="modal-root"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="print-area"></div>
+
+  <script src="vendor/jszip.min.js"></script>
+  <script src="../shared/models.js"></script>
+  <script src="../shared/calc.js"></script>
+  <script src="../shared/parsers.js"></script>
+  <script src="js/util.js"></script>
+  <script src="js/graphics.js"></script>
+  <script src="js/demo.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/views/dashboard.js"></script>
+  <script src="js/views/calculator.js"></script>
+  <script src="js/views/inventory.js"></script>
+  <script src="js/views/printers.js"></script>
+  <script src="js/views/history.js"></script>
+  <script src="js/views/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

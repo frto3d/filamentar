@@ -1,0 +1,185 @@
+/*
+ * Filamentár – zdieľané údaje: modely tlačiarní, materiály, predvolené nastavenia.
+ * Funguje v hlavnom procese (require) aj v okne aplikácie (window.FM.models).
+ *
+ * Príkon pri tlači: Bambu Lab Wiki „Power consumption“ (priemer pri tlači pri 220 V).
+ * Hodnoty označené estimated:true oficiálne nie sú zverejnené – sú to odhady
+ * podľa podobných modelov a dajú sa prepísať v nastaveniach tlačiarne.
+ */
+(function (root, factory) {
+  const mod = factory();
+  if (typeof module === 'object' && module.exports) module.exports = mod;
+  else { root.FM = root.FM || {}; root.FM.models = mod; }
+})(typeof self !== 'undefined' ? self : this, function () {
+  // kind: open = posuvná podložka (A-séria), enclosed = uzavretá CoreXY, dual = uzavretá s dvomi tryskami
+  // camera: jpeg6000 = vlastný JPEG stream na porte 6000, rtsps322 = RTSPS (potrebuje ffmpeg)
+  const PRINTER_MODELS = {
+    'A1 mini': { kind: 'open', size: 'mini', camera: 'jpeg6000', idle: 7, power: { PLA: 80, PETG: 75 }, price: 249, lifetimeHours: 4000 },
+    'A1':      { kind: 'open', size: 'std', camera: 'jpeg6000', idle: 5, power: { PLA: 95, ABS: 200, PC: 150 }, price: 399, lifetimeHours: 5000 },
+    'A2L':     { kind: 'open', size: 'large', camera: 'jpeg6000', idle: 8, power: { PLA: 130, PETG: 130, ABS: 230 }, price: 469, lifetimeHours: 5000, estimated: true },
+    'P1P':     { kind: 'enclosed', open: true, camera: 'jpeg6000', idle: 5.5, power: { PLA: 110, ABS: 170, PC: 160 }, price: 499, lifetimeHours: 6000 },
+    'P1S':     { kind: 'enclosed', camera: 'jpeg6000', idle: 6, power: { PLA: 105, ABS: 140, PC: 135 }, price: 649, lifetimeHours: 6000 },
+    'P2S':     { kind: 'enclosed', camera: 'rtsps322', idle: 8, power: { PLA: 110, PETG: 110, ABS: 150, PC: 140 }, price: 599, lifetimeHours: 6000, estimated: true },
+    'X1':      { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 999, lifetimeHours: 7000 },
+    'X1C':     { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 1199, lifetimeHours: 7000 },
+    'X1E':     { kind: 'enclosed', camera: 'rtsps322', idle: 16, power: { PLA: 185, ABS: 260, PC: 230 }, price: 2499, lifetimeHours: 8000 },
+    'X2D':     { kind: 'dual', camera: 'rtsps322', idle: 15, power: { PLA: 140, PETG: 140, ABS: 220, PC: 240 }, price: 699, lifetimeHours: 7000, estimated: true },
+    'H2S':     { kind: 'enclosed', big: true, camera: 'rtsps322', idle: 22, power: { PLA: 175, PETG: 140, ABS: 280, PC: 360 }, price: 1299, lifetimeHours: 8000, estimated: true },
+    'H2D':     { kind: 'dual', big: true, camera: 'rtsps322', idle: 26, power: { PLA: 197, PETG: 150, ABS: 300, PC: 395 }, price: 1899, lifetimeHours: 8000 },
+    'H2D Pro': { kind: 'dual', big: true, camera: 'rtsps322', idle: 26, power: { PLA: 197, PETG: 150, ABS: 300, PC: 395 }, price: 2499, lifetimeHours: 8000 },
+    'H2C':     { kind: 'dual', big: true, camera: 'rtsps322', idle: 26, power: { PLA: 200, PETG: 155, ABS: 300, PC: 395 }, price: 2199, lifetimeHours: 8000, estimated: true },
+    'Iný':     { kind: 'enclosed', camera: 'none', idle: 8, power: { PLA: 110, ABS: 170, PC: 160 }, price: 500, lifetimeHours: 5000, estimated: true }
+  };
+
+  // Bambu Lab Wiki: príkon AMS jednotiek počas tlače a pri sušení (W)
+  const AMS_TYPES = {
+    none:       { label: 'Bez AMS', working: 0, drying: 0 },
+    'AMS lite': { label: 'AMS lite', working: 3.7, drying: 0 },
+    AMS:        { label: 'AMS', working: 5.8, drying: 0 },
+    'AMS 2 Pro':{ label: 'AMS 2 Pro', working: 12, drying: 80 },
+    'AMS HT':   { label: 'AMS HT', working: 12, drying: 170 }
+  };
+
+  // powerClass: ku ktorému stĺpcu príkonu sa materiál priradí
+  const MATERIALS = {
+    'PLA':     { density: 1.24, price: 20, powerClass: 'PLA', nozzle: '190–230 °C', bed: '35–65 °C' },
+    'PLA-CF':  { density: 1.22, price: 32, powerClass: 'PLA', nozzle: '210–240 °C', bed: '35–65 °C' },
+    'PETG':    { density: 1.27, price: 20, powerClass: 'PETG', nozzle: '230–260 °C', bed: '65–80 °C' },
+    'PETG-CF': { density: 1.25, price: 30, powerClass: 'PETG', nozzle: '240–270 °C', bed: '65–80 °C' },
+    'ABS':     { density: 1.04, price: 22, powerClass: 'ABS', nozzle: '240–270 °C', bed: '90–100 °C' },
+    'ASA':     { density: 1.07, price: 25, powerClass: 'ABS', nozzle: '240–270 °C', bed: '90–100 °C' },
+    'TPU':     { density: 1.21, price: 32, powerClass: 'PLA', nozzle: '220–240 °C', bed: '30–35 °C' },
+    'PC':      { density: 1.20, price: 35, powerClass: 'PC', nozzle: '260–280 °C', bed: '100–110 °C' },
+    'PA':      { density: 1.14, price: 45, powerClass: 'PC', nozzle: '260–290 °C', bed: '80–100 °C' },
+    'PA-CF':   { density: 1.20, price: 70, powerClass: 'PC', nozzle: '270–300 °C', bed: '80–100 °C' },
+    'PET-CF':  { density: 1.30, price: 65, powerClass: 'PC', nozzle: '260–290 °C', bed: '80–100 °C' },
+    'PVA':     { density: 1.23, price: 60, powerClass: 'PLA', nozzle: '220–250 °C', bed: '35–60 °C' },
+    'Support': { density: 1.24, price: 45, powerClass: 'PLA', nozzle: '190–240 °C', bed: '35–65 °C' },
+    'Iný':     { density: 1.24, price: 25, powerClass: 'PLA', nozzle: '', bed: '' }
+  };
+
+  // Ak tabuľka modelu nemá hodnotu pre triedu, prepočíta sa z PLA týmto koeficientom.
+  const POWER_CLASS_FALLBACK = { PLA: 1, PETG: 1, ABS: 1.45, PC: 1.4 };
+
+  // Hmotnosť prázdnej cievky (g) – orientačné hodnoty, dajú sa upraviť pri každej cievke.
+  const SPOOL_TARES = [
+    { label: 'Bambu Lab – plastová cievka', grams: 250 },
+    { label: 'Bambu Lab – vysokoteplotná (sivá)', grams: 216 },
+    { label: 'Kartónová cievka (1 kg)', grams: 140 },
+    { label: 'Plastová cievka iného výrobcu', grams: 230 },
+    { label: 'Refill bez cievky', grams: 0 }
+  ];
+
+  const BRANDS = ['Bambu Lab', 'Prusament', 'Polymaker', 'eSun', 'Sunlu', 'Elegoo', 'Jayo', 'Fiberlogy', 'Spectrum', 'Devil Design', 'Plasty Mladeč', 'Filament PM', 'Overture', 'Kingroon', 'Iný'];
+
+  const SUBTYPES = ['Basic', 'Matte', 'Silk', 'Silk+', 'Tough', 'HF', 'Translucent', 'Glow', 'Marble', 'Sparkle', 'Galaxy', 'Wood', 'Metal', 'CF', 'GF', 'Aero', '95A', '85A'];
+
+  const COLOR_PRESETS = [
+    ['Biela', '#F4F4F1'], ['Čierna', '#1B1B1D'], ['Sivá', '#8E9196'], ['Strieborná', '#B9BCC1'],
+    ['Červená', '#D3242F'], ['Oranžová', '#F27A1A'], ['Žltá', '#F6CB1C'], ['Zelená', '#2FA84F'],
+    ['Mätová', '#7FD6B4'], ['Modrá', '#1F5FC4'], ['Tyrkysová', '#1BA6B5'], ['Fialová', '#7B3FB8'],
+    ['Ružová', '#EF8FB6'], ['Hnedá', '#7A4E2D'], ['Béžová', '#D9C4A0'], ['Zlatá', '#C9A34A'],
+    ['Priehľadná', '#E8EEF2'], ['Olivová', '#6B7A3A']
+  ];
+
+  const DEFAULT_SETTINGS = {
+    currency: 'EUR',
+    theme: 'light',
+    tariff: { mode: 'single', price: 0.20, high: 0.22, low: 0.15, lowWindows: '22:00-06:00' },
+    laborRate: 10,
+    markupPct: 40,
+    failurePct: 5,
+    vatEnabled: false,
+    vatPct: 23,
+    platformFeePct: 0,
+    roundPriceTo: 0.10,
+    lowStockDefault: 200,
+    autoDeduct: true,
+    autoJobPrepMin: 0,
+    autoJobPostMin: 0,
+    notifyFinish: true,
+    notifyLowStock: true,
+    notifyErrors: true,
+    ffmpegPath: '',
+    forecastDays: 60,
+    runInBackground: true,
+    materials: null // null = použijú sa MATERIALS; po úprave sa uloží celá tabuľka
+  };
+
+  const STATE_LABELS = {
+    IDLE: 'Nečinná', PREPARE: 'Príprava', SLICING: 'Príprava', RUNNING: 'Tlačí', PAUSE: 'Pozastavená',
+    FINISH: 'Dokončené', FAILED: 'Zlyhalo', OFFLINE: 'Odpojená', UNKNOWN: 'Neznámy stav'
+  };
+
+  const SPEED_LEVELS = { 1: 'Tichá', 2: 'Štandard', 3: 'Športová', 4: 'Šialená' };
+
+  function modelProfile(name) {
+    return PRINTER_MODELS[name] || PRINTER_MODELS['Iný'];
+  }
+
+  function materialTable(settings) {
+    const custom = settings && settings.materials;
+    if (!custom) return MATERIALS;
+    return Object.assign({}, MATERIALS, custom);
+  }
+
+  function materialBase(material) {
+    if (!material) return 'PLA';
+    const m = String(material).toUpperCase().replace(/\s+/g, '');
+    const keys = Object.keys(MATERIALS);
+    const exact = keys.find(k => k.toUpperCase() === m);
+    if (exact) return exact;
+    if (m.includes('PLA') && m.includes('CF')) return 'PLA-CF';
+    if (m.includes('PETG') && m.includes('CF')) return 'PETG-CF';
+    if ((m.startsWith('PA') || m.includes('NYLON')) && (m.includes('CF') || m.includes('GF'))) return 'PA-CF';
+    if (m.includes('PET') && m.includes('CF')) return 'PET-CF';
+    if (m.includes('PETG') || m.includes('PCTG')) return 'PETG';
+    if (m.includes('PLA')) return 'PLA';
+    if (m.includes('ASA')) return 'ASA';
+    if (m.includes('ABS')) return 'ABS';
+    if (m.includes('TPU') || m.includes('TPE')) return 'TPU';
+    if (m.includes('PVA') || m.includes('BVOH')) return 'PVA';
+    if (m.includes('SUP')) return 'Support';
+    if (m.startsWith('PC')) return 'PC';
+    if (m.startsWith('PA') || m.includes('NYLON')) return 'PA';
+    return 'Iný';
+  }
+
+  /** Priemerný príkon tlačiarne (W) pre daný materiál vrátane AMS. */
+  function printerPowerW(printer, material, settings) {
+    const prof = modelProfile(printer && printer.model);
+    const mats = materialTable(settings);
+    const cls = (mats[materialBase(material)] || MATERIALS.PLA).powerClass || 'PLA';
+    const override = printer && printer.powerOverride && Number(printer.powerOverride[cls]);
+    let w;
+    if (override > 0) w = override;
+    else if (prof.power[cls]) w = prof.power[cls];
+    else w = (prof.power.PLA || 100) * (POWER_CLASS_FALLBACK[cls] || 1);
+    const ams = AMS_TYPES[(printer && printer.amsType) || 'none'] || AMS_TYPES.none;
+    const amsCount = Math.max(0, Number(printer && printer.amsCount) || (printer && printer.amsType && printer.amsType !== 'none' ? 1 : 0));
+    return w + ams.working * amsCount;
+  }
+
+  /** Spôsob pripojenia: cloud = cez Bambu účet, lan = priamo v sieti, none = bez pripojenia. */
+  function connectionOf(p) {
+    if (!p) return 'none';
+    if (p.connection) return p.connection;
+    return p.ip ? 'lan' : 'none';
+  }
+
+  function defaultPrinter(model) {
+    const prof = modelProfile(model || 'P1S');
+    return {
+      id: null, name: '', model: model || 'P1S', ip: '', serial: '', accessCode: '',
+      connection: 'cloud', connect: false, cameraMode: 'auto', amsType: prof.kind === 'open' ? 'AMS lite' : 'AMS', amsCount: 1,
+      purchasePrice: prof.price, lifetimeHours: prof.lifetimeHours, maintenancePerHour: 0.03,
+      powerOverride: {}, plug: { type: 'none', ip: '' }, hoursOffset: 0, notes: ''
+    };
+  }
+
+  return {
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, BRANDS, SUBTYPES, COLOR_PRESETS,
+    DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
+    modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf
+  };
+});
