@@ -244,15 +244,20 @@ input[type=color].input { padding: 3px; width: 46px; flex: none; cursor: pointer
 .printer-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .printer-stage {
   position: relative;
-  background-color: var(--panel-2);
-  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-color: #10151d;
+  background-image: linear-gradient(rgba(124, 156, 255, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(124, 156, 255, .06) 1px, transparent 1px);
   background-size: 16px 16px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid #2c3747;
   display: flex; justify-content: center; padding: 38px 0 8px;
 }
 .printer-stage svg.printer-svg { width: 230px; height: auto; }
 .printer-stage .stage-tag { position: absolute; top: 10px; left: 12px; }
 .printer-stage .stage-tag2 { position: absolute; top: 10px; right: 12px; }
+.printer-stage .badge { background: rgba(255, 255, 255, .08); color: #c3ccd9; }
+.printer-stage .badge.good { background: #173826; color: #7ee2a6; }
+.printer-stage .badge.warn { background: #3a2c10; color: #ffcf6b; }
+.printer-stage .badge.bad { background: #3d1a1a; color: #ff9b9b; }
+.printer-stage .badge.accent { background: #24345e; color: #b9c8ff; }
 .printer-info { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 8px; }
 .printer-info .job { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .progress { height: 8px; background: var(--panel-3); border-radius: 999px; overflow: hidden; }
@@ -269,9 +274,9 @@ input[type=color].input { padding: 3px; width: 46px; flex: none; cursor: pointer
 .printer-row { display: grid; grid-template-columns: 56px 1fr; gap: 12px; align-items: center; padding: 10px 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; text-align: left; }
 .printer-row:hover { border-color: var(--line-strong); }
 .printer-row.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.printer-row > svg { width: 56px; height: 56px; }
+.printer-row > svg { width: 56px; height: 56px; background: #10151d; border-radius: 8px; padding: 3px; box-sizing: border-box; }
 .printer-detail .hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0; border: 1px solid var(--line); border-radius: var(--r-panel); overflow: hidden; background: var(--panel); }
-.printer-detail .hero .printer-stage { border-bottom: 0; border-right: 1px solid var(--line); padding: 18px 0 10px; }
+.printer-detail .hero .printer-stage { border-bottom: 0; border-right: 1px solid #2c3747; padding: 18px 0 10px; }
 .printer-detail .hero .printer-stage svg.printer-svg { width: 300px; }
 .camera-box { position: relative; background: #0d1117; min-height: 260px; display: flex; align-items: center; justify-content: center; color: #9aa6b8; font-size: 14px; text-align: center; padding: 16px; }
 .camera-box .btn { color: var(--ink); }
@@ -511,29 +516,43 @@ table.list td.num, table.list th.num { text-align: right; }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
 
 /* ---------- SVG tlačiareň ---------- */
-.printer-svg .frame { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
-.printer-svg .line { stroke: var(--accent); stroke-width: 1.5; fill: none; stroke-linecap: round; }
-.printer-svg .thin { stroke: var(--accent); stroke-width: 1; fill: none; opacity: .55; }
-.printer-svg .glass { fill: var(--glass); stroke: var(--accent); stroke-width: 1.2; }
-.printer-svg .lit { fill: #ffe9b8; opacity: .0; transition: opacity .4s; }
-.printer-svg.light-on .lit { opacity: .32; }
-.printer-svg .plate { fill: var(--ink-2); }
-.printer-svg .head { fill: var(--panel); stroke: var(--accent); stroke-width: 1.6; }
-.printer-svg .nozzle { fill: var(--accent); }
-.printer-svg .nozzle.hot { fill: var(--heat); }
-.printer-svg .glow { fill: var(--heat); opacity: 0; }
+/* Ilustrácia tlačiarne – „tmavá dielňa“ (vždy na tmavom pozadí, v svetlom aj tmavom režime) */
+.printer-svg .frame { fill: #151b24; stroke: #7c9cff; stroke-width: 1.6; }
+.printer-svg .line { stroke: #7c9cff; stroke-width: 1.5; fill: none; stroke-linecap: round; }
+.printer-svg .thin { stroke: #7c9cff; stroke-width: 1; fill: none; opacity: .4; }
+.printer-svg .glass { fill: rgba(124, 156, 255, .05); stroke: #7c9cff; stroke-width: 1.2; }
+.printer-svg .lit { opacity: 0; transition: opacity .4s; }
+.printer-svg.light-on .lit { opacity: 1; }
+.printer-svg .plate { fill: #3a4557; }
+.printer-svg .head { fill: #1c2430; stroke: #7c9cff; stroke-width: 1.6; }
+.printer-svg .led { fill: #6f7b8d; }
+.printer-svg.running .led { fill: #3ccf7f; }
+.printer-svg.failed .led { fill: #ff6b6b; }
+.printer-svg .nozzle { fill: #7c9cff; }
+.printer-svg .nozzle.hot { fill: #ff8a3d; }
+.printer-svg .glow { fill: #ff8a3d; opacity: 0; }
 .printer-svg.running .glow { animation: glow 1.4s ease-in-out infinite; }
-.printer-svg .screen { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1; }
-.printer-svg .obj-outline { fill: none; stroke: rgba(0,0,0,.25); stroke-width: 1; }
-.printer-svg.failed .obj-outline { stroke: var(--bad); stroke-width: 2; stroke-dasharray: 3 2; }
-.printer-svg .ams-box { fill: var(--panel); stroke: var(--accent); stroke-width: 1.5; }
+.printer-svg .screen { fill: #24345e; stroke: #7c9cff; stroke-width: 1; }
+.printer-svg .obj-glow { fill: none; stroke-width: 5; opacity: .25; }
+.printer-svg .obj-outline { fill: none; stroke: rgba(0, 0, 0, .3); stroke-width: .8; }
+.printer-svg .obj-outline.light { stroke: rgba(255, 255, 255, .45); stroke-width: 1; }
+.printer-svg.failed .obj-outline { stroke: #ff6b6b; stroke-width: 2; stroke-dasharray: 3 2; }
+.printer-svg .ams-box { fill: #1c2430; stroke: #7c9cff; stroke-width: 1.5; }
+.printer-svg .slot { fill: #10151d; stroke: #2c3747; stroke-width: 1; }
+.printer-svg .slot-empty { fill: #10151d; stroke: #2c3747; stroke-width: 1; stroke-dasharray: 3 3; }
+.printer-svg .hub { fill: #1c2430; }
+.printer-svg .act-ring { fill: none; stroke: #ff8a3d; stroke-width: 1.8; }
+.printer-svg.running .act-ring { animation: pulse 1.6s ease-in-out infinite; }
+.printer-svg.running .spin { animation: spin 3s linear infinite; }
 .printer-svg .toolhead { transition: transform 1s; }
 .printer-svg.running .toolhead { animation: sweep 2.6s ease-in-out infinite alternate; }
-.printer-svg.paused .toolhead, .printer-svg.paused .glow { animation-play-state: paused; }
+.printer-svg.paused .toolhead, .printer-svg.paused .glow, .printer-svg.paused .spin, .printer-svg.paused .act-ring { animation-play-state: paused; }
 .printer-svg .gantry { transition: transform .8s; }
 .printer-svg .bed { transition: transform .8s; }
 @keyframes sweep { from { transform: translateX(-34px); } to { transform: translateX(34px); } }
-@keyframes glow { 50% { opacity: .55; } }
+@keyframes glow { 50% { opacity: .65; } }
+@keyframes pulse { 50% { opacity: .4; } }
+@keyframes spin { to { transform: rotate(360deg); } }
 .spool-svg .flange { fill: none; stroke: var(--line-strong); stroke-width: 3; }
 .spool-svg .hub { fill: var(--panel-2); stroke: var(--line-strong); stroke-width: 1.5; }
 .spool-svg .wind { fill: none; stroke: rgba(0,0,0,.12); stroke-width: .8; }
@@ -652,7 +671,7 @@ table.list td.num, table.list th.num { text-align: right; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .printer-svg.running .toolhead, .printer-svg.running .glow { animation: none; }
+  .printer-svg.running .toolhead, .printer-svg.running .glow, .printer-svg.running .spin, .printer-svg.running .act-ring { animation: none; }
   * { transition: none !important; }
 }
 ::-webkit-scrollbar { width: 11px; height: 11px; }

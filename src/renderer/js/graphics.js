@@ -90,19 +90,29 @@
     return `M${cx - hw} ${baseY} L${cx - hw * 0.92} ${baseY - h * 0.18} C${cx - hw * 0.55} ${baseY - h * 0.45} ${cx - hw * 0.55} ${baseY - h * 0.62} ${cx - hw * 0.8} ${baseY - h} L${cx + hw * 0.8} ${baseY - h} C${cx + hw * 0.55} ${baseY - h * 0.62} ${cx + hw * 0.55} ${baseY - h * 0.45} ${cx + hw * 0.92} ${baseY - h * 0.18} L${cx + hw} ${baseY} Z`;
   };
 
+  // Tmavá dielňa: ilustrácia je vždy na tmavom pozadí (svietiace obrysy, svetlo v komore, žiara trysky)
+  const DK = { line: '#7c9cff', box: '#1c2430', body: '#151b24', deep: '#10151d', edge: '#2c3747', plate: '#3a4557', heat: '#ff8a3d', screen: '#24345e' };
+
   function amsRow(trays, x, y, w, trayNow) {
     const n = 4, gap = 6;
     const cw = (w - gap * (n + 1)) / n;
     let s = `<rect class="ams-box" x="${x}" y="${y}" width="${w}" height="34" rx="6"/>`;
     for (let i = 0; i < n; i++) {
       const t = trays[i] || { empty: true };
-      const cx = x + gap + i * (cw + gap) + cw / 2, cy = y + 17;
+      const cx = +(x + gap + i * (cw + gap) + cw / 2).toFixed(2), cy = y + 17;
       const frac = t.empty ? 0 : (t.remain >= 0 ? t.remain / 100 : 0.75);
       const rr = 4 + 9 * Math.sqrt(frac);
-      const active = trayNow !== null && trayNow !== undefined && String(t.global) === String(trayNow);
-      s += `<circle cx="${cx}" cy="${cy}" r="13" fill="var(--panel-2)" stroke="${active ? 'var(--heat)' : 'var(--line-strong)'}" stroke-width="${active ? 2 : 1}"/>`;
-      if (!t.empty) s += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="${t.color || '#aaaaaa'}" ${U.luma(t.color || '#aaa') > .85 ? 'stroke="var(--line-strong)"' : ''}/>`;
-      s += `<circle cx="${cx}" cy="${cy}" r="3" fill="var(--panel)" stroke="var(--line-strong)"/>`;
+      const active = !t.empty && trayNow !== null && trayNow !== undefined && String(t.global) === String(trayNow);
+      if (t.empty) { s += `<circle class="slot-empty" cx="${cx}" cy="${cy}" r="13"/>`; continue; }
+      s += `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/>`;
+      // tmavý filament (čierny, tmavosivý) dostane svetlý okraj, aby nezanikol na tmavom pozadí
+      s += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="${t.color || '#aaaaaa'}"${U.luma(t.color || '#aaa') < 0.2 ? ' stroke="rgba(255,255,255,.3)" stroke-width="1"' : ''}/>`;
+      if (active) {
+        s += `<circle class="act-ring" cx="${cx}" cy="${cy}" r="14.6"/>`;
+        // aktívna cievka sa pri tlači točí
+        s += `<g class="spin" style="transform-origin:${cx}px ${cy}px"><path d="M${cx} ${cy - 3.2}v-${Math.min(5, rr - 4).toFixed(1)}M${(cx + 2.8).toFixed(2)} ${cy + 1.6}l${(Math.min(5, rr - 4) * 0.87).toFixed(2)} ${(Math.min(5, rr - 4) * 0.5).toFixed(2)}M${(cx - 2.8).toFixed(2)} ${cy + 1.6}l-${(Math.min(5, rr - 4) * 0.87).toFixed(2)} ${(Math.min(5, rr - 4) * 0.5).toFixed(2)}" stroke="${U.luma(t.color || '#aaa') > 0.6 ? '#6f7b8d' : 'rgba(255,255,255,.55)'}" stroke-width="1.4" stroke-linecap="round"/></g>`;
+      }
+      s += `<circle class="hub" cx="${cx}" cy="${cy}" r="3"/>`;
     }
     return s;
   }
@@ -118,13 +128,19 @@
     for (let i = 0; i < n; i++) {
       const x = X0 + 32 + i * (tw + gap);
       const c = colors[i];
-      out += `<rect x="${x.toFixed(1)}" y="${top + 15}" width="${tw.toFixed(1)}" height="12" rx="2.5" fill="${c || 'var(--panel-3)'}" stroke="var(--accent)" stroke-width="1"/>`;
+      out += `<rect x="${x.toFixed(1)}" y="${top + 15}" width="${tw.toFixed(1)}" height="12" rx="2.5" fill="${c || DK.edge}" stroke="${DK.line}" stroke-width="1"/>`;
     }
     return out;
   }
 
+  /** Výtlačok: plná farba filamentu so žiarou, orezaný podľa priebehu. */
+  const objShape = (d, color, clip) => {
+    const dark = U.luma(color) < 0.2; // tmavý výtlačok: svetlá žiara a obrys
+    return `<g clip-path="url(#${clip})"><path class="obj-glow" d="${d}" stroke="${dark ? '#9aa6b8' : color}"/><path d="${d}" fill="${color}"/><path class="obj-outline ${dark ? 'light' : ''}" d="${d}"/></g>`;
+  };
+
   /**
-   * Ilustrácia tlačiarne v štýle technického výkresu.
+   * Ilustrácia tlačiarne – „tmavá dielňa“.
    * @param model  názov modelu (určuje tvar)
    * @param st     { gcodeState, percent, layer, totalLayers, nozzle, light, ams, trayNow, color }
    */
@@ -148,6 +164,13 @@
     const hasAms = opts.ams !== false && (ams || (opts.amsType && opts.amsType !== 'none'));
     const top = hasAms ? 44 : 4;
     const id = 'c' + Math.random().toString(36).slice(2, 8);
+    const head = (x, y, w, h, tipY, dual) => `
+        <ellipse class="glow" cx="${dual ? 110 : 120}" cy="${tipY + 1}" rx="9" ry="3.5"/>
+        <rect class="head" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>
+        <circle class="led" cx="${x + w / 2}" cy="${y + Math.min(12, h / 2)}" r="2.4"/>
+        ${dual
+          ? `<path class="nozzle ${hot ? 'hot' : ''}" d="M106 ${tipY - 6}h8l-2.5 5h-3z"/><path class="nozzle" d="M126 ${tipY - 6}h8l-2.5 5h-3z"/>`
+          : `<path class="nozzle ${hot ? 'hot' : ''}" d="M116 ${tipY - 6}h8l-2.5 5h-3z"/>`}`;
 
     if (prof.kind === 'open') {
       // Posuvná podložka (A1, A1 mini, A2L): gantry ide v Z hore, hlava v X
@@ -167,15 +190,10 @@
         ${mini ? '' : `<rect class="frame" x="${rightX - 8}" y="${top + 4}" width="12" height="${baseY - top - 4}" rx="3"/>`}
         <rect x="46" y="${bedY}" width="148" height="7" rx="2" class="plate"/>
         <path class="thin" d="M60 ${bedY + 7}v7M180 ${bedY + 7}v7"/>
-        <g clip-path="url(#${id})"><path d="${objPath(120, bedY, 50, maxH)}" fill="${color}"/></g>
-        ${objH > 0.5 ? `<path class="obj-outline" d="${objPath(120, bedY, 50, maxH)}" clip-path="url(#${id})"/>` : ''}
+        ${objH > 0.5 ? objShape(objPath(120, bedY, 50, maxH), color, id) : ''}
         <g class="gantry">
           <rect class="frame" x="${leftX}" y="${gantryY}" width="${(mini ? rightX - 10 : rightX) - leftX}" height="9" rx="2"/>
-          <g class="toolhead" transform="translate(0,0)">
-            <rect class="head" x="104" y="${gantryY - 6}" width="32" height="26" rx="4"/>
-            <path class="nozzle ${hot ? 'hot' : ''}" d="M116 ${gantryY + 20}h8l-2.5 5h-3z"/>
-            <circle class="glow" cx="120" cy="${gantryY + 26}" r="3"/>
-          </g>
+          <g class="toolhead">${head(104, gantryY - 6, 32, 26, gantryY + 26, false)}</g>
         </g>
       </svg>`;
     }
@@ -190,26 +208,22 @@
     const bedY = nozzleTipY + objH + 2;
     const dual = prof.kind === 'dual';
     const openTop = prof.open;
+    const gid = id + 'g';
     return `<svg class="${cls}" viewBox="0 0 240 ${top + H + 4}" role="img" aria-label="Tlačiareň ${U.esc(model)}">
-      <defs><clipPath id="${id}"><rect x="0" y="${bedY - objH}" width="240" height="${objH + 1}"/></clipPath></defs>
+      <defs><clipPath id="${id}"><rect x="0" y="${bedY - objH}" width="240" height="${objH + 1}"/></clipPath>
+        <radialGradient id="${gid}" cx="120" cy="${top + 22}" r="${W * 0.6}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd27a" stop-opacity=".34"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs>
       ${hasAms ? amsRow(trays, X0 + 18, 4, W - 36, st.trayNow) : ''}
       <rect class="frame" x="${X0}" y="${top}" width="${W}" height="${H}" rx="9"/>
       ${openTop ? '' : `<path class="thin" d="M${X0 + 6} ${top + 12}h${W - 12}"/>`}
       <rect class="glass" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5"/>
-      <rect class="lit" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5"/>
+      <rect class="lit" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5" fill="url(#${gid})"/>
       <path class="thin" d="M${X0 + 26} ${top + 26}V${top + H - 36}M${X0 + W - 26} ${top + 26}V${top + H - 36}"/>
       <path class="line" d="M${X0 + 20} ${top + 34}h${W - 40}"/>
       ${prof.tools ? toolDock(prof.tools, X0, W, top, st) : ''}
       <rect x="${X0 + 36}" y="${bedY}" width="${W - 72}" height="6" rx="2" class="plate"/>
       <path class="thin" d="M${X0 + 50} ${bedY + 6}V${top + H - 36}M${X0 + W - 50} ${bedY + 6}V${top + H - 36}"/>
-      <g clip-path="url(#${id})"><path d="${objPath(120, bedY, big ? 58 : 52, maxH)}" fill="${color}"/></g>
-      ${objH > 0.5 ? `<path class="obj-outline" d="${objPath(120, bedY, big ? 58 : 52, maxH)}" clip-path="url(#${id})"/>` : ''}
-      <g class="toolhead">
-        <rect class="head" x="${dual ? 98 : 104}" y="${top + 28}" width="${dual ? 44 : 32}" height="${nozzleTipY - top - 34}" rx="4"/>
-        ${dual
-          ? `<path class="nozzle ${hot ? 'hot' : ''}" d="M106 ${nozzleTipY - 6}h8l-2.5 5h-3z"/><path class="nozzle" d="M126 ${nozzleTipY - 6}h8l-2.5 5h-3z"/><circle class="glow" cx="110" cy="${nozzleTipY + 1}" r="3"/>`
-          : `<path class="nozzle ${hot ? 'hot' : ''}" d="M116 ${nozzleTipY - 6}h8l-2.5 5h-3z"/><circle class="glow" cx="120" cy="${nozzleTipY + 1}" r="3"/>`}
-      </g>
+      ${objH > 0.5 ? objShape(objPath(120, bedY, big ? 58 : 52, maxH), color, id) : ''}
+      <g class="toolhead">${head(dual ? 98 : 104, top + 28, dual ? 44 : 32, nozzleTipY - top - 34, nozzleTipY, dual)}</g>
       <rect class="frame" x="${X0 + 8}" y="${top + H - 26}" width="${W - 16}" height="18" rx="4" style="stroke-width:1.2"/>
       <rect class="screen" x="${X0 + W - 56}" y="${top + H - 22}" width="40" height="10" rx="2"/>
     </svg>`;
