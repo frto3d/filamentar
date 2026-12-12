@@ -130,7 +130,7 @@
         const bd = Object.fromEntries(c.breakdown.map(b => [b.key, b.value]));
         rows.push([U.dateTime(j.date), j.name, FM.store.printerName(j.printerId), { done: 'Hotovo', failed: 'Zlyhalo', cancelled: 'Zrušené', planned: 'Plánované', quote: 'Ponuka' }[j.status] || j.status, c.totalPieces, Math.round(c.hours * 60), num(c.grams), num(c.energyKWh), num(bd.material), num(bd.energy), num(bd.machine), num(bd.labor), num(bd.extras), num(bd.failure), num(c.cost), num(c.priceGross), j.notes || '']);
       });
-      const r = await window.api.saveFile({ defaultName: `filamentar-historia-${U.today()}.csv`, content: '﻿' + U.csv(rows), filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }] });
+      const r = await window.api.saveFile({ defaultName: `F-historia-${U.today()}.csv`, content: '﻿' + U.csv(rows), filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }] });
       if (r && r.ok) U.toast('Export hotový', r.path || 'CSV súbor je uložený.', 'good');
     }
   };

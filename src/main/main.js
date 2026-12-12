@@ -1,5 +1,5 @@
 /*
- * Filamentár – hlavný proces Electronu.
+ * F (Filamentár) – hlavný proces Electronu.
  */
 const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage, Menu, Tray, session, safeStorage } = require('electron');
 const path = require('path');
@@ -19,6 +19,10 @@ const { BambuCloud, REGIONS } = require('./cloud');
 const { setupUpdater } = require('./updater');
 
 const isMac = process.platform === 'darwin';
+
+// Aplikácia sa volá „F“, dáta však ostávajú v pôvodnom priečinku „Filamentár“,
+// aby sa po premenovaní nič nestratilo (musí byť nastavené pred zámkom jednej inštancie).
+app.setPath('userData', path.join(app.getPath('appData'), 'Filamentár'));
 let win = null;
 let tray = null;
 let quitting = false;
@@ -117,7 +121,7 @@ function createWindow() {
   const theme = store.data.settings.theme;
   win = new BrowserWindow({
     width: 1440, height: 920, minWidth: 1080, minHeight: 680,
-    title: 'Filamentár',
+    title: 'F',
     backgroundColor: theme === 'dark' ? '#151b24' : '#eef1f5',
     titleBarStyle: isMac ? 'hiddenInset' : 'default',
     trafficLightPosition: { x: 16, y: 18 },
@@ -145,7 +149,7 @@ function createWindow() {
       if (isMac && app.dock) app.dock.hide();
       if (!shownBackgroundHint) {
         shownBackgroundHint = true;
-        notify('Filamentár beží na pozadí', 'Tlače sa zaznamenávajú ďalej. Aplikáciu ukončíš cez ikonu v lište.');
+        notify('F beží na pozadí', 'Tlače sa zaznamenávajú ďalej. Aplikáciu ukončíš cez ikonu v lište.');
       }
     }
   });
@@ -165,9 +169,9 @@ function createTray() {
     if (img.isEmpty()) return;
     if (isMac) img.setTemplateImage(true);
     tray = new Tray(img);
-    tray.setToolTip('Filamentár');
+    tray.setToolTip('F');
     tray.setContextMenu(Menu.buildFromTemplate([
-      { label: 'Otvoriť Filamentár', click: showWindow },
+      { label: 'Otvoriť F', click: showWindow },
       { type: 'separator' },
       { label: 'Ukončiť', click: () => { quitting = true; app.quit(); } }
     ]));
@@ -178,14 +182,14 @@ function createTray() {
 function updateTrayTitle() {
   if (!tray) return;
   const running = [...connections.values()].map(c => c.snapshot()).filter(s => s.state.gcodeState === 'RUNNING');
-  const tip = running.length ? running.map(s => `${s.state.subtaskName}: ${s.state.percent} %`).join('\n') : 'Filamentár';
+  const tip = running.length ? running.map(s => `${s.state.subtaskName}: ${s.state.percent} %`).join('\n') : 'F';
   tray.setToolTip(tip);
   if (isMac) tray.setTitle(running.length === 1 ? ` ${running[0].state.percent} %` : '');
 }
 
 function buildMenu() {
   const template = [
-    ...(isMac ? [{ role: 'appMenu', label: 'Filamentár' }] : []),
+    ...(isMac ? [{ role: 'appMenu', label: 'F' }] : []),
     {
       label: 'Súbor', submenu: [
         { label: 'Exportovať zálohu…', click: () => exportBackup() },
@@ -205,8 +209,8 @@ function buildMenu() {
 
 async function exportBackup() {
   const { canceled, filePath } = await dialog.showSaveDialog(win, {
-    title: 'Exportovať zálohu', defaultPath: `filamentar-zaloha-${new Date().toISOString().slice(0, 10)}.json`,
-    filters: [{ name: 'Záloha Filamentára', extensions: ['json'] }]
+    title: 'Exportovať zálohu', defaultPath: `F-zaloha-${new Date().toISOString().slice(0, 10)}.json`,
+    filters: [{ name: 'Záloha aplikácie F', extensions: ['json'] }]
   });
   if (canceled || !filePath) return { ok: false };
   const data = store.snapshot(); delete data.active;
@@ -336,7 +340,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('data:replace', (e, data) => {
-    if (!data || typeof data !== 'object' || !Array.isArray(data.spools)) throw new Error('Súbor nie je záloha Filamentára.');
+    if (!data || typeof data !== 'object' || !Array.isArray(data.spools)) throw new Error('Súbor nie je záloha aplikácie F.');
     [...connections.keys()].forEach(stopConnection);
     store.replaceAll(data);
     store.data.printers.forEach(p => p.connect && startConnection(p));

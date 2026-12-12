@@ -257,11 +257,22 @@
     return `<div class="hbars">${data.map(d => `<div class="hbar"><span class="row" style="gap:6px">${d.color ? `<span class="dot" style="background:${d.color}"></span>` : ''}${U.esc(d.label)}</span><div class="track"><div class="fill" style="width:${(d.value / max * 100).toFixed(1)}%"></div></div><span class="v">${U.esc(opts.fmt ? opts.fmt(d.value) : d.value)}</span></div>`).join('')}</div>`;
   };
 
-  FM.logoSvg = (size) => `<svg width="${size || 30}" height="${size || 30}" viewBox="0 0 32 32" aria-hidden="true">
-    <circle cx="16" cy="16" r="14.5" fill="none" stroke="var(--accent)" stroke-width="2"/>
-    <circle cx="16" cy="16" r="10" fill="var(--accent)"/>
-    <path d="M10.5 16a5.5 5.5 0 0 1 11 0" fill="none" stroke="var(--accent-ink)" stroke-width="1.4" opacity=".55"/>
-    <circle cx="16" cy="16" r="3.6" fill="var(--panel)"/>
-    <path d="M26 16h5" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"/>
+  /** Logo „F“: čierny štvorec, biele F a oranžový pásik, ktorý sa do strán stráca do čiernej. */
+  FM.logoSvg = (size) => {
+    const id = 'lg' + Math.random().toString(36).slice(2, 7);
+    return `<svg width="${size || 40}" height="${size || 40}" viewBox="0 0 1024 1024" aria-hidden="true">
+    <defs>
+      <linearGradient id="${id}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#161617"/><stop offset="1" stop-color="#050505"/></linearGradient>
+      <linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="0"><stop offset="0.12" stop-color="#ff730f" stop-opacity="0"/><stop offset="0.32" stop-color="#ff730f" stop-opacity=".75"/><stop offset="0.5" stop-color="#ff730f"/><stop offset="0.68" stop-color="#ff730f" stop-opacity=".75"/><stop offset="0.88" stop-color="#ff730f" stop-opacity="0"/></linearGradient>
+      <filter id="${id}g" x="-10%" y="-200%" width="120%" height="500%"><feGaussianBlur stdDeviation="22"/></filter>
+      <clipPath id="${id}c"><rect x="64" y="64" width="896" height="896" rx="210"/></clipPath>
+    </defs>
+    <rect x="64" y="64" width="896" height="896" rx="210" fill="url(#${id}b)"/>
+    <g clip-path="url(#${id}c)">
+      <rect x="64" y="808" width="896" height="40" fill="url(#${id}s)" filter="url(#${id}g)" opacity=".55"/>
+      <rect x="64" y="812" width="896" height="32" rx="16" fill="url(#${id}s)"/>
+    </g>
+    <g fill="#fff"><rect x="372" y="236" width="118" height="464" rx="18"/><rect x="372" y="236" width="300" height="118" rx="18"/><rect x="372" y="448" width="240" height="109" rx="18"/></g>
   </svg>`;
+  };
 })();

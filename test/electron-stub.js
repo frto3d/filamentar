@@ -4,7 +4,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fm-main-'));
 const handlers = {}; const sent = []; const notes = [];
 class Emitter { constructor() { this.h = {}; } on(e, f) { (this.h[e] = this.h[e] || []).push(f); return this; } once(e, f) { return this.on(e, f); } emit(e, ...a) { (this.h[e] || []).forEach(f => f(...a)); } }
 const app = Object.assign(new Emitter(), {
-  getPath: () => dir, getVersion: () => '1.0.0', isPackaged: false, requestSingleInstanceLock: () => true, setAppUserModelId() {}, quit() {},
+  getPath: () => dir, setPath() {}, getVersion: () => '1.0.0', isPackaged: false, requestSingleInstanceLock: () => true, setAppUserModelId() {}, quit() {},
   whenReady: () => Promise.resolve(), dock: { hide() {}, show() {} }
 });
 class BrowserWindow extends Emitter {

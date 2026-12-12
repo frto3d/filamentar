@@ -1,4 +1,4 @@
-# Filamentár
+# F
 
 Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí každá 3D tlač. Vedie sklad filamentov, upozorní na dokúpenie a je živo napojená na Bambu Lab tlačiarne.
 
@@ -32,15 +32,15 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 
 ## Aktualizácie
 
-Od verzie 1.2.0 sa Filamentár aktualizuje sám z GitHub Releases. Pri spustení a potom každé 4 hodiny skontroluje, či je nová verzia, a stiahne ju na pozadí. Vľavo dole sa potom ukáže „Nová verzia je pripravená“. Klikneš na **Reštartovať a aktualizovať**, alebo sa nainštaluje sama pri ďalšom ukončení aplikácie. Stav aktualizácií nájdeš aj v Nastaveniach.
+Od verzie 1.2.0 sa aplikácia aktualizuje sama z GitHub Releases. Pri spustení a potom každé 4 hodiny skontroluje, či je nová verzia, a stiahne ju na pozadí. Vľavo dole sa potom ukáže „Nová verzia je pripravená“. Klikneš na **Reštartovať a aktualizovať**, alebo sa nainštaluje sama pri ďalšom ukončení aplikácie. Stav aktualizácií nájdeš aj v Nastaveniach.
 
-Prechod zo staršej verzie: raz si stiahni `Filamentar-Setup-x.y.z.exe` zo stránky Releases na GitHube a nainštaluj ju cez starú verziu. Ďalej už všetko pôjde samo.
+Prechod zo staršej verzie: raz si stiahni `F-Setup-x.y.z.exe` (do verzie 1.3.0 `Filamentar-Setup-x.y.z.exe`) zo stránky Releases na GitHube a nainštaluj ju cez starú verziu. Ďalej už všetko pôjde samo.
 
-Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. Filamentár novú verziu oznámi a otvorí stránku na stiahnutie.
+Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. Aplikácia novú verziu oznámi a otvorí stránku na stiahnutie.
 
 **Súkromný repozitár (aplikácia len pre teba):** Ak má aplikáciu vidieť a stiahnuť iba majiteľ repozitára, prepni repozitár na súkromný. Aktualizácie potom fungujú s kľúčom len na čítanie:
 1. Na github.com: Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate new token. Repository access: Only select repositories → `filamentar`. Permissions: **Contents: Read-only**.
-2. Kľúč (`github_pat_…`) vlož do Filamentára v **Nastavenia → Aktualizácie → Kľúč na aktualizácie**. Uloží sa zašifrovaný, do zálohy sa nedostane.
+2. Kľúč (`github_pat_…`) vlož do aplikácie F v **Nastavenia → Aktualizácie → Kľúč na aktualizácie**. Uloží sa zašifrovaný, do zálohy sa nedostane.
 3. Repozitár: Settings → General → Danger Zone → **Change repository visibility → Make private**.
 4. V Nastaveniach klikni na „Skontrolovať teraz“. Malo by sa ukázať „Máš najnovšiu verziu“.
 
@@ -55,13 +55,13 @@ Potrebuješ [Node.js LTS](https://nodejs.org) (jednorazovo).
 **Windows**
 1. Rozbaľ priečinok `filamentar`.
 2. Dvojklikom spusti `Spustit-Windows.bat`. Prvé spustenie stiahne balíčky (pár minút).
-3. Ak chceš klasickú inštalačku, spusti `Vytvorit-instalacku-Windows.bat`. V priečinku `dist` vznikne `Filamentar-Setup-1.0.0.exe` a prenosná verzia bez inštalácie. Windows môže pri prvom spustení ukázať SmartScreen. Klikni na „Ďalšie informácie“ → „Spustiť aj tak“, lebo aplikácia nie je podpísaná certifikátom.
+3. Ak chceš klasickú inštalačku, spusti `Vytvorit-instalacku-Windows.bat`. V priečinku `dist` vznikne `F-Setup-x.y.z.exe` a prenosná verzia bez inštalácie. Windows môže pri prvom spustení ukázať SmartScreen. Klikni na „Ďalšie informácie“ → „Spustiť aj tak“, lebo aplikácia nie je podpísaná certifikátom.
 
 **macOS**
 1. Rozbaľ priečinok `filamentar`.
 2. Na `Spustit-Mac.command` klikni pravým tlačidlom → Otvoriť (iba prvýkrát, kvôli Gatekeeperu).
 3. Aplikáciu do priečinka Aplikácie vytvoríš cez `Vytvorit-aplikaciu-Mac.command`. V `dist` vznikne `.dmg` pre tvoj Mac.
-4. Ak si `.dmg` stiahol z iného počítača a macOS hlási „poškodená aplikácia“, spusti v Termináli `xattr -cr /Applications/Filamentár.app`.
+4. Ak si `.dmg` stiahol z iného počítača a macOS hlási „poškodená aplikácia“, spusti v Termináli `xattr -cr /Applications/F.app`.
 
 **Inštalačky cez GitHub:** pri každom novom čísle verzie vo vetve `main` sa workflow „Vydanie novej verzie“ spustí sám. Zostaví inštalačky pre Windows aj macOS a zverejní ich v Releases.
 
@@ -105,7 +105,7 @@ Príkon tlačiarní pri tlači je podľa [Bambu Lab Wiki – Power consumption](
 ## Dáta
 
 Všetko ostáva len v tvojom počítači, v jednom súbore `filamentar-data.json`. Aplikácia si každý deň robí zálohu a posledných 14 si nechá v priečinku `zalohy`.
-- Windows: `%APPDATA%\Filamentár`
+- Windows: `%APPDATA%\Filamentár` (priečinok si ponechal pôvodný názov, aby sa po premenovaní aplikácie na F nič nestratilo)
 - macOS: `~/Library/Application Support/Filamentár`
 
 Zálohu exportuješ a obnovíš v Nastaveniach.

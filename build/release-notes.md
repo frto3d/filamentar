@@ -1,4 +1,5 @@
-## Novinky vo verzii 1.3.0
+## Novinky vo verzii 1.4.0
 
-- Aplikácia sa vie aktualizovať aj zo súkromného GitHub repozitára. Kľúč len na čítanie vložíš v Nastaveniach → Aktualizácie.
-- Verzia pre Mac sa zostavuje pre Apple Silicon aj pre Intel.
+- Aplikácia sa volá **F** a má nové logo: čierne F s oranžovým pásikom.
+- Všetky tvoje dáta, tlačiarne a prihlásenie zostávajú. Aplikácia ich berie z pôvodného priečinka.
+- Autor v údajoch aplikácie: FRTO3D.

@@ -179,7 +179,7 @@
       inp.onchange = async () => { const f = inp.files[0]; if (!f) return resolve(null); resolve({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }); };
       inp.click();
     }),
-    exportBackup: async () => { await window.api.saveFile({ defaultName: 'filamentar-zaloha.json', content: JSON.stringify(data, null, 1) }); return { ok: true }; },
+    exportBackup: async () => { await window.api.saveFile({ defaultName: 'F-zaloha.json', content: JSON.stringify(data, null, 1) }); return { ok: true }; },
     openExternal: async url => { window.open(url, '_blank', 'noopener'); return true; },
     openDataFolder: async () => true,
     qrSvg: async text => `<svg viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg"><rect width="21" height="21" fill="#fff"/><path d="M0 0h7v7H0zM14 0h7v7h-7zM0 14h7v7H0z" fill="#000"/><text x="10.5" y="12" font-size="3" text-anchor="middle">${String(text).slice(0, 6)}</text></svg>`,
