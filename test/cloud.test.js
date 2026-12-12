@@ -126,6 +126,28 @@ function fakeCloud(mode) {
     assert.strictEqual(f.calls.filter(x => x.url.includes('/my/tasks')).length, 1, 'zoznam úloh sa smie stiahnuť len raz za tlač');
   });
 
+  await test('odpracované hodiny z celej histórie Bambu cloudu (stránkovanie, bez bežiacej tlače)', async () => {
+    const day = 86400000, now = Date.now();
+    const tasks = [{ id: 900, deviceId: 'SN1', startTime: new Date(now - 600000).toISOString(), endTime: new Date(now - 590000).toISOString(), costTime: 7200 }]; // práve tlačí
+    for (let i = 0; i < 230; i++) { const s = now - (i + 1) * day; tasks.push({ id: 800 - i, deviceId: 'SN1', startTime: new Date(s).toISOString(), endTime: new Date(s + 3600000).toISOString(), costTime: 3500 }); }
+    tasks.push({ id: 1, deviceId: 'SN1', startTime: new Date(now - 300 * day).toISOString(), endTime: new Date(now - 300 * day + 10 * 3600000).toISOString(), costTime: 3600 }); // dlhá pauza: ráta sa 1,5× odhad, nie 10 h
+    tasks.push({ id: 2, deviceId: 'INA', startTime: new Date(now - 5 * day).toISOString(), endTime: new Date(now - 5 * day + 3600000).toISOString(), costTime: 3600 }); // iná tlačiareň
+    const urls = [];
+    const c = Object.create(BambuCloud.prototype);
+    c.request = async (m, u) => {
+      urls.push(u);
+      const q = new URL('http://x' + u).searchParams;
+      const lim = Number(q.get('limit')); const after = q.get('after');
+      const start = after ? tasks.findIndex(t => String(t.id) === after) + 1 : 0;
+      return { json: { total: tasks.length, hits: tasks.slice(start, start + lim) } };
+    };
+    const r = await c.printHours('SN1');
+    assert.strictEqual(r.count, 231);
+    assert.strictEqual(r.hours, 231, '230 × 1 h + pauzou predĺžená tlač len ako odhad (1 h)');
+    assert.strictEqual(urls.length, 3, 'stránky po 100 úlohách');
+    assert.ok(urls[1].includes('after=') && urls.every(u => u.includes('deviceId=SN1')));
+  });
+
   console.log(out.join('\n')); console.log(`\n${passed}/${out.length} testov prešlo`);
   setTimeout(() => process.exit(process.exitCode || 0), 100);
 })();

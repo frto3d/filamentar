@@ -57,13 +57,6 @@
               <label class="field">Tlačiareň<select class="input" name="printerId">${ui.printerOptions(j.printerId, true)}</select></label>
               <label class="field">Zákazník alebo poznámka<input class="input" name="notes" value="${U.esc(j.notes)}" placeholder="nepovinné"></label>
             </div>
-            <div class="dropzone section-gap" data-drop tabindex="0" role="button" aria-label="Načítať narezaný súbor">
-              <div class="thumb">${j.thumbnail ? `<img src="${j.thumbnail}" alt="">` : FM.icons.file}</div>
-              <div class="grow"><div style="font-weight:600">Načítať čas a spotrebu zo slicera</div>
-                <div class="muted small">Pretiahni sem .gcode.3mf z Bambu Studia / Orca Slicera alebo .gcode, prípadne klikni a vyber súbor.</div>
-                ${this.plates && this.plates.length > 1 ? `<div class="chips" style="margin-top:8px">${this.plates.map((pl, i) => `<button class="chip ${pl.index === this.plateIndex ? 'on' : ''}" data-plate="${i}">Doska ${pl.index} · ${U.duration(pl.timeS / 60)} · ${U.grams(pl.weightG)}</button>`).join('')}</div>` : ''}
-              </div>
-            </div>
           </div>
 
           <div class="panel">
@@ -107,6 +100,17 @@
               </div>
             </details>
           </div>
+
+          <div class="panel">
+            <div class="panel-head"><h2>Zo slicera</h2><span class="muted small">nepovinné</span></div>
+            <div class="dropzone" data-drop tabindex="0" role="button" aria-label="Načítať narezaný súbor">
+              <div class="thumb">${j.thumbnail ? `<img src="${j.thumbnail}" alt="">` : FM.icons.file}</div>
+              <div class="grow"><div style="font-weight:600">Načítať čas a spotrebu zo slicera</div>
+                <div class="muted small">Pretiahni sem .gcode.3mf z Bambu Studia / Orca Slicera alebo .gcode, prípadne klikni a vyber súbor.</div>
+                ${this.plates && this.plates.length > 1 ? `<div class="chips" style="margin-top:8px">${this.plates.map((pl, i) => `<button class="chip ${pl.index === this.plateIndex ? 'on' : ''}" data-plate="${i}">Doska ${pl.index} · ${U.duration(pl.timeS / 60)} · ${U.grams(pl.weightG)}</button>`).join('')}</div>` : ''}
+              </div>
+            </div>
+          </div>
         </div>
         <div class="calc-result"><div class="panel"><div data-result></div>
           <div class="stack tight section-gap">
@@ -130,7 +134,7 @@
         const color = s ? s.colorHex : f.colorHex;
         return `<div class="fil-row" data-fil="${i}">
           <div class="row" style="gap:8px">
-            <div class="spool-picker grow"><span class="dot lg" style="background:${U.esc(color || '#999')}"></span><select class="input" data-f="spoolId" aria-label="Cievka">${ui.spoolOptions(f.spoolId)}</select></div>
+            ${ui.spoolPicker(f.spoolId, { f: 'spoolId', cls: 'grow' })}
             ${s ? '' : `<select class="input" data-f="material" style="width:110px" aria-label="Materiál">${ui.materialOptions(M.materialBase(f.material))}</select><input type="color" class="input" data-f="colorHex" value="${U.esc((f.colorHex || '#8E9196').slice(0, 7))}" aria-label="Farba">`}
           </div>
           <div class="input-unit"><input class="input" data-f="grams" data-num value="${f.grams || ''}" placeholder="0" aria-label="Gramy"><span>g</span></div>
@@ -169,7 +173,7 @@
         if (row && t.dataset.f) {
           const f = j.filaments[Number(row.dataset.fil)];
           f[t.dataset.f] = t.dataset.num !== undefined ? U.n(t.value) : t.value;
-          if (t.dataset.f === 'colorHex') row.querySelector('.dot').style.background = t.value;
+          if (t.dataset.f === 'colorHex') { const d = row.querySelector('.dot'); if (d) d.style.background = t.value; }
         } else if (ex && t.dataset.e) {
           const x = j.extras[Number(ex.dataset.extra)];
           x[t.dataset.e] = t.dataset.num !== undefined ? U.n(t.value) : t.value;

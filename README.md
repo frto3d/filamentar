@@ -7,6 +7,8 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 **Kalkulačka nákladov**
 - Načíta narezaný `.gcode.3mf` z Bambu Studia / Orca Slicera alebo `.gcode` (aj PrusaSlicer a Cura): čas, gramy pre každý filament, náhľad a výber dosky pri viacerých doskách.
 - Filamenty sa samé spárujú s cievkami zo skladu podľa materiálu a farby.
+- Prehľadný výber cievky: farebný krúžok, výrobca, typ a farba, na konci zostatok a kód. Dá sa hľadať a ovládať klávesnicou. Rovnaký výber je aj pri priradení cievky k slotu AMS.
+- Načítanie zo slicera je na konci kalkulačky, je nepovinné.
 - Počíta filament, odpad pri výmene farieb, elektrinu, opotrebenie tlačiarne, údržbu, prácu (príprava na zákazku, dokončovanie na kus), doplnky (magnety, krabica…) a rezervu na zlyhané tlače.
 - Navrhne predajnú cenu s prirážkou, poplatkom platformy a DPH, zaokrúhlenú za kus. Ponuku skopíruješ do správy alebo vytlačíš.
 - Upozorní, keď na cievke nezostáva dosť filamentu na zákazku.
@@ -18,7 +20,7 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Nového výrobcu, variant alebo farbu pridáš priamo vo formulári alebo v záložke Knižnica filamentov. Uložia sa do tvojej knižnice a nabudúce ich vyberieš zo zoznamu.
 - Záložka Knižnica filamentov: prehľad všetkých farieb výrobcu, hľadanie podľa názvu alebo kódu, prepínač „Len farby, ktoré mám“ a pridanie cievky jedným klikom.
 - Originálna Bambu cievka pridaná z AMS dostane oficiálny názov a kód farby. Pri starších cievkach s vlastným názvom aplikácia ponúkne najbližšiu oficiálnu farbu.
-- Vizuálna cievka, ktorej návin zodpovedá zostatku. Filtre, vyhľadávanie, súhrn podľa materiálu a hodnota zásob.
+- Vizuálna cievka, ktorej návin zodpovedá zostatku. Filtre, vyhľadávanie, zoradenie (aj podľa výrobcu), súhrn podľa materiálu a hodnota zásob.
 - Odváženie cievky (od hmotnosti na váhe sa odpočíta prázdna cievka), záznam sušenia aj s cenou elektriny.
 - Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej. Tlačidlo „Nekupovať znova“ cievku zo zoznamu a z upozornení vyradí (dá sa vrátiť).
 - Štítky s QR kódom na cievky.
@@ -32,7 +34,11 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Automatický záznam každej tlače: po skončení vytvorí záznam v histórii s presnou spotrebou zo súboru v tlačiarni, spočíta náklady a odpočíta filament z priradených cievok. Zlyhané a zrušené tlače účtuje podľa toho, kam sa dostali.
 - Originálne Bambu cievky s RFID sa spárujú a ich zostatok sa preberá z AMS.
 - Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
+- Poradie tlačiarní si nastavíš potiahnutím alebo šípkami v Tlačiarňach. Platí všade v aplikácii.
+- Odpracované hodiny: pri pripojení cez Bambu účet sa sčítajú z celej histórie tlačí v Bambu cloude (aj spred používania Filamentára), inak z Histórie Filamentára. Pripočíta sa bežiaca tlač a ručná oprava. Ukáže sa zostávajúca životnosť a pri 90 % príde upozornenie.
 - Upozornenia na koniec tlače, chyby a dochádzajúci filament. Po zatvorení okna beží ďalej v lište.
+
+**Navigácia**: tlačidlo Späť vráti na predchádzajúcu obrazovku na to isté miesto (napríklad zo Skladu do Kalkulačky a späť ku tej istej cievke). Funguje aj Alt+← a bočné tlačidlo myši. Každá obrazovka si pamätá, kde bola posunutá.
 
 **Offline súbor (sklad a kalkulačka)**
 - V Sklade filamentov tlačidlo Offline súbor → Vytvoriť offline súbor. Vznikne jeden súbor HTML s tvojím skladom, knižnicou filamentov a kalkulačkou ceny tlače.

@@ -429,6 +429,41 @@ table.list td.num, table.list th.num { text-align: right; }
 .offline-box { margin: 0 4px 14px; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
 .offline-box .pending { color: var(--accent); font-weight: 600; }
 .offline-box .btn { margin-top: 6px; }
+.printer-item { position: relative; }
+.printer-item .reorder { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 0; opacity: 0; transition: opacity .12s; }
+.printer-item:hover .reorder, .printer-item:focus-within .reorder { opacity: 1; }
+.printer-item .reorder .btn { width: 26px; height: 22px; padding: 0; }
+.printer-item .reorder .btn .ic { width: 16px; height: 16px; }
+.printer-item.dragging { opacity: .45; }
+.printer-item.drop-before::before, .printer-item.drop-after::after { content: ''; position: absolute; left: 6px; right: 6px; height: 3px; border-radius: 2px; background: var(--accent); }
+.printer-item.drop-before::before { top: -5px; }
+.printer-item.drop-after::after { bottom: -5px; }
+.printer-item[draggable="true"] .printer-row { padding-right: 40px; }
+@media (hover: none) { .printer-item .reorder { opacity: 1; } }
+/* výber cievky */
+.sp-pick { position: relative; min-width: 0; }
+.sp-trigger { display: flex; align-items: center; gap: 10px; text-align: left; cursor: pointer; height: auto; min-height: 40px; padding: 6px 10px; }
+.sp-trigger > .ic { width: 16px; height: 16px; color: var(--ink-3); flex: none; margin-left: auto; }
+.sp-sw { width: 22px; height: 22px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .12); }
+.sp-sw.ring { box-shadow: inset 0 0 0 1px var(--line-strong); }
+.sp-sw.sp-none { background: repeating-linear-gradient(45deg, var(--panel-2), var(--panel-2) 3px, var(--line) 3px, var(--line) 5px); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.sp-main { display: flex; align-items: baseline; gap: 7px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; }
+.sp-brand { font-weight: 700; }
+.sp-type { color: var(--ink-2); }
+.sp-color { color: var(--ink); overflow: hidden; text-overflow: ellipsis; }
+.sp-ph { color: var(--ink-3); }
+.sp-meta { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; flex: none; font-variant-numeric: tabular-nums; }
+.sp-trigger .sp-meta { margin-left: auto; }
+.sp-pop { position: fixed; z-index: 90; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow); display: flex; flex-direction: column; overflow: hidden; }
+.sp-search { width: auto; margin: 8px; }
+.sp-list { overflow: auto; padding: 0 6px 6px; }
+.sp-opt { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.sp-opt.act { background: var(--panel-2); }
+.sp-opt.sel { background: var(--accent-soft); }
+.sp-opt.is-empty { opacity: .6; }
+.sp-sep { font-size: 12px; color: var(--ink-3); padding: 8px 10px 4px; border-top: 1px solid var(--line); margin-top: 4px; }
+.back-btn { margin: -6px 0 4px -10px; color: var(--accent); }
+.back-btn .ic { width: 16px; height: 16px; }
 .mob-steps { display: grid; gap: 12px; }
 .mob-step { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--panel-2); }
 .mob-step p { margin: 4px 0 10px; }

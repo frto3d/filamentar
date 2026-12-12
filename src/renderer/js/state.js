@@ -10,6 +10,17 @@
     S.thumbs[id] = { key: a.key, url: null };
     try { S.thumbs[id].url = await api.printerThumb(id); FM.store.emit('printer', id); } catch (e) { /* */ }
   };
+  // ručné poradie tlačiarní (pole „order“), inak poradie pridania
+  const sortPrinters = d => {
+    if (!d || !Array.isArray(d.printers)) return d;
+    d.printers = d.printers.map((p, i) => ({ p, i })).sort((a, b) => {
+      const oa = Number.isFinite(Number(a.p.order)) && a.p.order !== null && a.p.order !== undefined ? Number(a.p.order) : 1e6 + a.i;
+      const ob = Number.isFinite(Number(b.p.order)) && b.p.order !== null && b.p.order !== undefined ? Number(b.p.order) : 1e6 + b.i;
+      return oa - ob || a.i - b.i;
+    }).map(x => x.p);
+    return d;
+  };
+  FM.sortPrinters = sortPrinters;
   const subs = { data: new Set(), printer: new Set(), camera: new Set(), update: new Set(), slice: new Set() };
 
   FM.store = {
@@ -18,13 +29,13 @@
 
     async init() {
       const r = await api.getData();
-      S.data = r.data; S.app = r.app;
+      S.data = sortPrinters(r.data); S.app = r.app;
       S.active = r.data.active || {};
       try {
         const snaps = await api.printerSnapshots();
         Object.keys(snaps).forEach(id => { S.live[id] = snaps[id].snap; S.logs[id] = snaps[id].logs || []; S.active[id] = snaps[id].active; loadThumb(id); });
       } catch (e) { /* */ }
-      const reload = FM.util.debounce(async (kind) => { const r2 = await api.getData(); S.data = r2.data; S.active = Object.assign(S.active, r2.data.active || {}); FM.store.emit('data', kind); }, 80);
+      const reload = FM.util.debounce(async (kind) => { const r2 = await api.getData(); S.data = sortPrinters(r2.data); S.active = Object.assign(S.active, r2.data.active || {}); FM.store.emit('data', kind); }, 80);
       api.onDataChanged(kind => reload(kind));
       api.onPrinterUpdate((id, snap, active) => { S.live[id] = snap; S.active[id] = active; loadThumb(id); FM.store.emit('printer', id); });
       api.onPrinterStatus((id, st) => { S.live[id] = Object.assign({ state: { gcodeState: 'UNKNOWN', ams: [] } }, S.live[id] || {}, { status: st.status, error: st.error }); FM.store.emit('printer', id); });

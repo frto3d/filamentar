@@ -40,17 +40,44 @@
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   };
 
-  FM.go = (name, params) => {
+  // ---------- Späť a pamätanie posunu ----------
+  const LABELS = { dashboard: 'Prehľad', calculator: 'Kalkulačka', inventory: 'Sklad filamentov', printers: 'Tlačiarne', history: 'História tlačí', settings: 'Nastavenia' };
+  const scrollMem = {};   // kde bola každá obrazovka posunutá
+  const backStack = [];   // odkiaľ sme prišli (len prechody z obsahu, nie z ľavého menu)
+
+  /**
+   * @param opts.nav  prechod z ľavého menu – zabudne cestu späť
+   * @param opts.back návrat tlačidlom Späť – obnoví presné miesto
+   */
+  FM.go = (name, params, opts) => {
+    opts = opts || {};
     if (OFFLINE && !NAV.some(n => n[0] === name)) name = 'inventory'; // offline súbor má len sklad a kalkulačku
+    const view = document.getElementById('view');
+    if (current) scrollMem[current] = view.scrollTop;
+    if (opts.nav) backStack.length = 0;
+    else if (!opts.back && current && current !== name) { backStack.push({ view: current, scroll: view.scrollTop }); if (backStack.length > 20) backStack.shift(); }
     const prev = FM.views[current];
     if (prev && prev.destroy && current !== name) prev.destroy();
     current = name;
     const v = FM.views[name];
     if (v.open) v.open(params);
     renderChrome();
-    const view = document.getElementById('view');
     view.scrollTop = 0;
     v.render(view);
+    // Späť → presne to isté miesto; otvorenie s parametrom (napr. cievka do kalkulačky) → hore; inak naposledy použité miesto
+    view.scrollTop = opts.back ? opts.scroll : (params ? 0 : (scrollMem[name] || 0));
+  };
+
+  let lastBack = 0;
+  FM.back = () => {
+    if (Date.now() - lastBack < 350) return false; // bočné tlačidlo myši môže prísť dvakrát
+    const b = backStack.pop();
+    if (!b) return false;
+    lastBack = Date.now();
+    document.querySelectorAll('.modal-backdrop').forEach(m => m.remove());
+    if (FM.ui && FM.ui.closeSpoolPicker) FM.ui.closeSpoolPicker();
+    FM.go(b.view, undefined, { back: true, scroll: b.scroll });
+    return true;
   };
 
   FM.rerender = () => {
@@ -73,7 +100,8 @@
       <div data-update>${updateBox()}</div>
       ${OFFLINE ? '' : `<div class="side-printers" data-side-printers>${sidePrinters()}</div>
       <nav class="nav side-foot"><button class="${current === 'settings' ? 'active' : ''}" data-go="settings">${FM.icons.settings}<span>Nastavenia</span></button></nav>`}`;
-    document.getElementById('topbar').innerHTML = `<div><h1>${U.esc(v.title)}</h1><div class="sub">${v.subtitle ? v.subtitle.call(v) : ''}</div></div><div class="row">${v.actions ? v.actions.call(v) : ''}</div>`;
+    const back = backStack[backStack.length - 1];
+    document.getElementById('topbar').innerHTML = `<div>${back ? `<button class="btn ghost sm back-btn" data-back title="Späť (Alt+←)">${FM.icons.back || '←'}Späť: ${U.esc(LABELS[back.view] || '')}</button>` : ''}<h1>${U.esc(v.title)}</h1><div class="sub">${v.subtitle ? v.subtitle.call(v) : ''}</div></div><div class="row">${v.actions ? v.actions.call(v) : ''}</div>`;
   }
 
   function openPendingSlice() {
@@ -112,9 +140,10 @@
       e.preventDefault();
       const param = g.dataset.id ? { id: g.dataset.id } : (g.dataset.param || undefined);
       if (g.closest('.modal-backdrop')) g.closest('.modal-backdrop').remove();
-      FM.go(g.dataset.go, param);
+      FM.go(g.dataset.go, param, { nav: !!g.closest('#sidebar') });
       return;
     }
+    if (e.target.closest('[data-back]')) { FM.back(); return; }
     if (e.target.closest('[data-update-install]')) { window.api.updateInstall(); return; }
     if (e.target.closest('[data-offline-export]')) { FM.offlineExport(); return; }
     const a = e.target.closest('#topbar [data-act]');
@@ -122,11 +151,14 @@
   });
 
   document.addEventListener('keydown', e => {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === 'ArrowLeft') { e.preventDefault(); FM.back(); return; }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
-    if (idx >= 0 && NAV[idx]) { e.preventDefault(); FM.go(NAV[idx][0]); }
-    if (e.key === ',') { e.preventDefault(); FM.go('settings'); }
+    if (idx >= 0 && NAV[idx]) { e.preventDefault(); FM.go(NAV[idx][0], undefined, { nav: true }); }
+    if (e.key === ',' && !OFFLINE) { e.preventDefault(); FM.go('settings', undefined, { nav: true }); }
   });
+  // bočné tlačidlo myši „späť“
+  window.addEventListener('mouseup', e => { if (e.button === 3) { e.preventDefault(); FM.back(); } });
 
   async function start() {
     document.body.classList.add('platform-' + ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase().replace(/^mac.*/, 'darwin').replace(/^win.*/, 'win32'));
@@ -136,6 +168,7 @@
     if (mq.addEventListener) mq.addEventListener('change', FM.applyTheme); else if (mq.addListener) mq.addListener(FM.applyTheme); // staršie Safari
     FM.store.on('data', kind => {
       if (kind === 'menu:import-backup') { FM.restoreBackup(); return; }
+      if (kind === 'menu:back') { FM.back(); return; }
       const v = FM.views[current];
       const ae = document.activeElement;
       const typing = ae && document.getElementById('view').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);

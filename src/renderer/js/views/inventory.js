@@ -114,6 +114,7 @@
       });
       const sorters = {
         material: (a, b) => String(a.material).localeCompare(b.material) || String(a.colorName).localeCompare(b.colorName),
+        brand: (a, b) => String(a.brand || '\uffff').localeCompare(String(b.brand || '\uffff'), 'sk') || M.productName(a.material, a.subtype).localeCompare(M.productName(b.material, b.subtype), 'sk') || String(a.colorName || '').localeCompare(String(b.colorName || ''), 'sk'),
         remaining: (a, b) => a.remaining - b.remaining,
         color: (a, b) => hue(a.colorHex) - hue(b.colorHex),
         recent: (a, b) => String(b.created || '').localeCompare(String(a.created || '')),
@@ -128,7 +129,7 @@
           <div class="search">${FM.icons.search}<input class="input" data-q placeholder="Hľadať farbu, výrobcu, kód…" value="${U.esc(this.q)}"></div>
           <div class="chips">${[['active', 'Aktívne'], ['low', 'Dochádza'], ['empty', 'Prázdne'], ['archived', 'Archív'], ['all', 'Všetky']].map(([k, l]) => `<button class="chip ${this.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
           <div class="grow"></div>
-          <select class="input" data-sort style="width:170px" aria-label="Zoradiť">${[['material', 'Podľa materiálu'], ['remaining', 'Podľa zostatku'], ['color', 'Podľa farby'], ['recent', 'Najnovšie'], ['code', 'Podľa kódu']].map(([k, l]) => `<option value="${k}" ${this.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <select class="input" data-sort style="width:170px" aria-label="Zoradiť">${[['material', 'Podľa materiálu'], ['brand', 'Podľa výrobcu'], ['remaining', 'Podľa zostatku'], ['color', 'Podľa farby'], ['recent', 'Najnovšie'], ['code', 'Podľa kódu']].map(([k, l]) => `<option value="${k}" ${this.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div class="btn-group"><button class="btn icon ${this.view === 'grid' ? 'on' : ''}" data-view="grid" aria-label="Mriežka">${FM.icons.dashboard}</button><button class="btn icon ${this.view === 'list' ? 'on' : ''}" data-view="list" aria-label="Zoznam">${FM.icons.list}</button></div>
         </div>
         ${list.length ? (this.view === 'grid' ? `<div class="spool-grid">${list.map(s => spoolCard(s, isLow(s), rates)).join('')}</div>` : spoolTable(list, isLow, rates)) : '<p class="muted">Tomuto filtru nezodpovedá žiadna cievka.</p>'}`;

@@ -182,6 +182,43 @@ class BambuCloud {
     return json.hits || [];
   }
 
+  /**
+   * Odpracované hodiny tlačiarne z celej histórie tlačí v Bambu cloude.
+   * Zoznam úloh sa stránkuje parametrom „after“ (id poslednej úlohy). Bežiaca tlač
+   * (koniec do minúty od začiatku) sa nepočíta – pripočíta ju okno podľa živého stavu.
+   */
+  async printHours(serial) {
+    const LIMIT = 100, MAX_PAGES = 50;
+    let after = null, seconds = 0, count = 0, since = null;
+    const seen = new Set();
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const q = `?deviceId=${encodeURIComponent(serial)}&limit=${LIMIT}` + (after !== null ? `&after=${encodeURIComponent(after)}` : '');
+      const { json } = await this.request('GET', '/v1/user-service/my/tasks' + q);
+      const hits = (json && json.hits) || [];
+      let added = 0;
+      hits.forEach(t => {
+        if (t.deviceId && t.deviceId !== serial) return;
+        const key = t.id !== undefined ? String(t.id) : JSON.stringify([t.startTime, t.title]);
+        if (seen.has(key)) return;
+        seen.add(key); added++;
+        const start = t.startTime ? new Date(t.startTime).getTime() : 0;
+        const end = t.endTime ? new Date(t.endTime).getTime() : 0;
+        const est = Number(t.costTime) || 0;
+        if (start && end && end - start < 60000) return; // ešte tlačí
+        let dur = start && end && end > start ? (end - start) / 1000 : est;
+        if (est > 0 && dur > est * 1.5) dur = est; // dlhé pozastavenie nie je opotrebenie
+        if (!(dur > 0)) return;
+        seconds += dur; count++;
+        if (start && (!since || start < since)) since = start;
+      });
+      if (hits.length < LIMIT || !added) break;
+      const last = hits[hits.length - 1];
+      if (last.id === undefined || String(last.id) === String(after)) break;
+      after = last.id;
+    }
+    return { hours: Math.round(seconds / 36) / 100, count, since: since ? new Date(since).toISOString() : null };
+  }
+
   /** Nájde úlohu zodpovedajúcu práve tlačenému súboru a vráti spotrebu po filamentoch. */
   async printInfo(printer, act) {
     const hits = await this.tasks(printer.serial, 6);

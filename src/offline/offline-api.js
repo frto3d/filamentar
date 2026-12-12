@@ -86,6 +86,8 @@
     printerFinishNow: async () => null,
     printerThumb: async () => null,
     printerRetrySlice: async () => ({ ok: false, message: ONLY_PC }),
+    printerRefreshHours: async () => ({ ok: false, message: ONLY_PC }),
+    reorderPrinters: async () => false,
     chooseWatchFolder: async () => null,
     clearWatchFolder: async () => false,
     onSliceFile: on('slice:file'),

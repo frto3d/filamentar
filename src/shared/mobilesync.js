@@ -49,7 +49,7 @@
   }
 
   // z tlačiarní len to, čo treba na výpočet ceny – bez IP adresy, prístupového kódu, sériového čísla a zásuvky
-  const PRINTER_FIELDS = ['id', 'name', 'model', 'amsType', 'amsCount', 'purchasePrice', 'upgradesPrice', 'lifetimeHours', 'hoursOffset', 'maintenancePerHour', 'powerOverride'];
+  const PRINTER_FIELDS = ['id', 'order', 'name', 'model', 'amsType', 'amsCount', 'purchasePrice', 'upgradesPrice', 'lifetimeHours', 'hoursOffset', 'maintenancePerHour', 'powerOverride'];
   // nastavenia pre kalkulačku a sklad – bez ciest k súborom v počítači
   const SETTINGS_FIELDS = ['currency', 'theme', 'tariff', 'laborRate', 'markupPct', 'failurePct', 'vatEnabled', 'vatPct', 'platformFeePct', 'roundPriceTo', 'lowStockDefault', 'materials'];
 

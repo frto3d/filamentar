@@ -158,6 +158,8 @@
     printerSnapshots: async () => { const o = {}; data.printers.forEach(p => { o[p.id] = { snap: simState(p.id), logs: [{ t: Date.now() - 60000, text: 'Pripojené k tlačiarni (simulácia).' }], active: simActive(p.id) }; }); return o; },
     printerThumb: async () => null,
     printerRetrySlice: async () => ({ ok: true }),
+    printerRefreshHours: async id => { const p = data.printers.find(x => x.id === id); if (p) p.hoursStats = { cloudHours: id === 'p_demo1' ? 812.4 : 214.6, cloudCount: id === 'p_demo1' ? 431 : 129, cloudSince: '2025-02-03T10:00:00Z', fetchedAt: new Date().toISOString() }; changed('printers'); return { ok: true }; },
+    reorderPrinters: async ids => { ids.forEach((id, i) => { const p = data.printers.find(x => x.id === id); if (p) p.order = i; }); changed('printers'); return true; },
     chooseWatchFolder: async () => { data.settings.watchFolder = 'C:\\Users\\ty\\Documents\\Narezane'; changed('settings'); return data.settings.watchFolder; },
     clearWatchFolder: async () => { data.settings.watchFolder = ''; changed('settings'); return true; },
     onSliceFile: on('slice:file'), onSliceOpen: on('slice:open'),

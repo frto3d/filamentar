@@ -185,6 +185,124 @@
     return `<span class="swatches">${fil.slice(0, 5).map(f => { const s = FM.store.spool(f.spoolId); return `<span class="dot" style="background:${U.esc((s && s.colorHex) || f.colorHex || '#999')}" title="${U.esc(s ? FM.store.spoolLabel(s) : f.material || '')}"></span>`; }).join('')}</span>`;
   };
 
+  // ---------- Výber cievky: farba, výrobca, typ, farba, zostatok a kód ----------
+  const spoolSort = (a, b) => (a.status === 'empty') - (b.status === 'empty')
+    || String(a.brand || '').localeCompare(String(b.brand || ''), 'sk')
+    || M.productName(a.material, a.subtype).localeCompare(M.productName(b.material, b.subtype), 'sk')
+    || String(a.colorName || '').localeCompare(String(b.colorName || ''), 'sk');
+  const swatch = s => {
+    const bg = s.colors && s.colors.length > 1 ? `linear-gradient(135deg, ${s.colors.join(', ')})` : (s.colorHex || '#999');
+    return `<span class="sp-sw ${U.luma(s.colorHex || '#999') > 0.85 || U.luma(s.colorHex || '#999') < 0.12 ? 'ring' : ''}" style="background:${U.esc(bg)}"></span>`;
+  };
+  ui.spoolItemHtml = s => `${swatch(s)}<span class="sp-main"><span class="sp-brand">${U.esc(s.brand || 'Bez výrobcu')}</span><span class="sp-type">${U.esc(M.productName(s.material, s.subtype) || s.material || '')}</span><span class="sp-color">${U.esc(s.colorName || U.colorName(s.colorHex || '#999'))}</span></span><span class="sp-meta">${U.grams(s.remaining)}${s.code ? ' · ' + U.esc(s.code) : ''}</span>`;
+
+  /** Tlačidlo, ktoré otvorí prehľadný zoznam cievok. Hodnotu drží skryté pole (name / data-f). */
+  ui.spoolPicker = (selectedId, opts) => {
+    opts = opts || {};
+    const s = selectedId ? FM.store.spool(selectedId) : null;
+    const ph = opts.placeholder || 'Bez cievky (zadám materiál)';
+    return `<div class="sp-pick ${opts.cls || ''}" data-sp-pick data-ph="${U.esc(ph)}">
+      <button type="button" class="input sp-trigger" data-sp-open aria-haspopup="listbox" aria-expanded="false" aria-label="Vybrať cievku">${s ? ui.spoolItemHtml(s) : `<span class="sp-sw sp-none"></span><span class="sp-main"><span class="sp-ph">${U.esc(ph)}</span></span>`}${FM.icons.down}</button>
+      <input type="hidden" ${opts.name ? `name="${U.esc(opts.name)}"` : ''} ${opts.f ? `data-f="${U.esc(opts.f)}"` : ''} value="${U.esc(selectedId || '')}"></div>`;
+  };
+
+  let pop = null;
+  const closePicker = () => {
+    if (!pop) return;
+    const p = pop; pop = null;
+    p.el.remove();
+    p.trigger.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('mousedown', p.outside, true);
+    window.removeEventListener('resize', closePicker);
+    document.removeEventListener('scroll', p.onScroll, true);
+  };
+  ui.closeSpoolPicker = closePicker;
+
+  function openPicker(wrap) {
+    closePicker();
+    const trigger = wrap.querySelector('[data-sp-open]');
+    const input = wrap.querySelector('input[type=hidden]');
+    const ph = wrap.dataset.ph;
+    const all = FM.store.spools().filter(s => s.status !== 'archived' || s.id === input.value).slice().sort(spoolSort);
+    const el = document.createElement('div');
+    el.className = 'sp-pop';
+    el.setAttribute('role', 'dialog');
+    el.innerHTML = `<div class="search sp-search">${FM.icons.search}<input class="input" placeholder="Hľadať farbu, výrobcu, materiál, kód…" aria-label="Hľadať cievku"></div><div class="sp-list" role="listbox"></div>`;
+    document.body.appendChild(el);
+    const listEl = el.querySelector('.sp-list');
+    const search = el.querySelector('input');
+    let items = [], active = 0;
+    const render = () => {
+      const q = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const match = s => { const t = [s.brand, M.productName(s.material, s.subtype), s.material, s.colorName, s.code, s.colorCode, s.location].join(' ').toLowerCase(); return q.every(w => t.includes(w)); };
+      const act = all.filter(s => s.status !== 'empty' && match(s)), empty = all.filter(s => s.status === 'empty' && match(s));
+      items = (q.length ? [] : [{ id: '', ph: true }]).concat(act, empty);
+      let html = '';
+      items.forEach((it, i) => {
+        if (it === empty[0]) html += '<div class="sp-sep">Prázdne cievky</div>';
+        html += `<button type="button" class="sp-opt ${it.id === input.value ? 'sel' : ''} ${it.status === 'empty' ? 'is-empty' : ''}" role="option" data-i="${i}" aria-selected="${it.id === input.value}">${it.ph ? `<span class="sp-sw sp-none"></span><span class="sp-main"><span class="sp-ph">${U.esc(ph)}</span></span>` : ui.spoolItemHtml(it)}</button>`;
+      });
+      listEl.innerHTML = html || '<p class="muted small" style="padding:10px">Žiadna cievka nezodpovedá hľadaniu.</p>';
+      active = Math.max(0, items.findIndex(it => it.id === input.value));
+      if (q.length) active = 0;
+      mark();
+    };
+    const mark = () => {
+      listEl.querySelectorAll('.sp-opt').forEach(b => b.classList.toggle('act', Number(b.dataset.i) === active));
+      const a = listEl.querySelector('.sp-opt.act'); if (a) a.scrollIntoView({ block: 'nearest' });
+    };
+    const choose = it => {
+      if (!it) return;
+      input.value = it.id;
+      trigger.innerHTML = (it.ph ? `<span class="sp-sw sp-none"></span><span class="sp-main"><span class="sp-ph">${U.esc(ph)}</span></span>` : ui.spoolItemHtml(it)) + FM.icons.down;
+      closePicker();
+      trigger.focus();
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const place = () => {
+      const r = trigger.getBoundingClientRect();
+      const w = Math.min(Math.max(r.width, 380), window.innerWidth - 16);
+      const left = Math.min(Math.max(8, r.left), window.innerWidth - w - 8);
+      const below = window.innerHeight - r.bottom - 12, above = r.top - 12;
+      const h = Math.min(420, Math.max(below, above));
+      el.style.width = w + 'px'; el.style.left = left + 'px'; el.style.maxHeight = h + 'px';
+      if (below >= Math.min(300, above)) { el.style.top = (r.bottom + 4) + 'px'; el.style.bottom = ''; }
+      else { el.style.top = ''; el.style.bottom = (window.innerHeight - r.top + 4) + 'px'; }
+    };
+    listEl.addEventListener('click', e => { const b = e.target.closest('.sp-opt'); if (b) choose(items[Number(b.dataset.i)]); });
+    listEl.addEventListener('mousemove', e => { const b = e.target.closest('.sp-opt'); if (b && Number(b.dataset.i) !== active) { active = Number(b.dataset.i); mark(); } });
+    search.addEventListener('input', render);
+    el.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown') { e.preventDefault(); active = Math.min(items.length - 1, active + 1); mark(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); active = Math.max(0, active - 1); mark(); }
+      else if (e.key === 'Enter') { e.preventDefault(); choose(items[active]); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePicker(); trigger.focus(); }
+      else if (e.key === 'Tab') closePicker();
+    });
+    const outside = e => { if (!el.contains(e.target) && !trigger.contains(e.target)) closePicker(); };
+    const onScroll = e => { if (!el.contains(e.target)) closePicker(); };
+    document.addEventListener('mousedown', outside, true);
+    window.addEventListener('resize', closePicker);
+    document.addEventListener('scroll', onScroll, true);
+    pop = { el, trigger, outside, onScroll };
+    trigger.setAttribute('aria-expanded', 'true');
+    render(); place();
+    setTimeout(() => search.focus(), 0);
+  }
+
+  document.addEventListener('click', e => {
+    const t = e.target.closest('[data-sp-open]');
+    if (!t) return;
+    e.preventDefault();
+    const wrap = t.closest('[data-sp-pick]');
+    if (pop && pop.trigger === t) { closePicker(); return; }
+    openPicker(wrap);
+  });
+  document.addEventListener('keydown', e => {
+    const t = e.target.closest && e.target.closest('[data-sp-open]');
+    if (t && (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !pop) { e.preventDefault(); openPicker(t.closest('[data-sp-pick]')); }
+  });
+
   ui.spoolOptions = (selectedId, opts) => {
     opts = opts || {};
     const spools = FM.store.spools().filter(s => s.status !== 'archived' || s.id === selectedId)

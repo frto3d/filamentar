@@ -36,12 +36,61 @@
       if (!this.selected || !FM.store.printer(this.selected)) this.selected = printers[0].id;
       const p = FM.store.printer(this.selected);
       root.innerHTML = `<div class="printer-layout">
-        <div class="printer-list">${printers.map(x => this.rowHtml(x)).join('')}</div>
+        <div class="printer-list" data-plist>${printers.map((x, i) => this.itemHtml(x, i, printers.length)).join('')}
+          ${printers.length > 1 ? '<p class="muted tiny" style="margin:4px 2px 0">Poradie zmeníš potiahnutím alebo šípkami.</p>' : ''}</div>
         <div class="printer-detail stack" data-detail>${this.detailHtml(p)}</div>
       </div>`;
       root.querySelectorAll('[data-sel]').forEach(b => b.addEventListener('click', () => { if (this.selected !== b.dataset.sel) { this.stopCamera(); this.selected = b.dataset.sel; FM.rerender(); } }));
+      this.bindReorder(root.querySelector('[data-plist]'));
       this.bindDetail(p);
       if (!this.offCam) this.offCam = FM.store.on('camera', (id, buf, err) => this.onCamera(id, buf, err));
+    },
+
+    itemHtml(p, i, n) {
+      return `<div class="printer-item" data-pid="${p.id}" ${n > 1 ? 'draggable="true"' : ''}>${this.rowHtml(p)}
+        ${n > 1 ? `<div class="reorder"><button class="btn ghost icon sm" data-move="-1" ${i === 0 ? 'disabled' : ''} aria-label="Posunúť vyššie" title="Posunúť vyššie">${FM.icons.up}</button><button class="btn ghost icon sm" data-move="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Posunúť nižšie" title="Posunúť nižšie">${FM.icons.down}</button></div>` : ''}</div>`;
+    },
+
+    /** Ručné poradie tlačiarní: potiahnutie myšou alebo šípky. */
+    bindReorder(list) {
+      if (!list) return;
+      const ids = () => [...list.querySelectorAll('.printer-item')].map(x => x.dataset.pid);
+      const save = async order => { await window.api.reorderPrinters(order); };
+      list.addEventListener('click', e => {
+        const b = e.target.closest('[data-move]');
+        if (!b) return;
+        e.stopPropagation();
+        const id = b.closest('.printer-item').dataset.pid;
+        const order = ids(); const i = order.indexOf(id); const j = i + Number(b.dataset.move);
+        if (j < 0 || j >= order.length) return;
+        order.splice(i, 1); order.splice(j, 0, id);
+        save(order);
+      });
+      let dragId = null;
+      list.addEventListener('dragstart', e => {
+        const it = e.target.closest('.printer-item'); if (!it) return;
+        dragId = it.dataset.pid; it.classList.add('dragging');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', dragId); } catch (err) { /* */ }
+      });
+      list.addEventListener('dragend', () => { dragId = null; list.querySelectorAll('.printer-item').forEach(x => x.classList.remove('dragging', 'drop-before', 'drop-after')); });
+      list.addEventListener('dragover', e => {
+        const it = e.target.closest('.printer-item'); if (!dragId || !it) return;
+        e.preventDefault();
+        const r = it.getBoundingClientRect(); const after = e.clientY > r.top + r.height / 2;
+        list.querySelectorAll('.printer-item').forEach(x => x.classList.remove('drop-before', 'drop-after'));
+        if (it.dataset.pid !== dragId) it.classList.add(after ? 'drop-after' : 'drop-before');
+      });
+      list.addEventListener('drop', e => {
+        const it = e.target.closest('.printer-item'); if (!dragId || !it) return;
+        e.preventDefault();
+        const after = it.classList.contains('drop-after');
+        const order = ids().filter(x => x !== dragId);
+        let j = order.indexOf(it.dataset.pid); if (j < 0) return;
+        if (after) j++;
+        order.splice(j, 0, dragId);
+        save(order);
+      });
     },
 
     rowHtml(p) {
@@ -56,6 +105,38 @@
       </button>`;
     },
 
+    /** Odpracované hodiny: Bambu cloud alebo História, ručná oprava a práve bežiaca tlač. */
+    hours(p) {
+      const snap = ui.liveFor(p.id);
+      const st = snap.state || {};
+      const act = FM.state.active[p.id];
+      const printing = snap.status === 'connected' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
+      const liveMin = printing && act && act.startedAt ? (Date.now() - act.startedAt) / 60000 : 0;
+      return FM.calc.printerHours(p, FM.store.jobs(), liveMin);
+    },
+
+    hoursHtml(p, H) {
+      H = H || this.hours(p);
+      const pct = Math.min(100, H.pct * 100);
+      const warn = H.pct >= 0.9;
+      const fmtH = v => U.fmt(v, v < 10 ? 1 : 0) + ' h';
+      const src = H.source === 'cloud'
+        ? `<span class="k">Z Bambu cloudu</span><span class="v">${fmtH(H.cloud)} · ${H.cloudCount} ${U.plural(H.cloudCount, 'tlač', 'tlače', 'tlačí')}${H.since ? ' od ' + U.date(H.since) : ''}</span>`
+        : `<span class="k">Z Histórie Filamentára</span><span class="v">${fmtH(H.history)} · ${H.jobs} ${U.plural(H.jobs, 'tlač', 'tlače', 'tlačí')}</span>`;
+      return `<div data-hours-body>
+        <div class="split"><span>Odpracované</span><b>${U.fmt(H.total, 0)} h z ${U.fmt(H.life, 0)} h</b></div>
+        <div class="progress ${warn ? 'warn' : ''}" style="margin:8px 0 6px"><i style="width:${pct.toFixed(1)}%"></i></div>
+        <div class="split small"><span class="muted">${Math.round(pct)} % životnosti</span><span class="muted">zostáva ${U.fmt(H.remaining, 0)} h</span></div>
+        ${warn ? '<div class="note warn small" style="margin-top:8px">Tlačiareň je na konci odhadovanej životnosti. Zváž servis (tryska, remene, ložiská) alebo uprav životnosť v nastaveniach tlačiarne.</div>' : ''}
+        <div class="kv" style="margin-top:10px">${src}
+          ${H.manual ? `<span class="k">Ručne pripočítané</span><span class="v">${fmtH(H.manual)}</span>` : ''}
+          ${H.live > 0 ? `<span class="k">Práve tlačí</span><span class="v">+ ${fmtH(H.live)}</span>` : ''}
+          ${H.source === 'cloud' && H.fetchedAt ? `<span class="k">Načítané z cloudu</span><span class="v">${U.esc(new Date(H.fetchedAt).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span>` : ''}
+        </div>
+        ${H.source !== 'cloud' && M.connectionOf(p) !== 'cloud' ? '<p class="muted small" style="margin:8px 0 0">Pri pripojení cez Bambu účet sa hodiny načítajú z celej histórie tlačí v Bambu cloude.</p>' : ''}
+      </div>`;
+    },
+
     detailHtml(p) {
       const snap = ui.liveFor(p.id);
       const st = snap.state || {};
@@ -67,9 +148,8 @@
       const camMode = conn === 'cloud' && !(p.ip && p.accessCode) ? 'cloud' : (p.cameraMode && p.cameraMode !== 'auto' ? p.cameraMode : prof.camera);
       const canConnect = conn === 'cloud' ? !!p.serial : conn === 'lan' && !!(p.ip && p.serial && p.accessCode);
       const jobs = FM.store.jobs().filter(j => j.printerId === p.id && j.status !== 'quote' && j.status !== 'planned');
-      const hours = jobs.reduce((a, j) => a + (j.cost ? j.cost.hours : (j.timeMin || 0) / 60), 0) + Number(p.hoursOffset || 0);
       const kwh = jobs.reduce((a, j) => a + (j.cost ? j.cost.energyKWh : 0), 0);
-      const life = Number(p.lifetimeHours) || 5000;
+      const H = this.hours(p);
       return `
         <div class="split">
           <div><h2 style="font-size:26px">${U.esc(p.name || p.model)}</h2>
@@ -92,12 +172,11 @@
         <div class="panel" data-live>${this.liveHtml(p)}</div>
         <div class="panel"><div class="panel-head"><h2>AMS a filamenty</h2>${connected ? `<button class="btn sm ghost" data-refresh>${FM.icons.refresh}Obnoviť</button>` : ''}</div><div data-ams>${this.amsHtml(p)}</div></div>
         <div class="cols" style="grid-template-columns:1fr 1fr">
-          <div class="panel"><div class="panel-head"><h2>Opotrebenie</h2></div>
-            <div class="split"><span>Odpracované</span><b>${U.fmt(hours, 0)} h z ${U.fmt(life, 0)} h</b></div>
-            <div class="progress" style="margin:8px 0 12px"><i style="width:${Math.min(100, hours / life * 100).toFixed(1)}%"></i></div>
-            <div class="kv"><span class="k">Zaznamenané tlače</span><span class="v">${jobs.length}</span>
+          <div class="panel" data-hours><div class="panel-head"><h2>Opotrebenie</h2>${conn === 'cloud' ? `<button class="btn sm ghost" data-hours-refresh title="Načítať celú históriu tlačí z Bambu cloudu">${FM.icons.refresh}Obnoviť hodiny</button>` : ''}</div>
+            ${this.hoursHtml(p, H)}
+            <div class="kv" style="margin-top:10px"><span class="k">Zaznamenané tlače vo Filamentári</span><span class="v">${jobs.length}</span>
               <span class="k">Spotreba elektriny</span><span class="v">${U.fmt(kwh, 1)} kWh</span>
-              <span class="k">Opotrebenie na hodinu</span><span class="v">${U.money((Number(p.purchasePrice) + Number(p.upgradesPrice || 0)) / life + Number(p.maintenancePerHour || 0), { digits: 3 })}</span>
+              <span class="k">Opotrebenie na hodinu</span><span class="v">${U.money((Number(p.purchasePrice) + Number(p.upgradesPrice || 0)) / H.life + Number(p.maintenancePerHour || 0), { digits: 3 })}</span>
               <span class="k">Príkon pri PLA</span><span class="v">${Math.round(M.printerPowerW(p, 'PLA', FM.store.settings()))} W${prof.estimated && !(p.powerOverride && p.powerOverride.PLA) ? ' (odhad)' : ''}</span>
               ${p.plug && p.plug.type !== 'none' ? `<span class="k">Smart zásuvka</span><span class="v">${U.esc(p.plug.ip)}</span>` : ''}</div></div>
           <div class="panel"><div class="panel-head"><h2>Denník</h2></div><div class="log" data-log>${this.logHtml(p)}</div></div>
@@ -176,6 +255,13 @@
     bindDetail(p) {
       const root = this.root;
       const q = sel => root.querySelector(sel);
+      if (q('[data-hours-refresh]')) q('[data-hours-refresh]').addEventListener('click', async e => {
+        const b = e.currentTarget; b.disabled = true;
+        const r = await window.api.printerRefreshHours(p.id);
+        b.disabled = false;
+        if (r && r.ok) U.toast('Hodiny načítané', `${U.fmt(r.hours || 0, 0)} h z ${r.count || 0} tlačí v Bambu cloude`, 'good');
+        else U.toast('Hodiny sa nenačítali', (r && r.message) || '', 'bad');
+      });
       q('[data-edit]').addEventListener('click', () => this.edit(p));
       if (q('[data-connect]')) q('[data-connect]').addEventListener('click', async () => { await window.api.printerConnect(p.id); FM.store.printer(p.id).connect = true; FM.rerender(); });
       if (q('[data-disconnect]')) q('[data-disconnect]').addEventListener('click', async () => { this.stopCamera(); await window.api.printerDisconnect(p.id); FM.store.printer(p.id).connect = false; FM.rerender(); });
@@ -220,6 +306,8 @@
       if (row) { const html = this.rowHtml(p); if (row._src !== html) { const tmp = document.createElement('div'); tmp.innerHTML = html; const n = tmp.firstElementChild; n._src = html; row.replaceWith(n); n.addEventListener('click', () => { if (this.selected !== id) { this.stopCamera(); this.selected = id; FM.rerender(); } }); } }
       if (id !== this.selected) return;
       if (what === 'log') { ui.setHtml(this.root.querySelector('[data-log]'), this.logHtml(p)); return; }
+      const hb = this.root.querySelector('[data-hours-body]');
+      if (hb) { const html = this.hoursHtml(p); if (hb._src !== html) { hb._src = html; hb.outerHTML = html; } }
       const snap = ui.liveFor(id);
       const stage = this.root.querySelector(`[data-svg="${id}"]`);
       const sig = ui.svgSignature(p, snap);
@@ -277,7 +365,7 @@
       U.modal({
         title: `${unit === 'ext' ? 'Externá cievka' : `AMS ${Number(unit) + 1}, slot ${Number(tray) + 1}`}`,
         body: `<div class="row"><div style="width:56px;height:56px">${FM.spoolSvg(t.color, t.remain >= 0 ? t.remain / 100 : 0.8)}</div><div><b>${U.esc(t.type)} ${U.esc(sub)}</b><div class="muted small">${t.uid ? 'Originálna Bambu cievka (RFID)' : 'Cievka bez RFID'}${t.remain >= 0 ? ' · ' + t.remain + ' %' : ''}</div></div></div>
-          <label class="field">Priradiť cievku zo skladu<select class="input" name="spool">${ui.spoolOptions('', { placeholder: 'Vyber cievku…' })}</select></label>
+          <label class="field">Priradiť cievku zo skladu${ui.spoolPicker('', { name: 'spool', placeholder: 'Vyber cievku…' })}</label>
           <p class="muted small">Alebo ju pridaj ako novú – údaje sa vyplnia z AMS.</p>`,
         actions: [
           { label: 'Pridať ako novú', left: true, icon: 'plus', onClick: () => {
@@ -448,7 +536,7 @@
             <label class="field">Vylepšenia a AMS<div class="input-unit"><input class="input" name="upgradesPrice" data-num value="${p.upgradesPrice || ''}" placeholder="0"><span>${U.currency()}</span></div></label>
             <label class="field">Životnosť<div class="input-unit"><input class="input" name="lifetimeHours" data-num value="${p.lifetimeHours}"><span>h</span></div></label>
             <label class="field">Údržba<div class="input-unit"><input class="input" name="maintenancePerHour" data-num value="${p.maintenancePerHour}"><span>${U.currency()}/h</span></div><span class="hint">trysky, podložky, mazivo</span></label>
-            <label class="field">Už odtlačené pred aplikáciou<div class="input-unit"><input class="input" name="hoursOffset" data-num value="${p.hoursOffset || ''}" placeholder="0"><span>h</span></div></label>
+            <label class="field">Ručne pripočítať hodiny<div class="input-unit"><input class="input" name="hoursOffset" data-num value="${p.hoursOffset || ''}" placeholder="0"><span>h</span></div><span class="hint">Tlače, ktoré nie sú v Bambu cloude (napr. z SD karty), alebo oprava.</span></label>
             ${['PLA', 'PETG', 'ABS', 'PC'].map(c => `<label class="field">Príkon ${c}<div class="input-unit"><input class="input" name="powerOverride.${c}" data-num value="${p.powerOverride[c] || ''}" placeholder="${Math.round(prof.power[c] || (prof.power.PLA * ({ PETG: 1, ABS: 1.45, PC: 1.4 }[c] || 1)))}" data-pw="${c}"><span>W</span></div></label>`).join('')}
           </div>
           <p class="muted small" data-pw-note>Priemerný príkon počas tlače podľa Bambu Lab Wiki${prof.estimated ? ' – pre tento model ho výrobca nezverejnil, ide o odhad' : ''}. Ak meriaš zásuvkou, prepíš ho vlastnými číslami.</p>

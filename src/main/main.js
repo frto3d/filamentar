@@ -160,6 +160,8 @@ function createWindow() {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
+  // bočné tlačidlo myši „späť“ vo Windows
+  win.on('app-command', (e, cmd) => { if (cmd === 'browser-backward') send('app:menu', 'back'); });
   win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
   win.on('close', e => {
     if (!quitting && store.data.settings.runInBackground !== false) {
@@ -243,6 +245,54 @@ const secret = {
   encrypt: t => (safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + t),
   decrypt: s => (String(s).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(s).slice(4), 'base64')) : String(s).replace(/^raw:/, ''))
 };
+
+// ---------- Odpracované hodiny tlačiarní ----------
+const HOURS_MAX_AGE = 24 * 3600 * 1000; // celú históriu z Bambu cloudu najviac raz za deň (šetrne k ich serveru)
+const hoursBusy = new Set();
+
+/** Načíta odpracované hodiny z histórie Bambu cloudu (len tlačiarne pripojené cez účet). */
+async function refreshPrinterHours(printerId, force) {
+  const p = store.get('printers', printerId);
+  if (!p || models.connectionOf(p) !== 'cloud' || !p.serial || !cloud || !cloud.status().loggedIn) return { ok: false, message: 'Hodiny z Bambu cloudu sa načítajú pri tlačiarni pripojenej cez Bambu účet.' };
+  const st = p.hoursStats || {};
+  if (!force && st.fetchedAt && Date.now() - new Date(st.fetchedAt).getTime() < HOURS_MAX_AGE) return { ok: true, cached: true };
+  if (hoursBusy.has(printerId)) return { ok: false, message: 'Hodiny sa práve načítavajú.' };
+  hoursBusy.add(printerId);
+  try {
+    const r = await cloud.printHours(p.serial);
+    store.mutate(d => {
+      const x = d.printers.find(y => y.id === printerId);
+      if (x) x.hoursStats = { cloudHours: r.hours, cloudCount: r.count, cloudSince: r.since, fetchedAt: new Date().toISOString() };
+    }, 'printers');
+    checkLifetime(printerId);
+    return { ok: true, hours: r.hours, count: r.count };
+  } catch (e) {
+    return { ok: false, message: 'Hodiny z Bambu cloudu sa nepodarilo načítať: ' + (e.message || e) };
+  } finally { hoursBusy.delete(printerId); }
+}
+
+/** Po dokončenej tlači pripočíta jej čas hneď (celá história sa prepočíta pri ďalšom načítaní). */
+function addJobHours(job) {
+  const p = job && store.get('printers', job.printerId);
+  if (!p || !p.hoursStats || !p.hoursStats.fetchedAt || !job.cost) return;
+  store.mutate(d => {
+    const x = d.printers.find(y => y.id === p.id);
+    if (x) x.hoursStats = Object.assign({}, x.hoursStats, { cloudHours: Math.round((Number(x.hoursStats.cloudHours) + Number(job.cost.hours || 0)) * 100) / 100, cloudCount: (x.hoursStats.cloudCount || 0) + 1 });
+  }, 'printers');
+}
+
+/** Upozorní raz, keď tlačiareň prekročí 90 % odhadovanej životnosti. */
+function checkLifetime(printerId) {
+  const p = store.get('printers', printerId);
+  if (!p) return;
+  const h = calc.printerHours(p, store.data.jobs, 0);
+  if (h.pct >= 0.9 && !p.lifeWarnedAt) {
+    store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) x.lifeWarnedAt = new Date().toISOString(); }, 'printers');
+    notify(`${p.name || p.model}: ${Math.round(h.pct * 100)} % životnosti`, `Odpracované ${Math.round(h.total)} h z ${Math.round(h.life)} h. Zváž servis (tryska, remene, ložiská) alebo uprav životnosť v nastaveniach tlačiarne.`);
+  } else if (h.pct < 0.9 && p.lifeWarnedAt) {
+    store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) delete x.lifeWarnedAt; }, 'printers');
+  }
+}
 
 function setupCloud() {
   bambuSession = session.fromPartition('persist:bambu');
@@ -474,6 +524,12 @@ function registerIpc() {
     return filePaths[0];
   });
   handle('watch:clear', () => { store.setSettings({ watchFolder: '' }); startWatch(); return true; });
+  handle('printer:refreshHours', (e, id) => refreshPrinterHours(id, true));
+  handle('printers:reorder', (e, ids) => {
+    if (!Array.isArray(ids)) return false;
+    store.mutate(d => { ids.forEach((id, i) => { const p = d.printers.find(x => x.id === id); if (p) p.order = i; }); }, 'printers');
+    return true;
+  });
   handle('printer:finishNow', async (e, id, status) => {
     const p = store.get('printers', id);
     const c = connections.get(id);
@@ -550,7 +606,7 @@ app.whenReady().then(() => {
   tracker = new JobTracker({
     store, readPlug, fetchPrintFile, parse3mf: buf => parsers.parse3mf(buf), notify, makeThumb, log,
     fetchCloudInfo: (printer, act) => cloud.printInfo(printer, act), fetchImage,
-    onJob: job => send('job:auto', job)
+    onJob: job => { send('job:auto', job); addJobHours(job); checkLifetime(job.printerId); }
   });
   store.onChange(kind => send('data:changed', kind));
   registerIpc();
@@ -571,6 +627,10 @@ app.whenReady().then(() => {
   });
   store.data.printers.forEach(p => { if (p.connect) startConnection(p); });
   tracker.checkLowStock();
+  // hodiny z Bambu cloudu – chvíľu po štarte, potom raz za deň
+  const hoursAll = () => store.data.printers.forEach(p => { refreshPrinterHours(p.id, false).then(() => checkLifetime(p.id)).catch(() => {}); });
+  setTimeout(hoursAll, 20000);
+  setInterval(hoursAll, 6 * 3600 * 1000);
   app.on('activate', () => showWindow());
 });
 

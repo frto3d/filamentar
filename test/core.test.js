@@ -297,6 +297,16 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     store.save(true);
   });
 
+  await test('odpracované hodiny tlačiarne: cloud, história, ručne a bežiaca tlač', () => {
+    const p = { id: 'p1', lifetimeHours: 1000, hoursOffset: 10 };
+    const jobs = [{ printerId: 'p1', status: 'done', cost: { hours: 2.5 } }, { printerId: 'p1', status: 'quote', cost: { hours: 99 } }, { printerId: 'p2', status: 'done', cost: { hours: 7 } }, { printerId: 'p1', status: 'done', timeMin: 30 }];
+    let h = calc.printerHours(p, jobs, 0);
+    assert.strictEqual(h.source, 'history'); assert.strictEqual(h.history, 3); assert.strictEqual(h.total, 13); assert.strictEqual(h.jobs, 2);
+    h = calc.printerHours(Object.assign({}, p, { hoursStats: { cloudHours: 880, cloudCount: 400, fetchedAt: new Date().toISOString() } }), jobs, 90);
+    assert.strictEqual(h.source, 'cloud'); assert.strictEqual(h.total, 880 + 10 + 1.5, 'história sa s cloudom nesčíta dvakrát');
+    assert.ok(h.pct > 0.89 && h.remaining > 108 && h.remaining < 109);
+  });
+
   mqttServer.close(); broker.close();
   console.log(results.join('\n'));
   console.log(`\n${passed}/${results.length} testov prešlo`);

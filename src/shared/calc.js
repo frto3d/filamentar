@@ -217,5 +217,27 @@
     return `${mat}|${s.subtype || ''}|${col}`;
   }
 
-  return { computeJob, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  /**
+   * Odpracované hodiny tlačiarne.
+   * Zdroj: história Bambu cloudu (ak je načítaná), inak tlače zapísané v Histórii Filamentára.
+   * K tomu ručne pripočítané hodiny (hoursOffset) a práve bežiaca tlač (liveMin).
+   */
+  function printerHours(printer, jobs, liveMin) {
+    const p = printer || {};
+    const life = num(p.lifetimeHours, 5000) || 5000;
+    const manual = num(p.hoursOffset);
+    const own = (jobs || []).filter(j => j.printerId === p.id && j.status !== 'quote' && j.status !== 'planned');
+    const history = own.reduce((a, j) => a + (j.cost ? num(j.cost.hours) : num(j.timeMin) / 60), 0);
+    const st = p.hoursStats || null;
+    const cloud = st && st.fetchedAt && num(st.cloudHours, -1) >= 0 ? num(st.cloudHours) : null;
+    const live = Math.max(0, num(liveMin) / 60);
+    const total = (cloud !== null ? cloud : history) + manual + live;
+    return {
+      total, life, pct: total / life, remaining: Math.max(0, life - total),
+      source: cloud !== null ? 'cloud' : 'history', cloud, history, manual, live, jobs: own.length,
+      cloudCount: st ? st.cloudCount || 0 : 0, since: st ? st.cloudSince || null : null, fetchedAt: st ? st.fetchedAt || null : null
+    };
+  }
+
+  return { computeJob, printerHours, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

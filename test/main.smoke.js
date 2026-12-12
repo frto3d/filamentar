@@ -72,6 +72,13 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   const lib = await call('item:upsert', 'library', { brand: 'Filament PM', material: 'PETG', subtype: '', colors: [{ name: 'Černá', hex: '#111111', code: 'PM-01' }] });
   assert.ok(lib.id && (await call('data:get')).data.library.some(x => x.id === lib.id), 'vlastný rad sa neuložil');
   assert.ok(!E.__test.handlers['web:set'] && !E.__test.handlers['web:status'], 'prístup z tabletu je odstránený');
+  // ručné poradie tlačiarní a hodiny (bez Bambu účtu sa z cloudu nenačítajú)
+  const pr2 = await call('item:upsert', 'printers', { name: 'Druhá', model: 'A1' });
+  const pids = (await call('data:get')).data.printers.map(x => x.id);
+  await call('printers:reorder', pids.slice().reverse());
+  const ordered = (await call('data:get')).data.printers;
+  assert.strictEqual(ordered.find(x => x.id === pids[pids.length - 1]).order, 0, 'poradie sa uloží');
+  assert.strictEqual((await call('printer:refreshHours', pr2.id)).ok, false);
   // offline súbor: jeden HTML so skladom a kalkulačkou, dáta vnútri, bez prístupových kódov tlačiarní
   await call('item:upsert', 'printers', { name: 'Offline test', model: 'P1S', ip: '192.168.1.50', accessCode: 'TAJNYKOD', serial: 'SN123', purchasePrice: 649, lifetimeHours: 5000, plug: { type: 'shelly', ip: '192.168.1.60' } });
   const offHtml = await call('offline:html');

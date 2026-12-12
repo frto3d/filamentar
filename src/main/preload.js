@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('api', {
   printerFinishNow: (id, status) => ipcRenderer.invoke('printer:finishNow', id, status),
   printerThumb: (id) => ipcRenderer.invoke('printer:thumb', id),
   printerRetrySlice: (id) => ipcRenderer.invoke('printer:retrySlice', id),
+  printerRefreshHours: (id) => ipcRenderer.invoke('printer:refreshHours', id),
+  reorderPrinters: (ids) => ipcRenderer.invoke('printers:reorder', ids),
   chooseWatchFolder: () => ipcRenderer.invoke('watch:choose'),
   clearWatchFolder: () => ipcRenderer.invoke('watch:clear'),
   onSliceFile: on('slice:file'),
