@@ -86,7 +86,8 @@
     const s = ui.printerStatus(p, snap);
     const head = `<div class="split"><h3>${U.esc(p.name || p.model)}</h3><span class="muted small">${U.esc(p.model)}</span></div>`;
     if (printing) {
-      return `${head}<div class="job" title="${U.esc(st.subtaskName)}">${U.esc(st.subtaskName || 'Tlač')}</div>
+      const lj = ui.liveJob(p);
+      return `${head}<div class="job" title="${U.esc(st.subtaskName)}">${U.esc(st.subtaskName || 'Tlač')}${lj && lj.slice ? `<span class="muted small" style="font-weight:500"> · ${U.grams(lj.slice.weightG)} · ${U.money(lj.cost.cost)}</span>` : ''}</div>
         <div class="progress ${st.gcodeState === 'PAUSE' ? 'warn' : ''}"><i style="width:${st.percent || 0}%"></i></div>
         <div class="split small"><span class="nowrap"><b>${st.percent || 0} %</b> · vrstva ${st.layer || 0}/${st.totalLayers || '?'}</span><span class="muted nowrap" title="${eta ? 'Hotovo o ' + U.time(eta) : ''}">${st.remainingMin ? U.duration(st.remainingMin) + (eta ? ' · do ' + U.time(eta) : '') : ''}</span></div>
         ${ui.temps(st)}`;
@@ -96,6 +97,75 @@
     }
     if (snap.status === 'connected') return `${head}<div class="muted small">Pripravená na tlač.</div>${ui.temps(st)}`;
     return `${head}<div class="muted small">${U.esc(s.detail || (M.connectionOf(p) === 'none' ? 'Pripoj ju cez Bambu účet alebo priamo v sieti a uvidíš tu priebeh tlače.' : 'Živý stav sa zobrazí po pripojení.'))}</div>`;
+  };
+
+  /** Priradenie filamentu zo slicera ku cievke (podľa slotu AMS, RFID alebo farby). */
+  ui.matchSliceSpool = (p, f, st) => {
+    const spools = FM.store.spools().filter(s => s.status !== 'archived');
+    if (f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null) {
+      const sp = spools.find(s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === String(f.unit) && String(s.ams.tray) === String(f.tray));
+      if (sp) return sp;
+      const unit = (st.ams || []).find(u => String(u.id) === String(f.unit));
+      const tray = unit && unit.trays.find(t => String(t.id) === String(f.tray));
+      if (tray && tray.uid) { const r = spools.find(s => s.rfid === tray.uid); if (r) return r; }
+    }
+    const base = M.materialBase(f.type);
+    const dist = (a, b) => { const x = U.hexToRgb(a), y = U.hexToRgb(b); return Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2); };
+    let best = null;
+    spools.filter(s => M.materialBase(s.material) === base && s.status !== 'empty').forEach(s => {
+      const d = dist(s.colorHex, f.color) - (s.ams && s.ams.printerId === p.id ? 25 : 0);
+      if (!best || d < best.d) best = { s, d };
+    });
+    return best && best.d < 70 ? best.s : null;
+  };
+
+  /** Čo sa práve tlačí: názov, časy, filament podľa slicera a odhad nákladov. */
+  ui.liveJob = p => {
+    const snap = ui.liveFor(p.id);
+    const st = snap.state || {};
+    const act = FM.state.active[p.id];
+    const printing = snap.status === 'connected' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
+    if (!act && !printing) return null;
+    const slice = act && act.slice;
+    const filaments = slice ? slice.filaments.map(f => Object.assign({}, f, { spool: ui.matchSliceSpool(p, f, st) })) : [];
+    let cost = null;
+    if (slice) {
+      const elapsedMin = act.startedAt ? (Date.now() - act.startedAt) / 60000 : 0;
+      cost = FM.store.compute({
+        printerId: p.id, timeMin: slice.timeS ? slice.timeS / 60 : elapsedMin + (st.remainingMin || 0), startAt: act.startedAt ? new Date(act.startedAt).toISOString() : null,
+        filaments: filaments.map(f => ({ spoolId: f.spool ? f.spool.id : '', material: f.type, colorHex: f.color, grams: f.usedG })),
+        quantity: 1, runs: 1, prepMin: 0, postMin: 0, extras: []
+      });
+    }
+    return { act, slice, filaments, cost, printing, st, thumb: FM.state.thumbs[p.id] && act && FM.state.thumbs[p.id].key === act.key ? FM.state.thumbs[p.id].url : null };
+  };
+
+  ui.jobNowHtml = p => {
+    const j = ui.liveJob(p);
+    if (!j) return '';
+    const st = j.st, act = j.act || {};
+    const facts = [];
+    if (act.startedAt) facts.push(`začiatok ${U.time(act.startedAt)}`);
+    if (j.slice && j.slice.timeS) facts.push(`podľa slicera ${U.duration(j.slice.timeS / 60)}`);
+    if (j.printing && st.remainingMin) facts.push(`zostáva ${U.duration(st.remainingMin)}`);
+    const src = j.slice ? (j.slice.source === 'cloud' ? 'z Bambu cloudu' : 'zo súboru v tlačiarni') : '';
+    let fil;
+    if (j.slice) {
+      fil = `<div class="kv" style="margin-top:10px">${j.filaments.map(f => `<span class="k row" style="gap:6px"><span class="dot" style="background:${U.esc(f.color)}"></span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) + ' (' + f.spool.code + ')' : f.type + ' – bez priradenej cievky')}</span><span class="v">${U.grams(f.usedG)}</span>`).join('')}
+        <span class="k"><b>Spolu filament</b> <span class="muted small">${src}</span></span><span class="v">${U.grams(j.slice.weightG)}</span>
+        <span class="k"><b>Odhad nákladov tejto tlače</b></span><span class="v" style="color:var(--accent)">${U.money(j.cost.cost)}</span></div>`;
+    } else {
+      const state = act.sliceState;
+      const viaCloud = M.connectionOf(p) === 'cloud';
+      fil = state === 'missing' || state === 'error'
+        ? `<div class="row small" style="margin-top:8px"><span class="muted grow">Spotrebu filamentu sa nepodarilo zistiť${viaCloud ? ' z Bambu cloudu' : ' zo súboru v tlačiarni'}. Po skončení sa odhadne podľa AMS, prípadne ju doplníš v histórii.</span><button class="btn sm" data-retry-slice="${p.id}">${FM.icons.refresh}Skúsiť znova</button></div>`
+        : `<div class="muted small" style="margin-top:8px">${act.name ? `Zisťujem spotrebu filamentu ${viaCloud ? 'z Bambu cloudu' : 'zo súboru v tlačiarni'}…` : 'Spotreba filamentu sa zobrazí chvíľu po začiatku tlače.'}</div>`;
+    }
+    return `<div class="job-now">
+      <div class="thumb">${j.thumb ? `<img src="${j.thumb}" alt="">` : FM.icons.box}</div>
+      <div style="min-width:0"><div class="result-label">Práve sa tlačí</div>
+        <h3 style="margin:2px 0 2px">${U.esc(act.name || st.subtaskName || 'Tlač')}</h3>
+        <div class="muted small">${facts.join(', ')}</div>${fil}</div></div>`;
   };
 
   ui.temps = st => {

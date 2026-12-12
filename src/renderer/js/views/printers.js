@@ -134,7 +134,7 @@
           <div class="stat"><div class="l">Wi-Fi</div><div class="v">${U.esc(st.wifi || '–')}</div></div>
         </div>
         ${st.hms && st.hms.length ? `<div class="hms section-gap">${st.hms.map(h => `<div class="note warn row">${FM.icons.warn}<span class="grow">Hlásenie tlačiarne <b>HMS ${U.esc(h.code)}</b></span><button class="btn sm" data-hms="${U.esc(h.code)}">${FM.icons.external}Čo to znamená</button></div>`).join('')}</div>` : ''}
-        ${act ? `<div class="note section-gap row"><span class="grow">Zaznamenávam tlač od ${U.time(act.startedAt)}${act.slice ? ` · zo súboru v tlačiarni: ${U.grams(act.slice.weightG)}, ${U.duration(act.slice.timeS / 60)}` : ' · spotrebu doplním po skončení'}.</span><button class="btn sm ghost" data-finish-now>Ukončiť záznam</button></div>` : ''}`;
+        ${act || printing ? `<div class="section-gap" style="border-top:1px solid var(--line);padding-top:14px">${ui.jobNowHtml(p)}${act ? `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn sm ghost" data-finish-now>Ukončiť záznam tlače</button></div>` : ''}</div>` : ''}`;
     },
 
     amsHtml(p) {
@@ -200,6 +200,11 @@
         }
         if (b.dataset.link) this.linkTray(p, b.dataset.link);
         if (b.dataset.hms) window.api.openExternal('https://www.google.com/search?q=' + encodeURIComponent('Bambu Lab HMS ' + b.dataset.hms));
+        if (b.dataset.retrySlice) {
+          b.disabled = true;
+          const r = await window.api.printerRetrySlice(p.id);
+          if (!r.ok) U.toast('Spotreba sa nenačítala', r.message || '', 'bad');
+        }
         if (b.dataset.finishNow !== undefined) {
           if (await U.confirm('Ukončiť záznam tejto tlače teraz? Zapíše sa ako zrušená s doterajšou spotrebou.', { okLabel: 'Ukončiť záznam' })) await window.api.printerFinishNow(p.id, 'cancelled');
         }
@@ -456,7 +461,7 @@
           const model = el.querySelector('[name=model]');
           model.addEventListener('change', () => {
             const pr = M.modelProfile(model.value);
-            if (isNew) { el.querySelector('[name=purchasePrice]').value = pr.price; el.querySelector('[name=lifetimeHours]').value = pr.lifetimeHours; el.querySelector('[name=amsType]').value = pr.kind === 'open' ? 'AMS lite' : 'AMS'; }
+            if (isNew) { el.querySelector('[name=purchasePrice]').value = pr.price; el.querySelector('[name=lifetimeHours]').value = pr.lifetimeHours; el.querySelector('[name=amsType]').value = pr.ams || (pr.kind === 'open' ? 'AMS lite' : 'AMS'); }
             el.querySelectorAll('[data-pw]').forEach(i => { const c = i.dataset.pw; i.placeholder = Math.round(pr.power[c] || pr.power.PLA * ({ PETG: 1, ABS: 1.45, PC: 1.4 }[c] || 1)); });
             el.querySelector('[data-pw-note]').textContent = `Priemerný príkon počas tlače podľa Bambu Lab Wiki${pr.estimated ? ' – pre tento model ho výrobca nezverejnil, ide o odhad' : ''}. Ak meriaš zásuvkou, prepíš ho vlastnými číslami.`;
             if (!el.querySelector('[name=name]').value) el.querySelector('[name=name]').placeholder = model.value;

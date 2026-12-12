@@ -2,8 +2,15 @@
 (function () {
   const FM = window.FM;
   const api = window.api;
-  const S = FM.state = { data: null, app: null, live: {}, logs: {}, active: {}, firmware: {}, update: null };
-  const subs = { data: new Set(), printer: new Set(), camera: new Set(), update: new Set() };
+  const S = FM.state = { data: null, app: null, live: {}, logs: {}, active: {}, firmware: {}, update: null, thumbs: {} };
+  const loadThumb = async (id) => {
+    const a = S.active[id];
+    if (!a || !a.hasThumb || !api.printerThumb) return;
+    if (S.thumbs[id] && S.thumbs[id].key === a.key) return;
+    S.thumbs[id] = { key: a.key, url: null };
+    try { S.thumbs[id].url = await api.printerThumb(id); FM.store.emit('printer', id); } catch (e) { /* */ }
+  };
+  const subs = { data: new Set(), printer: new Set(), camera: new Set(), update: new Set(), slice: new Set() };
 
   FM.store = {
     on(kind, fn) { subs[kind].add(fn); return () => subs[kind].delete(fn); },
@@ -15,11 +22,11 @@
       S.active = r.data.active || {};
       try {
         const snaps = await api.printerSnapshots();
-        Object.keys(snaps).forEach(id => { S.live[id] = snaps[id].snap; S.logs[id] = snaps[id].logs || []; S.active[id] = snaps[id].active; });
+        Object.keys(snaps).forEach(id => { S.live[id] = snaps[id].snap; S.logs[id] = snaps[id].logs || []; S.active[id] = snaps[id].active; loadThumb(id); });
       } catch (e) { /* */ }
       const reload = FM.util.debounce(async (kind) => { const r2 = await api.getData(); S.data = r2.data; S.active = Object.assign(S.active, r2.data.active || {}); FM.store.emit('data', kind); }, 80);
       api.onDataChanged(kind => reload(kind));
-      api.onPrinterUpdate((id, snap, active) => { S.live[id] = snap; S.active[id] = active; FM.store.emit('printer', id); });
+      api.onPrinterUpdate((id, snap, active) => { S.live[id] = snap; S.active[id] = active; loadThumb(id); FM.store.emit('printer', id); });
       api.onPrinterStatus((id, st) => { S.live[id] = Object.assign({ state: { gcodeState: 'UNKNOWN', ams: [] } }, S.live[id] || {}, { status: st.status, error: st.error }); FM.store.emit('printer', id); });
       api.onPrinterInfo((id, info) => { S.firmware[id] = info.firmware; });
       api.onPrinterLog((id, entry) => { (S.logs[id] = S.logs[id] || []).push(entry); if (S.logs[id].length > 80) S.logs[id].shift(); FM.store.emit('printer', id, 'log'); });
@@ -29,6 +36,10 @@
       api.onToast(t => FM.util.toast(t.title, t.body));
       api.onAutoJob(job => FM.util.toast(job.status === 'done' ? 'Tlač zaznamenaná' : 'Tlač skončila predčasne', `${job.name} · ${FM.util.money(job.cost.cost)}${job.needsReview ? ' · skontroluj záznam v histórii' : ''}`, job.status === 'done' ? 'good' : 'bad'));
       api.onMenu(cmd => FM.store.emit('data', 'menu:' + cmd));
+      if (api.onSliceFile) {
+        api.onSliceFile(f => { S.pendingSlice = f; FM.store.emit('slice', f); });
+        api.onSliceOpen(() => FM.store.emit('slice', null, true));
+      }
       if (api.updateStatus) {
         try { S.update = await api.updateStatus(); } catch (e) { /* */ }
         api.onUpdateStatus(st => { S.update = st; FM.store.emit('update'); });

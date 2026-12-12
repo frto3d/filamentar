@@ -59,6 +59,18 @@ function log(printer, text) {
   send('printer:log', id, { t: Date.now(), text });
 }
 
+/** Zhrnutie prebiehajúcej tlače pre okno – bez náhľadu (ten sa pošle zvlášť, raz). */
+function activeSummary(act) {
+  if (!act) return null;
+  const sl = act.slice;
+  return {
+    key: act.key, name: act.name, startedAt: act.startedAt, joinedMidPrint: !!act.joinedMidPrint,
+    sliceState: act.sliceState || (act.sliceTried ? 'missing' : 'pending'),
+    slice: sl ? { timeS: sl.timeS, weightG: sl.weightG, filaments: sl.filaments, source: sl.source || 'file' } : null,
+    hasThumb: !!(sl && sl.thumbnail)
+  };
+}
+
 function makeThumb(bytes) {
   try {
     const img = nativeImage.createFromBuffer(Buffer.from(bytes));
@@ -98,7 +110,7 @@ function startConnection(printer) {
     if (now - (lastSent.get(printer.id) || 0) > 400) {
       lastSent.set(printer.id, now);
       updateTrayTitle();
-      send('printer:update', printer.id, conn.snapshot(), store.data.runtime.active[printer.id] || null);
+      send('printer:update', printer.id, conn.snapshot(), activeSummary(store.data.runtime.active[printer.id]));
     }
   });
   conn.connect();
@@ -277,6 +289,55 @@ async function fetchImage(url) {
   } catch (e) { return null; }
 }
 
+// ---------- Sledovaný priečinok so súbormi zo slicera ----------
+let watcher = null;
+const watchTimers = new Map();
+const watchSeen = new Map();
+
+function startWatch() {
+  if (watcher) { try { watcher.close(); } catch (e) { /* */ } watcher = null; }
+  const dir = store.data.settings.watchFolder;
+  if (!dir) return;
+  try {
+    if (!fs.statSync(dir).isDirectory()) return;
+    watcher = fs.watch(dir, { persistent: false }, (ev, name) => {
+      if (!name || !/\.3mf$/i.test(String(name))) return;
+      const full = path.join(dir, String(name));
+      clearTimeout(watchTimers.get(full));
+      watchTimers.set(full, setTimeout(() => handleSliceFile(full, 0), 1500));
+    });
+    watcher.on('error', () => { /* priečinok mohol zmiznúť */ });
+  } catch (e) { /* priečinok neexistuje */ }
+}
+
+async function handleSliceFile(full, attempt) {
+  let st;
+  try { st = fs.statSync(full); } catch (e) { return; }
+  if (!st.isFile() || st.size < 100 || st.size > 300 * 1024 * 1024) return;
+  await new Promise(r => setTimeout(r, 700));
+  let st2;
+  try { st2 = fs.statSync(full); } catch (e) { return; }
+  if (st2.size !== st.size && attempt < 10) { setTimeout(() => handleSliceFile(full, attempt + 1), 1000); return; } // slicer ešte zapisuje
+  const key = full + ':' + st2.mtimeMs + ':' + st2.size;
+  if (watchSeen.has(key)) return;
+  watchSeen.set(key, Date.now());
+  let buf, parsed;
+  try { buf = fs.readFileSync(full); parsed = await parsers.parse3mf(buf, { thumbnails: false }); } catch (e) { return; }
+  if (!parsed.sliced) return; // projekt bez narezania – nič neoznamujeme
+  const p = parsed.plates[0];
+  const name = parsed.projectName || path.basename(full).replace(/\.gcode\.3mf$|\.3mf$/i, '');
+  const h = Math.floor(p.timeS / 3600), m = Math.round((p.timeS % 3600) / 60);
+  const body = `${h ? h + ' h ' : ''}${m} min · ${Math.round(p.weightG)} g${parsed.plates.length > 1 ? ` · ${parsed.plates.length} dosky` : ''}`;
+  send('slice:file', { name: path.basename(full), data: new Uint8Array(buf) });
+  try {
+    if (Notification.isSupported()) {
+      const n = new Notification({ title: `Narezané: ${name}`, body: body + ' – klikni a uvidíš cenu' });
+      n.on('click', () => { showWindow(); send('slice:open'); });
+      n.show();
+    }
+  } catch (e) { /* */ }
+}
+
 // ---------- IPC ----------
 function registerIpc() {
   ipcMain.handle('data:get', () => ({
@@ -384,10 +445,26 @@ function registerIpc() {
     const out = {};
     store.data.printers.forEach(p => {
       const c = connections.get(p.id);
-      out[p.id] = { snap: c ? c.snapshot() : { id: p.id, status: 'disconnected', error: '' }, logs: logs.get(p.id) || [], active: store.data.runtime.active[p.id] || null };
+      out[p.id] = { snap: c ? c.snapshot() : { id: p.id, status: 'disconnected', error: '' }, logs: logs.get(p.id) || [], active: activeSummary(store.data.runtime.active[p.id]) };
     });
     return out;
   });
+  ipcMain.handle('printer:thumb', (e, id) => { const a = store.data.runtime.active[id]; return a && a.slice ? a.slice.thumbnail || null : null; });
+  ipcMain.handle('printer:retrySlice', async (e, id) => {
+    const p = store.get('printers', id);
+    if (!p) return { ok: false, message: 'Tlačiareň neexistuje.' };
+    const r = await tracker.retrySlice(p);
+    send('printer:update', id, (connections.get(id) || { snapshot: () => ({ id, status: 'disconnected', state: { ams: [] } }) }).snapshot(), activeSummary(store.data.runtime.active[id]));
+    return r;
+  });
+  ipcMain.handle('watch:choose', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Priečinok, kam ukladáš narezané súbory', properties: ['openDirectory', 'createDirectory'] });
+    if (canceled || !filePaths.length) return null;
+    store.setSettings({ watchFolder: filePaths[0] });
+    startWatch();
+    return filePaths[0];
+  });
+  ipcMain.handle('watch:clear', () => { store.setSettings({ watchFolder: '' }); startWatch(); return true; });
   ipcMain.handle('printer:finishNow', async (e, id, status) => {
     const p = store.get('printers', id);
     const c = connections.get(id);
@@ -455,6 +532,7 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
   createTray();
+  startWatch();
   updater = setupUpdater({
     send, notify,
     getToken: () => { try { return store.data.updateToken ? secret.decrypt(store.data.updateToken) : null; } catch (e) { return null; } },

@@ -101,6 +101,8 @@ class JobTracker {
 
   async loadSlice(printer, act) {
     if (act.sliceTried) return;
+    act.sliceTriedAt = Date.now();
+    act.sliceState = 'loading';
     if (printer.connection === 'cloud') {
       if (!this.fetchCloudInfo) return;
       act.sliceTried = true;
@@ -108,16 +110,17 @@ class JobTracker {
         const info = await this.fetchCloudInfo(printer, act);
         if (info && info.filaments.length) {
           act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud' };
+          act.sliceState = 'ok';
           this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g.`);
-        } else this.log(printer, 'Táto tlač sa v Bambu cloude nenašla – spotrebu doplním z AMS alebo ju zadáš ručne.');
-      } catch (e) { this.log(printer, 'Spotrebu z Bambu cloudu sa nepodarilo načítať: ' + e.message); }
+        } else { act.sliceState = 'missing'; this.log(printer, 'Táto tlač sa v Bambu cloude nenašla – spotrebu doplním z AMS alebo ju zadáš ručne.'); }
+      } catch (e) { act.sliceState = 'error'; this.log(printer, 'Spotrebu z Bambu cloudu sa nepodarilo načítať: ' + e.message); }
       this.store.save();
       return;
     }
     if (!this.fetchPrintFile || !this.parse3mf) return;
     act.sliceTried = true;
     const res = await this.fetchPrintFile(printer, act.name);
-    if (!res.ok) { this.log(printer, 'Spotrebu filamentu z tlačiarne sa nepodarilo načítať: ' + res.message); this.store.save(); return; }
+    if (!res.ok) { act.sliceState = 'missing'; this.log(printer, 'Spotrebu filamentu z tlačiarne sa nepodarilo načítať: ' + res.message); this.store.save(); return; }
     try {
       const parsed = await this.parse3mf(res.buffer);
       const plateNo = Number((act.gcodeFile.match(/plate_(\d+)/) || [])[1]) || 1;
@@ -128,10 +131,22 @@ class JobTracker {
           filaments: plate.filaments.map(f => ({ id: f.id, type: f.type, color: f.color, usedG: f.usedG })),
           thumbnail: plate.thumbnail ? this.makeThumb(plate.thumbnail) : null
         };
+        act.sliceState = 'ok';
         this.log(printer, `Načítaná spotreba z tlačiarne: ${Math.round(plate.weightG)} g.`);
-      }
-    } catch (e) { this.log(printer, 'Súbor z tlačiarne sa nepodarilo prečítať.'); }
+      } else act.sliceState = 'missing';
+    } catch (e) { act.sliceState = 'error'; this.log(printer, 'Súbor z tlačiarne sa nepodarilo prečítať.'); }
     this.store.save();
+  }
+
+  /** Ručné opätovné načítanie spotreby (tlačidlo „Skúsiť znova“) – najviac raz za minútu. */
+  async retrySlice(printer) {
+    const act = this.active(printer.id);
+    if (!act) return { ok: false, message: 'Tlačiareň práve netlačí.' };
+    if (act.slice) return { ok: true };
+    if (act.sliceTriedAt && Date.now() - act.sliceTriedAt < 60000) return { ok: false, message: 'Skús to znova o minútu.' };
+    act.sliceTried = false;
+    await this.loadSlice(printer, act);
+    return act.slice ? { ok: true } : { ok: false, message: 'Spotrebu sa stále nepodarilo zistiť.' };
   }
 
   tick(act, state) {

@@ -14,20 +14,26 @@
   // kind: open = posuvná podložka (A-séria), enclosed = uzavretá CoreXY, dual = uzavretá s dvomi tryskami
   // camera: jpeg6000 = vlastný JPEG stream na porte 6000, rtsps322 = RTSPS (potrebuje ffmpeg)
   const PRINTER_MODELS = {
+    // A-séria – posuvná podložka
     'A1 mini': { kind: 'open', size: 'mini', camera: 'jpeg6000', idle: 7, power: { PLA: 80, PETG: 75 }, price: 249, lifetimeHours: 4000 },
     'A1':      { kind: 'open', size: 'std', camera: 'jpeg6000', idle: 5, power: { PLA: 95, ABS: 200, PC: 150 }, price: 399, lifetimeHours: 5000 },
     'A2L':     { kind: 'open', size: 'large', camera: 'jpeg6000', idle: 8, power: { PLA: 130, PETG: 130, ABS: 230 }, price: 469, lifetimeHours: 5000, estimated: true },
+    // P-séria
     'P1P':     { kind: 'enclosed', open: true, camera: 'jpeg6000', idle: 5.5, power: { PLA: 110, ABS: 170, PC: 160 }, price: 499, lifetimeHours: 6000 },
     'P1S':     { kind: 'enclosed', camera: 'jpeg6000', idle: 6, power: { PLA: 105, ABS: 140, PC: 135 }, price: 649, lifetimeHours: 6000 },
     'P2S':     { kind: 'enclosed', camera: 'rtsps322', idle: 8, power: { PLA: 110, PETG: 110, ABS: 150, PC: 140 }, price: 599, lifetimeHours: 6000, estimated: true },
+    'P3C':     { kind: 'enclosed', tools: 7, camera: 'rtsps322', idle: 12, power: { PLA: 150, PETG: 150, ABS: 210, PC: 230 }, price: 1149, lifetimeHours: 7000, estimated: true, ams: 'AMS 3P' },
+    // X-séria
     'X1':      { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 999, lifetimeHours: 7000 },
     'X1C':     { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 1199, lifetimeHours: 7000 },
     'X1E':     { kind: 'enclosed', camera: 'rtsps322', idle: 16, power: { PLA: 185, ABS: 260, PC: 230 }, price: 2499, lifetimeHours: 8000 },
-    'X2D':     { kind: 'dual', camera: 'rtsps322', idle: 15, power: { PLA: 140, PETG: 140, ABS: 220, PC: 240 }, price: 699, lifetimeHours: 7000, estimated: true },
+    'X2D':     { kind: 'dual', camera: 'rtsps322', idle: 15, power: { PLA: 140, PETG: 140, ABS: 220, PC: 240 }, price: 649, lifetimeHours: 7000, estimated: true },
+    // H-séria
     'H2S':     { kind: 'enclosed', big: true, camera: 'rtsps322', idle: 22, power: { PLA: 175, PETG: 140, ABS: 280, PC: 360 }, price: 1299, lifetimeHours: 8000, estimated: true },
     'H2D':     { kind: 'dual', big: true, camera: 'rtsps322', idle: 26, power: { PLA: 197, PETG: 150, ABS: 300, PC: 395 }, price: 1899, lifetimeHours: 8000 },
     'H2D Pro': { kind: 'dual', big: true, camera: 'rtsps322', idle: 26, power: { PLA: 197, PETG: 150, ABS: 300, PC: 395 }, price: 2499, lifetimeHours: 8000 },
     'H2C':     { kind: 'dual', big: true, camera: 'rtsps322', idle: 26, power: { PLA: 200, PETG: 155, ABS: 300, PC: 395 }, price: 2199, lifetimeHours: 8000, estimated: true },
+    'H3C':     { kind: 'enclosed', big: true, tools: 9, camera: 'rtsps322', idle: 28, power: { PLA: 220, PETG: 180, ABS: 330, PC: 420 }, price: 2499, lifetimeHours: 8000, estimated: true, ams: 'AMS 3H' },
     'Iný':     { kind: 'enclosed', camera: 'none', idle: 8, power: { PLA: 110, ABS: 170, PC: 160 }, price: 500, lifetimeHours: 5000, estimated: true }
   };
 
@@ -37,7 +43,9 @@
     'AMS lite': { label: 'AMS lite', working: 3.7, drying: 0 },
     AMS:        { label: 'AMS', working: 5.8, drying: 0 },
     'AMS 2 Pro':{ label: 'AMS 2 Pro', working: 12, drying: 80 },
-    'AMS HT':   { label: 'AMS HT', working: 12, drying: 170 }
+    'AMS HT':   { label: 'AMS HT', working: 12, drying: 170 },
+    'AMS 3P':   { label: 'AMS 3P (P3C)', working: 12, drying: 0, estimated: true },
+    'AMS 3H':   { label: 'AMS 3H (H3C)', working: 12, drying: 170, estimated: true }
   };
 
   // powerClass: ku ktorému stĺpcu príkonu sa materiál priradí
@@ -103,6 +111,7 @@
     ffmpegPath: '',
     forecastDays: 60,
     runInBackground: true,
+    watchFolder: '',
     materials: null // null = použijú sa MATERIALS; po úprave sa uloží celá tabuľka
   };
 
@@ -171,7 +180,7 @@
     const prof = modelProfile(model || 'P1S');
     return {
       id: null, name: '', model: model || 'P1S', ip: '', serial: '', accessCode: '',
-      connection: 'cloud', connect: false, cameraMode: 'auto', amsType: prof.kind === 'open' ? 'AMS lite' : 'AMS', amsCount: 1,
+      connection: 'cloud', connect: false, cameraMode: 'auto', amsType: prof.ams || (prof.kind === 'open' ? 'AMS lite' : 'AMS'), amsCount: 1,
       purchasePrice: prof.price, lifetimeHours: prof.lifetimeHours, maintenancePerHour: 0.03,
       powerOverride: {}, plug: { type: 'none', ip: '' }, hoursOffset: 0, notes: ''
     };

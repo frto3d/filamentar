@@ -4,6 +4,9 @@ const assert = require('assert');
 const orig = Module._resolveFilename;
 Module._resolveFilename = function (req, ...a) { if (req === 'electron') return path.join(__dirname, 'electron-stub.js'); return orig.call(this, req, ...a); };
 const E = require('electron');
+const fsx = require('fs'), osx = require('os');
+const watchDir = fsx.mkdtempSync(path.join(osx.tmpdir(), 'fm-watch-'));
+fsx.writeFileSync(path.join(E.__test.dir, 'filamentar-data.json'), JSON.stringify({ settings: { watchFolder: watchDir } }));
 require('../src/main/main.js');
 const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
 (async () => {
@@ -56,6 +59,19 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   const raw = fs2.readFileSync(path2.join(E.__test.dir, 'filamentar-data.json'), 'utf8');
   assert.ok(raw.includes('"updateToken": "enc:') && !raw.includes('github_pat_'), 'kľúč musí byť na disku zašifrovaný');
   assert.strictEqual((await call('update:setToken', null)).hasToken, false);
+  // sledovaný priečinok: nový narezaný súbor → udalosť do okna a upozornenie
+  const sample = path.join(__dirname, 'sample.gcode.3mf');
+  if (fsx.existsSync(sample)) {
+    fsx.copyFileSync(sample, path.join(watchDir, 'Drziak.gcode.3mf'));
+    await new Promise(r => setTimeout(r, 3500));
+    const ev = E.__test.sent.find(x => x[0] === 'slice:file');
+    assert.ok(ev && ev[1].name === 'Drziak.gcode.3mf' && ev[1].data.length > 100, 'priečinok so súbormi zo slicera nezachytil nový súbor');
+    assert.ok(E.__test.notes.some(n => /Narezané: Držiak na slúchadlá/.test(n.title) && /18 g/.test(n.body)), JSON.stringify(E.__test.notes.slice(-2)));
+  }
+  const th = await call('printer:thumb', 'neexistuje');
+  assert.strictEqual(th, null);
+  const rs = await call('printer:retrySlice', cam.id);
+  assert.strictEqual(rs.ok, false);
   console.log('main smoke ok; sent events:', E.__test.sent.length);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

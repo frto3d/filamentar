@@ -89,7 +89,7 @@ function fakeCloud(mode) {
     await c.login('ja@example.com', 'tajne');
     const d = await c.devices();
     assert.strictEqual(d.length, 2); assert.strictEqual(d[0].model, 'P1S'); assert.strictEqual(d[1].model, 'A1 mini'); assert.strictEqual(d[0].serial, '01P00C123');
-    assert.strictEqual(mapModel('X1 Carbon'), 'X1C'); assert.strictEqual(mapModel('A1'), 'A1'); assert.strictEqual(mapModel('H2D Pro'), 'H2D Pro'); assert.strictEqual(mapModel('', 'N2S'), 'A1'); assert.strictEqual(mapModel('X1E'), 'X1E');
+    assert.strictEqual(mapModel('X1 Carbon'), 'X1C'); assert.strictEqual(mapModel('A1'), 'A1'); assert.strictEqual(mapModel('H2D Pro'), 'H2D Pro'); assert.strictEqual(mapModel('', 'N2S'), 'A1'); assert.strictEqual(mapModel('X1E'), 'X1E'); assert.strictEqual(mapModel('P3C'), 'P3C'); assert.strictEqual(mapModel('H3C'), 'H3C');
   });
 
   await test('MQTT cez účet vs. priamo v sieti', () => {

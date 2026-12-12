@@ -21,7 +21,7 @@ const MODEL_MAP = [
   [/^X1\s*-?\s*CARBON|^X1C|BL-P001/i, 'X1C'], [/^X1E|C13/i, 'X1E'], [/^X1\b|BL-P002/i, 'X1'],
   [/^P1S|C12/i, 'P1S'], [/^P1P|C11/i, 'P1P'], [/^P2S/i, 'P2S'],
   [/^A1\s*-?\s*MINI|^N1$/i, 'A1 mini'], [/^A2\s*L/i, 'A2L'], [/^A1\b|^N2S$/i, 'A1'],
-  [/^H2D\s*PRO/i, 'H2D Pro'], [/^H2D|^O1D/i, 'H2D'], [/^H2S/i, 'H2S'], [/^H2C/i, 'H2C'], [/^X2D/i, 'X2D']
+  [/^H2D\s*PRO/i, 'H2D Pro'], [/^H2D|^O1D/i, 'H2D'], [/^H2S/i, 'H2S'], [/^H2C/i, 'H2C'], [/^H3C/i, 'H3C'], [/^P3C/i, 'P3C'], [/^X2D/i, 'X2D']
 ];
 
 function mapModel(product, code) {

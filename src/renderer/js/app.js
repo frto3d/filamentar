@@ -52,6 +52,16 @@
     document.getElementById('topbar').innerHTML = `<div><h1>${U.esc(v.title)}</h1><div class="sub">${v.subtitle ? v.subtitle.call(v) : ''}</div></div><div class="row">${v.actions ? v.actions.call(v) : ''}</div>`;
   }
 
+  function openPendingSlice() {
+    const f = FM.state.pendingSlice;
+    if (!f) { FM.go('calculator'); return; }
+    FM.state.pendingSlice = null;
+    const c = FM.views.calculator;
+    c.editing = null; c.job = null; c.plates = null;
+    FM.go('calculator');
+    c.importBytes(f.name, f.data);
+  }
+
   function updateBox() {
     const u = FM.state.update;
     if (!u) return '';
@@ -105,6 +115,13 @@
       const typing = ae && document.getElementById('view').contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName);
       if (document.querySelector('.modal-backdrop') || typing) { FM._pendingData = kind; return; }
       if (v && v.onData) v.onData(kind); else FM.rerender();
+    });
+    FM.store.on('slice', (f, open) => {
+      if (open) { openPendingSlice(); return; }
+      const c = FM.views.calculator;
+      const blank = !c.job || (!c.job.name && !(c.job.timeMin > 0) && !(c.job.filaments || []).some(x => x.grams > 0));
+      if (current === 'calculator' && !c.editing && blank) { openPendingSlice(); return; }
+      U.toast('Nový narezaný súbor', f.name, 'good', { label: 'Otvoriť v kalkulačke', onClick: openPendingSlice });
     });
     FM.store.on('update', () => {
       const box = document.querySelector('[data-update]');

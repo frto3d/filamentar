@@ -18,7 +18,7 @@ module.exports = {
   ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } },
   dialog: { showSaveDialog: async () => ({ canceled: true }), showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
   shell: { openExternal() {}, openPath() {} },
-  Notification: class { static isSupported() { return true; } constructor(o) { this.o = o; } show() { notes.push(this.o); } },
+  Notification: class { static isSupported() { return true; } constructor(o) { this.o = o; } on() {} show() { notes.push(this.o); } },
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }), createFromBuffer: () => ({ isEmpty: () => false, resize: () => ({ toDataURL: () => 'data:image/png;base64,AA' }) }) },
   Menu: { buildFromTemplate: t => t, setApplicationMenu() {} },
   Tray: class { constructor() {} setToolTip() {} setContextMenu() {} on() {} setTitle() {} },

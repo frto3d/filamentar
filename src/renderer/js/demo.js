@@ -101,8 +101,14 @@
   setInterval(() => {
     const s = sim.p_demo1;
     if (s.state === 'RUNNING') { s.percent = Math.min(99, s.percent + 1); s.layer = Math.round(s.total * s.percent / 100); s.remaining = Math.max(1, s.remaining - 2); }
-    Object.keys(sim).forEach(pid => { if (data.printers.find(p => p.id === pid)) emit('printer:update', pid, simState(pid), null); });
+    Object.keys(sim).forEach(pid => { if (data.printers.find(p => p.id === pid)) emit('printer:update', pid, simState(pid), simActive(pid)); });
   }, 2500);
+
+  const simStart = Date.now() - 95 * 60000;
+  const simActive = pid => (pid === 'p_demo1' && sim[pid] && ['RUNNING', 'PAUSE'].includes(sim[pid].state) ? {
+    key: 'demo-1', name: sim[pid].name, startedAt: simStart, sliceState: 'ok', hasThumb: false,
+    slice: { timeS: 4 * 3600 + 1200, weightG: 58.4, source: 'cloud', filaments: [{ type: 'PLA', color: '#F4F4F1', usedG: 41.2, unit: '0', tray: '1' }, { type: 'PLA', color: '#1B1B1D', usedG: 17.2, unit: '0', tray: '0' }] }
+  } : null);
 
   const upsert = (col, item) => {
     const list = data[col];
@@ -148,7 +154,12 @@
       emit('printer:update', pid, simState(pid), null); return { ok: true };
     },
     printerTest: async () => ({ ok: false, message: 'V náhľade v prehliadači sa k tlačiarni pripojiť nedá – funguje to v desktopovej aplikácii.' }),
-    printerSnapshots: async () => { const o = {}; data.printers.forEach(p => { o[p.id] = { snap: simState(p.id), logs: [{ t: Date.now() - 60000, text: 'Pripojené k tlačiarni (simulácia).' }], active: null }; }); return o; },
+    printerSnapshots: async () => { const o = {}; data.printers.forEach(p => { o[p.id] = { snap: simState(p.id), logs: [{ t: Date.now() - 60000, text: 'Pripojené k tlačiarni (simulácia).' }], active: simActive(p.id) }; }); return o; },
+    printerThumb: async () => null,
+    printerRetrySlice: async () => ({ ok: true }),
+    chooseWatchFolder: async () => { data.settings.watchFolder = 'C:\\Users\\ty\\Documents\\Narezane'; changed('settings'); return data.settings.watchFolder; },
+    clearWatchFolder: async () => { data.settings.watchFolder = ''; changed('settings'); return true; },
+    onSliceFile: on('slice:file'), onSliceOpen: on('slice:open'),
     printerFinishNow: async () => null,
     cameraStart: async () => ({ ok: false, message: 'Kamera funguje len v desktopovej aplikácii.' }),
     cameraStop: async () => true,

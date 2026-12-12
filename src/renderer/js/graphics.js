@@ -94,6 +94,22 @@
     return s;
   }
 
+  /** Zásobník nástrojov pri tlačiarňach s výmenou nástrojov (P3C, H3C) – farby podľa filamentov v AMS. */
+  function toolDock(n, X0, W, top, st) {
+    const colors = [];
+    (st.ams || []).forEach(u => (u.trays || []).forEach(t => colors.push(t.empty ? null : t.color)));
+    const span = W - 64;
+    const tw = Math.min(15, span / n - 4);
+    const gap = n > 1 ? (span - n * tw) / (n - 1) : 0;
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      const x = X0 + 32 + i * (tw + gap);
+      const c = colors[i];
+      out += `<rect x="${x.toFixed(1)}" y="${top + 15}" width="${tw.toFixed(1)}" height="12" rx="2.5" fill="${c || 'var(--panel-3)'}" stroke="var(--accent)" stroke-width="1"/>`;
+    }
+    return out;
+  }
+
   /**
    * Ilustrácia tlačiarne v štýle technického výkresu.
    * @param model  názov modelu (určuje tvar)
@@ -170,6 +186,7 @@
       <rect class="lit" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5"/>
       <path class="thin" d="M${X0 + 26} ${top + 26}V${top + H - 36}M${X0 + W - 26} ${top + 26}V${top + H - 36}"/>
       <path class="line" d="M${X0 + 20} ${top + 34}h${W - 40}"/>
+      ${prof.tools ? toolDock(prof.tools, X0, W, top, st) : ''}
       <rect x="${X0 + 36}" y="${bedY}" width="${W - 72}" height="6" rx="2" class="plate"/>
       <path class="thin" d="M${X0 + 50} ${bedY + 6}V${top + H - 36}M${X0 + W - 50} ${bedY + 6}V${top + H - 36}"/>
       <g clip-path="url(#${id})"><path d="${objPath(120, bedY, big ? 58 : 52, maxH)}" fill="${color}"/></g>

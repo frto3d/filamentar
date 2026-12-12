@@ -292,6 +292,10 @@ input[type=color].input { padding: 3px; width: 46px; flex: none; cursor: pointer
 .tray .t1 { font-size: 13px; font-weight: 600; }
 .tray .t2 { font-size: 12px; color: var(--ink-3); min-height: 16px; }
 .tray .btn { margin-top: 2px; }
+.job-now { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 16px; align-items: start; }
+.job-now .thumb { width: 96px; height: 96px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.job-now .thumb img { width: 100%; height: 100%; object-fit: contain; }
+.job-now .thumb .ic { width: 34px; height: 34px; color: var(--ink-3); }
 .log { font-size: 13px; color: var(--ink-2); max-height: 180px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
 .log .t { color: var(--ink-3); margin-right: 8px; }
 .hms { display: flex; flex-direction: column; gap: 6px; }

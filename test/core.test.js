@@ -70,6 +70,8 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(models.printerPowerW(a1, 'PETG'), 95); // fallback na PLA
     const h2d = Object.assign(models.defaultPrinter('H2D'), { amsType: 'none' });
     assert.strictEqual(models.printerPowerW(h2d, 'PC'), 395);
+    const p3c = models.defaultPrinter('P3C');
+    assert.strictEqual(p3c.amsType, 'AMS 3P'); assert.strictEqual(models.modelProfile('P3C').tools, 7); assert.strictEqual(models.modelProfile('H3C').tools, 9);
     const ov = Object.assign(models.defaultPrinter('P1S'), { amsType: 'none', powerOverride: { PLA: 90 } });
     assert.strictEqual(models.printerPowerW(ov, 'PLA'), 90);
   });

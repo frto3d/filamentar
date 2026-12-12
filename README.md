@@ -10,6 +10,7 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Počíta filament, odpad pri výmene farieb, elektrinu, opotrebenie tlačiarne, údržbu, prácu (príprava na zákazku, dokončovanie na kus), doplnky (magnety, krabica…) a rezervu na zlyhané tlače.
 - Navrhne predajnú cenu s prirážkou, poplatkom platformy a DPH, zaokrúhlenú za kus. Ponuku skopíruješ do správy alebo vytlačíš.
 - Upozorní, keď na cievke nezostáva dosť filamentu na zákazku.
+- Sledovaný priečinok (Nastavenia → Súbory zo slicera): keď doň uložíš narezaný súbor z Bambu Studia (File → Export → Export plate sliced file), Filamentár ho hneď prečíta, upozorní ťa a jedným klikom ho otvorí v kalkulačke. Cenu tak vidíš ešte pred tlačou.
 
 **Sklad filamentov**
 - Cievky s farbou, materiálom, variantom, cenou, zostatkom, umiestnením a odkazom do obchodu.
@@ -18,11 +19,12 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Nákupný zoznam: čo dochádza a nemáš ďalšiu rovnakú cievku, aj odhad, na koľko dní ti cievka vydrží pri tvojej spotrebe. Tlačidlo „Kúpené“ založí novú cievku podľa starej.
 - Štítky s QR kódom na cievky.
 
-**Tlačiarne Bambu Lab (A1, A1 mini, A2L, P1P, P1S, P2S, X1, X1C, X1E, X2D, H2S, H2D, H2C)**
+**Tlačiarne Bambu Lab (A1, A1 mini, A2L, P1P, P1S, P2S, P3C, X1, X1C, X1E, X2D, H2S, H2D, H2C, H3C)**
 - Pripojenie cez Bambu účet (ako Bambu Studio, na tlačiarni netreba nič prepínať) alebo priamo v sieti.
 - Živý stav: percentá, vrstvy, čas do konca, teploty, rýchlosť, svetlo, hlásenia HMS.
-- Ilustrácia tlačiarne, v ktorej rastie výtlačok vo farbe práve používaného filamentu, a obsah AMS so zostatkami.
-- Pri pripojení priamo v sieti aj kamera (A1 a P1 priamo, X1 / P2S / X2D / H2 cez ffmpeg) a ovládanie: pozastaviť, pokračovať, zastaviť (s potvrdením), svetlo a rýchlosť.
+- Panel „Práve sa tlačí“: názov tlače, čas zo slicera, koľko zostáva, koľko gramov ktorého filamentu tlač spotrebuje, z ktorej cievky a odhad nákladov. Spotreba sa číta z Bambu cloudu (pri pripojení cez účet) alebo zo súboru v tlačiarni (pri pripojení v sieti) chvíľu po začiatku tlače.
+- Ilustrácia tlačiarne, v ktorej rastie výtlačok vo farbe práve používaného filamentu, a obsah AMS so zostatkami. P3C a H3C majú nakreslený zásobník nástrojov vo farbách filamentov.
+- Pri pripojení priamo v sieti aj kamera (A1 a P1 priamo, X1 / P2S / P3C / X2D / H2 / H3C cez ffmpeg) a ovládanie: pozastaviť, pokračovať, zastaviť (s potvrdením), svetlo a rýchlosť.
 - Automatický záznam každej tlače: po skončení vytvorí záznam v histórii s presnou spotrebou zo súboru v tlačiarni, spočíta náklady a odpočíta filament z priradených cievok. Zlyhané a zrušené tlače účtuje podľa toho, kam sa dostali.
 - Originálne Bambu cievky s RFID sa spárujú a ich zostatok sa preberá z AMS.
 - Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
@@ -85,7 +87,7 @@ Heslo sa posiela iba do Bambu Lab a aplikácia ho neukladá. Ukladá sa len prih
 2. Na aktuálnom firmvéri zapni **LAN Only Mode** a v ňom **Developer Mode** ([návod na Bambu Lab Wiki](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode)). V tomto režime nefunguje Bambu Handy ani cloud.
 3. V aplikácii pri tlačiarni zvoľ „Priamo v sieti“, vyplň údaje a klikni na Otestovať pripojenie. Ak sa Windows opýta na firewall, povoľ súkromné siete.
 
-Porty pri pripojení v sieti: 8883 (MQTT), 990 (FTPS), 6000 (kamera A1/P1), 322 (kamera X1/H2/P2S).
+Porty pri pripojení v sieti: 8883 (MQTT), 990 (FTPS), 6000 (kamera A1/P1), 322 (kamera ostatných modelov).
 
 ## Ako sa počíta cena
 
@@ -100,7 +102,7 @@ náklady        = všetko vyššie + doplnky
 predajná cena  = náklady × (1 + prirážka) / (1 − poplatok platformy) × (1 + DPH), zaokrúhlené nahor za kus
 ```
 
-Príkon tlačiarní pri tlači je podľa [Bambu Lab Wiki – Power consumption](https://wiki.bambulab.com/en/general/power-consumption). Pre A2L, P2S, X2D, H2S a H2C ho výrobca na tej stránke nezverejnil, preto sú to odhady. Pri tlačiarni ich prepíšeš vlastnými číslami, napríklad zo smart zásuvky.
+Príkon tlačiarní pri tlači je podľa [Bambu Lab Wiki – Power consumption](https://wiki.bambulab.com/en/general/power-consumption). Pre A2L, P2S, P3C, X2D, H2S, H2C a H3C ho výrobca na tej stránke nezverejnil, preto sú to odhady. Pri tlačiarni ich prepíšeš vlastnými číslami, napríklad zo smart zásuvky.
 
 ## Dáta
 
@@ -114,7 +116,7 @@ Zálohu exportuješ a obnovíš v Nastaveniach.
 
 - Cez Bambu účet je k dispozícii len sledovanie (bez kamery a ovládania). Tak to Bambu Lab určuje pre aplikácie tretích strán.
 - Presná spotreba z tlačiarne sa dá načítať, len keď tlačiareň ukladá súbor s tlačou na SD kartu alebo do `/cache`. Inak aplikácia použije pokles percent v AMS (iba originálne cievky s RFID) alebo záznam označí na kontrolu.
-- Kamera X1, P2S, X2D a H2 potrebuje [ffmpeg](https://ffmpeg.org) a v tlačiarni zapnuté „LAN Mode Liveview“.
+- Kamera X1, P2S, P3C, X2D, H2 a H3C potrebuje [ffmpeg](https://ffmpeg.org) a v tlačiarni zapnuté „LAN Mode Liveview“.
 - Aplikácia nie je podpísaná certifikátom Apple ani Microsoft (pozri vyššie, ako ju povoliť).
 
 ## Pre vývojárov

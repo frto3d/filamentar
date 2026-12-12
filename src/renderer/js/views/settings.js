@@ -55,6 +55,12 @@
           </div>
         </div>
 
+        <div class="panel"><div class="panel-head"><h2>${FM.icons.file}Súbory zo slicera</h2></div>
+          <p class="muted small">Vyber priečinok, kam ukladáš narezané súbory. V Bambu Studiu po narezaní použi <b>File → Export → Export plate sliced file</b> (v Orca Sliceri podobne) a ulož ho sem. Filamentár ho hneď prečíta a ukáže čas, spotrebu filamentu a cenu, ešte pred tlačou.</p>
+          <div class="row wrap section-gap"><span class="badge ${s.watchFolder ? 'good' : ''}" style="max-width:520px;overflow:hidden;text-overflow:ellipsis">${s.watchFolder ? U.esc(s.watchFolder) : 'Priečinok nie je nastavený'}</span>
+            <button class="btn" data-watch-choose>${FM.icons.folder}${s.watchFolder ? 'Zmeniť priečinok' : 'Vybrať priečinok'}</button>${s.watchFolder ? '<button class="btn ghost" data-watch-clear>Prestať sledovať</button>' : ''}</div>
+        </div>
+
         <div class="panel"><div class="panel-head"><h2>Materiály</h2><span class="muted small">Predvolená cena sa použije, keď filament nemá priradenú cievku.</span></div>
           <table class="list"><thead><tr><th>Materiál</th><th>Hustota (g/cm³)</th><th>Predvolená cena za kg</th><th>Príkon tlačiarne ako pri</th><th>Teploty</th></tr></thead><tbody>
             ${Object.keys(mats).map(k => `<tr><td><b>${U.esc(k)}</b></td>
@@ -128,6 +134,8 @@
     bind(root) {
       root.firstElementChild.addEventListener('click', async e => {
         if (e.target.closest('[data-update-check]')) window.api.updateCheck();
+        if (e.target.closest('[data-watch-choose]')) { const pth = await window.api.chooseWatchFolder(); if (pth) { FM.state.data.settings.watchFolder = pth; U.toast('Priečinok nastavený', pth, 'good'); FM.rerender(); } }
+        if (e.target.closest('[data-watch-clear]')) { await window.api.clearWatchFolder(); FM.state.data.settings.watchFolder = ''; FM.rerender(); }
         if (e.target.closest('[data-upd-token-save]')) {
           const inp = root.querySelector('[data-upd-token-input]');
           const t = inp.value.trim();

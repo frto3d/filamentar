@@ -86,13 +86,15 @@
   U.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
   // ---------- Hlásenia ----------
-  U.toast = (title, body, kind) => {
+  U.toast = (title, body, kind, action) => {
     const box = document.getElementById('toasts');
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || '');
-    el.innerHTML = `<b>${U.esc(title)}</b>${body ? `<div>${U.esc(body)}</div>` : ''}`;
+    el.innerHTML = `<b>${U.esc(title)}</b>${body ? `<div>${U.esc(body)}</div>` : ''}${action ? `<button class="btn sm primary" style="margin-top:8px">${U.esc(action.label)}</button>` : ''}`;
     box.appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); }, kind === 'bad' ? 7000 : 4200);
+    const hide = () => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); };
+    if (action) el.querySelector('button').addEventListener('click', () => { hide(); action.onClick(); });
+    setTimeout(hide, action ? 15000 : kind === 'bad' ? 7000 : 4200);
   };
 
   // ---------- Modálne okná ----------
