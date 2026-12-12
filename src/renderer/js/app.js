@@ -2,13 +2,36 @@
 (function () {
   const FM = window.FM;
   const U = FM.util, ui = FM.ui;
-  const NAV = [
+  const OFFLINE = !!(window.api && window.api.isOffline);
+  const NAV = OFFLINE ? [
+    ['inventory', 'Sklad filamentov', 'spool'],
+    ['calculator', 'Kalkulačka', 'calc']
+  ] : [
     ['dashboard', 'Prehľad', 'dashboard'],
     ['calculator', 'Kalkulačka', 'calc'],
     ['inventory', 'Sklad filamentov', 'spool'],
     ['printers', 'Tlačiarne', 'printer'],
     ['history', 'História tlačí', 'history']
   ];
+  FM.OFFLINE = OFFLINE;
+
+  /** Offline súbor: odkiaľ sú dáta a koľko zmien čaká na import vo Filamentári. */
+  function offlineBox() {
+    const i = window.api.offlineInfo();
+    const n = i.changes.count;
+    const when = i.exportedAt ? new Date(i.exportedAt).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div class="note info small offline-box"><b>Offline súbor</b>
+      <div>${i.empty ? 'Bez dát z Filamentára' : `Dáta z Filamentára: ${U.esc(when)}`}</div>
+      <div class="${n ? 'pending' : 'muted'}">${n ? `${n} ${U.plural(n, 'zmena', 'zmeny', 'zmien')} na import` : 'Žiadne zmeny'}</div>
+      ${i.storageOk ? '' : '<div style="color:var(--warn)">Prehliadač neukladá zmeny – pred zatvorením ich exportuj.</div>'}
+      <button class="btn sm primary" data-offline-export ${n ? '' : 'disabled'}>${FM.icons.download}Exportovať zmeny</button></div>`;
+  }
+  FM.offlineExport = () => {
+    const r = window.api.offlineExport();
+    if (!r) { U.toast('Nie sú žiadne zmeny'); return; }
+    U.toast('Zmeny exportované', `${r.name} – vo Filamentári: Sklad filamentov → Offline súbor → Importovať zmeny.`, 'good');
+    FM.rerender();
+  };
   let current = null;
 
   FM.applyTheme = () => {
@@ -18,6 +41,7 @@
   };
 
   FM.go = (name, params) => {
+    if (OFFLINE && !NAV.some(n => n[0] === name)) name = 'inventory'; // offline súbor má len sklad a kalkulačku
     const prev = FM.views[current];
     if (prev && prev.destroy && current !== name) prev.destroy();
     current = name;
@@ -44,11 +68,11 @@
     const review = FM.store.jobs().filter(j => j.needsReview).length;
     document.getElementById('sidebar').innerHTML = `
       <div class="brand">${FM.logoSvg(36)}<span class="brand-name">Filamentár</span></div>
- ${window.api.isDesktop || window.api.isWeb ? '' : '<div class="note info small" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
+      ${window.api.isDesktop ? '' : OFFLINE ? offlineBox() : '<div class="note info small" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
       <nav class="nav">${NAV.map(([k, l, i]) => `<button class="${k === current ? 'active' : ''}" data-go="${k}">${FM.icons[i]}<span>${l}</span>${k === 'inventory' && low ? `<span class="count" title="Treba dokúpiť">${low}</span>` : ''}${k === 'history' && review ? `<span class="count" title="Na kontrolu" style="background:var(--warn)">${review}</span>` : ''}</button>`).join('')}</nav>
       <div data-update>${updateBox()}</div>
-      <div class="side-printers" data-side-printers>${sidePrinters()}</div>
-      <nav class="nav side-foot"><button class="${current === 'settings' ? 'active' : ''}" data-go="settings">${FM.icons.settings}<span>Nastavenia</span></button></nav>`;
+      ${OFFLINE ? '' : `<div class="side-printers" data-side-printers>${sidePrinters()}</div>
+      <nav class="nav side-foot"><button class="${current === 'settings' ? 'active' : ''}" data-go="settings">${FM.icons.settings}<span>Nastavenia</span></button></nav>`}`;
     document.getElementById('topbar').innerHTML = `<div><h1>${U.esc(v.title)}</h1><div class="sub">${v.subtitle ? v.subtitle.call(v) : ''}</div></div><div class="row">${v.actions ? v.actions.call(v) : ''}</div>`;
   }
 
@@ -92,6 +116,7 @@
       return;
     }
     if (e.target.closest('[data-update-install]')) { window.api.updateInstall(); return; }
+    if (e.target.closest('[data-offline-export]')) { FM.offlineExport(); return; }
     const a = e.target.closest('#topbar [data-act]');
     if (a) { const v = FM.views[current]; if (v.onAction) v.onAction(a.dataset.act); }
   });
@@ -99,7 +124,7 @@
   document.addEventListener('keydown', e => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
     const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
-    if (idx >= 0) { e.preventDefault(); FM.go(NAV[idx][0]); }
+    if (idx >= 0 && NAV[idx]) { e.preventDefault(); FM.go(NAV[idx][0]); }
     if (e.key === ',') { e.preventDefault(); FM.go('settings'); }
   });
 
@@ -152,10 +177,11 @@
       if (v && v.onData) v.onData(k); else FM.rerender();
     }, 150));
     const hash = location.hash.replace('#', '');
-    FM.go(FM.views[hash] ? hash : 'dashboard');
+    const allowed = NAV.map(n => n[0]).concat(OFFLINE ? [] : ['settings']);
+    FM.go(allowed.includes(hash) ? hash : OFFLINE ? 'inventory' : 'dashboard');
     FM.started = true;
   }
 
-  const run = () => start().catch(err => { console.error(err); if (window.FMBootError) window.FMBootError(err); });
+  const run = () => start().catch(err => console.error(err));
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
 })();

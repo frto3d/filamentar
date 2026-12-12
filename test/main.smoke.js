@@ -71,36 +71,16 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   // vlastná knižnica filamentov sa ukladá ako kolekcia
   const lib = await call('item:upsert', 'library', { brand: 'Filament PM', material: 'PETG', subtype: '', colors: [{ name: 'Černá', hex: '#111111', code: 'PM-01' }] });
   assert.ok(lib.id && (await call('data:get')).data.library.some(x => x.id === lib.id), 'vlastný rad sa neuložil');
-  // prístup z tabletu: zapnutie, kľúč, volanie cez HTTP a zmena viditeľná v počítači
-  const http = require('http');
-  const wport = 40000 + Math.floor(Math.random() * 20000);
-  let ws = await call('web:set', { enabled: true, port: wport });
-  assert.ok(ws.running, ws.error);
-  const wkey = ws.key;
-  assert.ok(wkey && wkey.length >= 24);
-  assert.ok(!JSON.stringify((await call('data:get')).data).includes(wkey), 'kľúč nesmie ísť do okna ani do zálohy');
-  const hcall = (ch, ...args) => new Promise((resolve, reject) => {
-    const body = JSON.stringify({ ch, args });
-    const r = http.request({ host: '127.0.0.1', port: wport, path: '/api/call', method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Filamentar-Key': wkey } }, res => { let t = ''; res.on('data', c => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(t) })); });
-    r.on('error', reject); r.end(body);
-  });
-  const fromTablet = await hcall('item:upsert', 'spools', { brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: 'Jade White', colorCode: '10100', colorHex: '#FFFFFF', netWeight: 1000, remaining: 1000, status: 'active' });
-  assert.strictEqual(fromTablet.status, 200);
-  assert.ok((await call('data:get')).data.spools.some(x => x.id === fromTablet.body.result.id && x.colorCode === '10100'), 'cievka z tabletu nie je v počítači');
-  assert.ok(E.__test.sent.some(x => x[0] === 'data:changed'), 'okno v počítači nedostalo zmenu');
-  assert.strictEqual((await hcall('data:replace', {})).status, 403);
-  const oldKey = wkey;
-  ws = await call('web:newKey');
-  assert.ok(ws.running && ws.key && ws.key !== oldKey);
-  assert.strictEqual((await hcall('data:get')).status, 401, 'starý kľúč po výmene neplatí');
-  ws = await call('web:set', { enabled: false });
-  assert.ok(!ws.running);
-  assert.ok((await call('web:set', { port: 80 })).error, 'port pod 1024 sa nepovolí');
+  assert.ok(!E.__test.handlers['web:set'] && !E.__test.handlers['web:status'], 'prístup z tabletu je odstránený');
+  // offline súbor: jeden HTML so skladom a kalkulačkou, dáta vnútri, bez prístupových kódov tlačiarní
+  await call('item:upsert', 'printers', { name: 'Offline test', model: 'P1S', ip: '192.168.1.50', accessCode: 'TAJNYKOD', serial: 'SN123', purchasePrice: 649, lifetimeHours: 5000, plug: { type: 'shelly', ip: '192.168.1.60' } });
   const offHtml = await call('offline:html');
-  assert.ok(offHtml.length > 300000 && offHtml.includes('Offline sklad') && !offHtml.includes('url(../fonts/'), 'offline sklad má byť jeden súbor s písmom vnútri');
-  const msnap = await call('mobile:snapshot');
-  assert.strictEqual(msnap.kind, 'filamentar-sklad');
-  assert.ok(!JSON.stringify(msnap).includes('accessCode'));
+  assert.ok(offHtml.length > 400000 && offHtml.includes('id="fm-offline-data"') && !offHtml.includes('url(../fonts/') && !offHtml.includes('<script src='), 'offline súbor má byť jeden súbor so všetkým vnútri');
+  assert.ok(!/Content-Security-Policy/.test(offHtml), 'vložené skripty nesmie blokovať CSP');
+  const embedded = JSON.parse(offHtml.match(/<script type="application\/json" id="fm-offline-data">([\s\S]*?)<\/script>/)[1]);
+  assert.ok(embedded.spools.length > 0 && embedded.printers.some(x => x.name === 'Offline test' && x.purchasePrice === 649));
+  assert.ok(!/TAJNYKOD|SN123/.test(offHtml), 'prístupový kód ani sériové číslo do offline súboru nepatria');
+  assert.ok(!/192\.168\.1\.50|192\.168\.1\.60|accessCode|"plug"/.test(JSON.stringify(embedded)), 'IP adresy tlačiarne ani zásuvky do dát offline súboru nepatria');
   const mres = await call('mobile:apply', { kind: 'filamentar-zmeny', id: 'zm1', added: [{ tmpId: 'm-x', brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: 'Red', netWeight: 1000, remaining: 900, remainingAt: new Date().toISOString() }], changed: [], deleted: [], library: [] });
   assert.strictEqual(mres.applied, 1);
   assert.ok((await call('data:get')).data.spools.some(x => x.colorName === 'Red' && x.code && x.remaining === 900));

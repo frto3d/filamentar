@@ -311,10 +311,6 @@
     // ---------- Bambu účet ----------
     account() {
       const acc = FM.state.data.cloud || {};
-      if (window.api.isWeb && !acc.loggedIn) {
-        U.modal({ title: 'Bambu účet', body: '<p>Do Bambu účtu sa prihlás vo Filamentári v počítači. Heslo sa cez sieť do tabletu neposiela.</p><p class="muted small">Keď budeš prihlásený v počítači, tu uvidíš tlačiarne z účtu a môžeš ich pridať.</p>', actions: [{ label: 'Rozumiem', kind: 'primary' }] });
-        return;
-      }
       const m = U.modal({ title: 'Bambu účet', wide: true, body: '<div data-acc class="stack" style="padding-bottom:14px"></div>', actions: [], onClose: () => FM.rerender() });
       m.el.querySelector('.modal-foot').remove();
       const box = m.el.querySelector('[data-acc]');

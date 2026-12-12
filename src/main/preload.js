@@ -47,7 +47,6 @@ contextBridge.exposeInMainWorld('api', {
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
   openDataFolder: () => ipcRenderer.invoke('shell:dataFolder'),
   qrSvg: (text) => ipcRenderer.invoke('qr:svg', text),
-  mobileSnapshot: () => ipcRenderer.invoke('mobile:snapshot'),
   mobilePreview: (changes) => ipcRenderer.invoke('mobile:preview', changes),
   mobileApply: (changes) => ipcRenderer.invoke('mobile:apply', changes),
   offlineHtml: () => ipcRenderer.invoke('offline:html'),
@@ -57,10 +56,6 @@ contextBridge.exposeInMainWorld('api', {
   updateInstall: () => ipcRenderer.invoke('update:install'),
   updateSetToken: (token) => ipcRenderer.invoke('update:setToken', token),
   onUpdateStatus: on('update:status'),
-  webStatus: () => ipcRenderer.invoke('web:status'),
-  webSet: (patch) => ipcRenderer.invoke('web:set', patch),
-  webNewKey: () => ipcRenderer.invoke('web:newKey'),
-  onWebStatus: on('web:status'),
 
   onPrinterUpdate: on('printer:update'),
   onPrinterStatus: on('printer:status'),

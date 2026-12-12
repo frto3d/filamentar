@@ -110,7 +110,7 @@
         </div>
         <div class="calc-result"><div class="panel"><div data-result></div>
           <div class="stack tight section-gap">
-            <button class="btn primary" data-save>${FM.icons.check}${this.editing ? 'Uložiť zmeny' : 'Uložiť do histórie'}</button>
+            <button class="btn primary ${FM.OFFLINE ? 'hidden' : ''}" data-save>${FM.icons.check}${this.editing ? 'Uložiť zmeny' : 'Uložiť do histórie'}</button>
             <div class="row"><button class="btn grow" data-copy>${FM.icons.copy}Kopírovať ponuku</button><button class="btn grow" data-print>${FM.icons.print}Vytlačiť ponuku</button></div>
           </div></div></div>
       </div>`;

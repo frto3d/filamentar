@@ -1,49 +1,47 @@
 /*
- * Zostaví offline sklad ako jeden HTML súbor (štýly, písmo, knižnica aj skripty vnútri).
- * Používa ho aplikácia (tlačidlo „Stiahnuť offline sklad“) aj skript pre GitHub Pages.
+ * Samostatný offline súbor Filamentára: jedna stránka HTML so skladom, knižnicou filamentov
+ * a kalkulačkou. Vznikne z rozhrania aplikácie (src/renderer) – skripty, štýly, písmo
+ * aj dáta skladu sú vložené priamo v súbore. Nepotrebuje internet, server ani inštaláciu:
+ * otvorí sa dvojklikom v ľubovoľnom prehliadači.
  */
 const fs = require('fs');
 const path = require('path');
 
 const SRC = path.join(__dirname, '..');
-const read = rel => fs.readFileSync(path.join(SRC, rel), 'utf8');
-
-const SCRIPTS = [
-  'shared/models.js', 'shared/library-data.js', 'shared/library.js', 'shared/mobilesync.js',
-  'renderer/js/util.js', 'renderer/js/graphics.js', 'renderer/js/libpicker.js', 'offline/offline.js'
-];
+const RENDERER = path.join(SRC, 'renderer');
+const read = file => fs.readFileSync(file, 'utf8');
 
 function inlineFonts(css) {
-  return css.replace(/url\((?:\.\.\/fonts\/|\.\/)?([\w.-]+\.woff2)\)/g, (m, file) => {
-    const b64 = fs.readFileSync(path.join(SRC, 'renderer', 'fonts', file)).toString('base64');
-    return `url(data:font/woff2;base64,${b64})`;
-  });
+  return css.replace(/url\((?:\.\.\/fonts\/|\.\/)?([\w.-]+\.woff2)\)/g, (m, file) =>
+    `url(data:font/woff2;base64,${fs.readFileSync(path.join(RENDERER, 'fonts', file)).toString('base64')})`);
 }
 
-/** @param o.version verzia aplikácie, o.pages true = pre GitHub Pages (manifest a ikona vedľa) */
+const script = (name, code) => `<script>/* ${name} */\n${code.replace(/<\/script/gi, '<\\/script')}\n</script>`;
+
+/**
+ * @param o.version  verzia aplikácie
+ * @param o.snapshot dáta skladu (mobileSync.snapshotForOffline)
+ */
 function buildOfflineHtml(o) {
   o = o || {};
-  const css = inlineFonts(read('renderer/fonts/fonts.css')) + '\n' + read('renderer/css/app.css') + '\n' + read('offline/offline.css');
-  const js = SCRIPTS.map(f => `<script>/* ${f} */\n${read(f).replace(/<\/script/gi, '<\\/script')}\n</script>`).join('\n');
-  const head = (o.pages ? '<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png"><link rel="icon" href="icon.png">' : '')
-    + `<meta name="generator" content="Filamentár ${String(o.version || '').replace(/[^\w.\- ]/g, '')}">`;
-  return read('offline/offline.html')
-    .replace('<!--HEAD-->', () => head)
-    .replace('/*CSS*/', () => css.replace(/<\/style/gi, '<\\/style'))
-    .replace('<!--SCRIPTS-->', () => js);
+  let html = read(path.join(RENDERER, 'index.html'));
+  // vložené skripty – politika „len súbory z aplikácie“ by ich zablokovala
+  html = html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/i, '');
+  html = html.replace(/<title>[^<]*<\/title>/, `<title>Filamentár – offline sklad a kalkulačka</title>\n  <meta name="generator" content="Filamentár ${String(o.version || '').replace(/[^\w.\- ]/g, '')}">`);
+  html = html.replace(/<link rel="stylesheet" href="([^"]+)">/g, (m, href) => {
+    const css = read(path.join(RENDERER, href));
+    return `<style>${(href.includes('fonts') ? inlineFonts(css) : css).replace(/<\/style/gi, '<\\/style')}</style>`;
+  });
+  // dáta skladu: znak < sa zakóduje, aby text v poznámkach nemohol ukončiť značku <script>
+  const data = JSON.stringify(o.snapshot || null).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  html = html.replace(/<script src="([^"]+)"><\/script>/g, (m, src) => {
+    if (src === 'js/demo.js') {
+      return `<script type="application/json" id="fm-offline-data">${data}</script>\n  ${script('offline-api.js', read(path.join(SRC, 'offline', 'offline-api.js')))}`;
+    }
+    return script(src, read(path.resolve(RENDERER, src)));
+  });
+  if (!html.includes('id="fm-offline-data"')) throw new Error('Offline súbor sa nepodarilo zostaviť (chýba miesto pre dáta).');
+  return html;
 }
 
-/** Súbory pre GitHub Pages: index.html, sw.js, manifest, ikona. */
-function buildPagesSite(outDir, version) {
-  fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, 'index.html'), buildOfflineHtml({ version, pages: true }));
-  fs.writeFileSync(path.join(outDir, 'sw.js'), read('offline/sw.js').replace('__VERSION__', String(version || 'dev') + '-' + Date.now().toString(36)));
-  fs.writeFileSync(path.join(outDir, 'manifest.webmanifest'), JSON.stringify({
-    name: 'Filamentár – offline sklad', short_name: 'Sklad', start_url: './', scope: './', display: 'standalone',
-    background_color: '#eef1f5', theme_color: '#111111', icons: [{ src: 'icon.png', sizes: '1024x1024', type: 'image/png', purpose: 'any' }]
-  }));
-  fs.copyFileSync(path.join(SRC, '..', 'build', 'icon.png'), path.join(outDir, 'icon.png'));
-  fs.writeFileSync(path.join(outDir, '.nojekyll'), '');
-}
-
-module.exports = { buildOfflineHtml, buildPagesSite };
+module.exports = { buildOfflineHtml };

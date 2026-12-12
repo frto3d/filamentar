@@ -34,20 +34,13 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
 - Upozornenia na koniec tlače, chyby a dochádzajúci filament. Po zatvorení okna beží ďalej v lište.
 
-**Prístup z tabletu a mobilu**
-- Filamentár v počítači sprístupní svoje rozhranie v domácej Wi-Fi. Otvoríš ho v prehliadači na iPade, Androide, mobile aj inom počítači, bez inštalácie a bez cloudu.
-- Zapneš ho v Nastaveniach → Prístup z tabletu a mobilu. Tablet naskenuje QR kód a je spárovaný. Potom si ho pridaj na plochu: v Safari Zdieľať → Pridať na plochu, v Chrome menu ⋮ → Pridať na plochu.
-- Dáta zostávajú v počítači. Čo pridáš na tablete, hneď vidíš v počítači aj na ostatných zariadeniach, a naopak. Počítač musí byť zapnutý a Filamentár spustený, stačí v lište.
-- Bezpečnosť: bez prístupového kľúča z QR kódu sa nedá nič čítať ani meniť. Pripojiť sa dá len z domácej siete. Tlačidlom „Nový kľúč“ odpojíš všetky zariadenia naraz. Z tabletu sa nedá prihlásiť do Bambu účtu, obnoviť zálohu, meniť cestu k ffmpeg ani sledovaný priečinok, tie veci sú len v počítači.
-- Windows sa pri prvom zapnutí opýta na bránu firewall. Povoľ v nej Súkromné siete.
-
-**Offline sklad v mobile a tablete**
-- Sklad si vezmeš do mobilu a cievky pridávaš (aj s knižnicou a kódmi farieb), vážiš a odoberáš bez internetu a bez počítača.
-- Adresa: https://frto3d.github.io/filamentar/ (otvor v Safari alebo Chrome a pridaj na plochu, potom funguje offline). Na Androide môžeš použiť aj samostatný súbor HTML.
-- V počítači: Sklad filamentov → Mobil → Stiahnuť sklad pre mobil. Súbor si pošli do mobilu a načítaj ho v offline sklade.
-- V mobile: Uložiť zmeny pre počítač. V počítači: Sklad filamentov → Mobil → Načítať zmeny z mobilu. Pred zápisom uvidíš, čo sa zmení.
-- Zostatok odvážený v mobile sa v počítači zníži o to, čo tlačiarne spotrebovali po vážení. Ten istý súbor zmien sa dá načítať aj viackrát, nič sa nezdvojí.
-- Offline sklad na GitHub Pages treba raz zapnúť: na GitHube Settings → Pages → Source: GitHub Actions, potom Actions → Offline sklad (GitHub Pages) → Run workflow.
+**Offline súbor (sklad a kalkulačka)**
+- V Sklade filamentov tlačidlo Offline súbor → Vytvoriť offline súbor. Vznikne jeden súbor HTML s tvojím skladom, knižnicou filamentov a kalkulačkou ceny tlače.
+- Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači. Funguje úplne offline: bez internetu, bez inštalácie, bez GitHubu aj bez Claude. Nič sa z neho nikam neposiela.
+- V súbore sú cievky, vlastná knižnica, tlačiarne (len údaje pre výpočet ceny, bez IP adresy, prístupového kódu a sériového čísla) a ceny z Nastavení.
+- V offline súbore pridávaš, vážiš, upravuješ a odoberáš cievky a počítaš cenu tlače. Zmeny sa pamätajú v prehliadači. Tlačidlom Exportovať zmeny ich uložíš do súboru JSON.
+- Vo Filamentári: Offline súbor → Importovať zmeny. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň spotrebovala po vážení. Ten istý súbor zmien sa dá importovať aj viackrát, nič sa nezdvojí.
+- Po importe si vytvor nový offline súbor, aby mal aktuálne dáta.
 
 **História a štatistiky**: náklady po mesiacoch, na čo išli peniaze, úspešnosť, filtre a export do CSV pre Excel.
 

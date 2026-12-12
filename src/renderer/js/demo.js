@@ -161,17 +161,12 @@
     chooseWatchFolder: async () => { data.settings.watchFolder = 'C:\\Users\\ty\\Documents\\Narezane'; changed('settings'); return data.settings.watchFolder; },
     clearWatchFolder: async () => { data.settings.watchFolder = ''; changed('settings'); return true; },
     onSliceFile: on('slice:file'), onSliceOpen: on('slice:open'),
-    webStatus: async () => Object.assign({ port: 8765, urls: [{ name: 'Wi-Fi', virtual: false, url: 'http://192.168.1.20:8765/' }], pairUrl: 'http://192.168.1.20:8765/#k=ukazkovyKlucNaParovanie0001', key: 'ukazkovyKlucNaParovanie0001', running: !!data.settings.webAccess && data.settings.webAccess.enabled, error: '', clients: 1 }, { enabled: !!(data.settings.webAccess && data.settings.webAccess.enabled) }),
-    webSet: async patch => { data.settings.webAccess = Object.assign({ enabled: false, port: 8765 }, data.settings.webAccess, patch); persist(); return window.api.webStatus(); },
-    webNewKey: async () => window.api.webStatus(),
-    mobileSnapshot: async () => FM.mobileSync.snapshotForMobile(data, '1.0.0 (náhľad)'),
     mobilePreview: async ch => FM.mobileSync.planChanges(data, ch),
     mobileApply: async ch => {
       const r = FM.mobileSync.applyChanges(data, ch, { newSpool: f => { data.meta.spoolCounter++; const s = Object.assign({ id: 's' + Math.random().toString(16).slice(2, 10), code: 'F-' + String(data.meta.spoolCounter).padStart(3, '0'), created: new Date().toISOString() }, f); data.spools.push(s); return s; } });
       changed('spools'); return { applied: r.applied, counts: r.plan.counts };
     },
-    offlineHtml: async () => '<!doctype html><meta charset="utf-8"><p>Offline sklad sa dá stiahnuť vo Filamentári v počítači.</p>',
-    onWebStatus: on('web:status'),
+    offlineHtml: async () => '<!doctype html><meta charset="utf-8"><p>Offline súbor sa dá vytvoriť vo Filamentári v počítači.</p>',
     printerFinishNow: async () => null,
     cameraStart: async () => ({ ok: false, message: 'Kamera funguje len v desktopovej aplikácii.' }),
     cameraStop: async () => true,

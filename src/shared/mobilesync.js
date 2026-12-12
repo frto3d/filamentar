@@ -1,11 +1,11 @@
 /*
- * Offline sklad v mobile ↔ Filamentár v počítači, výmena cez súbory JSON.
+ * Offline sklad (samostatný súbor HTML) ↔ Filamentár, výmena cez súbory JSON.
  *
- * 1. Počítač vytvorí „Sklad pre mobil“ (snapshotForMobile) a mobil si ho načíta ako základ.
- * 2. Mobil mení cievky offline. Pri exporte porovná stav so základom (diffMobile) a uloží zmeny.
- * 3. Počítač zmeny ukáže (planChanges) a zapíše (applyChanges).
+ * 1. Filamentár exportuje sklad (snapshotForMobile) a offline sklad si ho načíta ako základ.
+ * 2. Offline sklad mení cievky. Pri exporte porovná stav so základom (diffMobile) a uloží zmeny.
+ * 3. Filamentár zmeny ukáže (planChanges) a zapíše (applyChanges).
  *
- * Zostatok z mobilu je pozorovanie v čase „at“ (odvážené alebo zapísané). Od neho sa odpočíta,
+ * Zostatok z offline skladu je pozorovanie v čase „at“ (odvážené alebo zapísané). Od neho sa odpočíta,
  * čo tlačiarne z cievky spotrebovali po tomto čase, takže sa nestratí ani váženie, ani tlač medzi tým.
  * Ten istý súbor zmien sa dá načítať opakovane: nová cievka sa nepridá dvakrát a staršie
  * pozorovanie neprepíše novšie.
@@ -36,7 +36,7 @@
 
   function pick(o, keys) { const r = {}; keys.forEach(k => { if (o[k] !== undefined) r[k] = o[k]; }); return r; }
 
-  /** Sklad pre mobil: cievky, vlastná knižnica a pár nastavení (bez tlačiarní a kľúčov). */
+  /** Export skladu: cievky, vlastná knižnica a pár nastavení (bez tlačiarní a kľúčov). */
   function snapshotForMobile(data, appVersion) {
     const meta = data.meta || {};
     return {
@@ -48,10 +48,23 @@
     };
   }
 
-  /** Zo zálohy alebo „Skladu pre mobil“ urobí základ pre mobil. */
+  // z tlačiarní len to, čo treba na výpočet ceny – bez IP adresy, prístupového kódu, sériového čísla a zásuvky
+  const PRINTER_FIELDS = ['id', 'name', 'model', 'amsType', 'amsCount', 'purchasePrice', 'upgradesPrice', 'lifetimeHours', 'hoursOffset', 'maintenancePerHour', 'powerOverride'];
+  // nastavenia pre kalkulačku a sklad – bez ciest k súborom v počítači
+  const SETTINGS_FIELDS = ['currency', 'theme', 'tariff', 'laborRate', 'markupPct', 'failurePct', 'vatEnabled', 'vatPct', 'platformFeePct', 'roundPriceTo', 'lowStockDefault', 'materials'];
+
+  /** Dáta pre samostatný offline súbor: sklad, knižnica, tlačiarne pre kalkulačku a ceny. */
+  function snapshotForOffline(data, appVersion) {
+    return Object.assign(snapshotForMobile(data, appVersion), {
+      printers: (data.printers || []).map(p => pick(p, PRINTER_FIELDS)),
+      settings: pick(data.settings || {}, SETTINGS_FIELDS)
+    });
+  }
+
+  /** Zo zálohy alebo exportu skladu urobí základ pre offline sklad. */
   function normalizeSnapshot(obj) {
     if (!obj || typeof obj !== 'object') throw new Error('Súbor nie je zo Filamentára.');
-    if (obj.kind === CHANGES_KIND) throw new Error('Toto sú zmeny z mobilu. Načítaj ich vo Filamentári v počítači.');
+    if (obj.kind === CHANGES_KIND) throw new Error('Toto sú zmeny z offline skladu. Importuj ich vo Filamentári (Sklad → Offline sklad).');
     if (obj.kind === SNAPSHOT_KIND) return obj;
     if (Array.isArray(obj.spools) && Array.isArray(obj.jobs)) {
       // celá záloha z počítača
@@ -63,8 +76,8 @@
   }
 
   /**
-   * Zmeny v mobile oproti základu.
-   * Cievka v mobile: pole „_rAt“ = kedy sa v mobile naposledy zmenil zostatok.
+   * Zmeny v offline sklade oproti základu.
+   * Pole „_rAt“ = kedy sa v offline sklade naposledy zmenil zostatok.
    */
   function diffMobile(base, state, device) {
     const baseSpools = new Map((base && base.spools || []).map(s => [s.id, s]));
@@ -72,7 +85,7 @@
     const out = { kind: CHANGES_KIND, v: 1, id: rid(), createdAt: now, device: device || '', baseId: base ? base.id : '', baseAt: base ? base.exportedAt : '',
       added: [], changed: [], deleted: [], library: [] };
     const curIds = new Set();
-    // hodnoty, ktoré formulár v mobile doplní, keď v počítači pole chýba – to nie je zmena
+    // hodnoty, ktoré formulár v offline sklade doplní, keď vo Filamentári pole chýba – to nie je zmena
     const defaults = { diameter: 1.75, status: 'active', lowThreshold: base && base.settings && base.settings.lowStockDefault };
     (state.spools || []).forEach(s => {
       curIds.add(s.id);
@@ -130,18 +143,18 @@
     });
     (changes.changed || []).forEach(c => {
       const s = byId(c.id);
-      if (!s) { items.push({ kind: 'missing', code: c.code, label: c.code || c.id, detail: 'cievka už v počítači nie je', conflict: true }); return; }
+      if (!s) { items.push({ kind: 'missing', code: c.code, label: c.code || c.id, detail: 'cievka už vo Filamentári nie je', conflict: true }); return; }
       if (c.fields) {
         const names = Object.keys(c.fields).filter(k => !same(c.fields[k], s[k]));
         if (names.length) items.push({ kind: 'edit', code: s.code, label: title(s), detail: 'zmení ' + names.map(fieldLabel).join(', ') });
       }
       if (c.remaining !== undefined) {
         if (s.remainingObservedAt && time(s.remainingObservedAt) >= time(c.remainingAt)) {
-          items.push({ kind: 'skip', code: s.code, label: title(s), detail: 'zostatok už načítaný alebo je v počítači novší' });
+          items.push({ kind: 'skip', code: s.code, label: title(s), detail: 'zostatok už načítaný alebo je vo Filamentári novší' });
         } else {
           const used = consumedAfter(data, s.id, c.remainingAt);
           const result = Math.max(0, round1(c.remaining - used));
-          items.push({ kind: 'remaining', code: s.code, label: title(s), detail: `zostatok ${round1(s.remaining)} g → ${result} g` + (used ? ` (v mobile ${round1(c.remaining)} g, mínus ${used} g z tlačí potom)` : ''), from: round1(s.remaining), to: result, used });
+          items.push({ kind: 'remaining', code: s.code, label: title(s), detail: `zostatok ${round1(s.remaining)} g → ${result} g` + (used ? ` (odvážené ${round1(c.remaining)} g, mínus ${used} g z tlačí potom)` : ''), from: round1(s.remaining), to: result, used });
         }
       }
     });
@@ -158,7 +171,7 @@
   }
 
   /**
-   * Zapíše zmeny do dát počítača (mení „data“).
+   * Zapíše zmeny do dát Filamentára (mení „data“).
    * @param hooks.newSpool(fields) → nová cievka s id a kódom (vloží ju volajúci)
    */
   function applyChanges(data, changes, hooks) {
@@ -216,5 +229,5 @@
     lowThreshold: 'hranicu upozornenia', diameter: 'priemer', status: 'stav', notes: 'poznámku', noRebuy: 'nekupovať znova' };
   function fieldLabel(k) { return LABELS[k] || k; }
 
-  return { SNAPSHOT_KIND, CHANGES_KIND, FIELDS, snapshotForMobile, normalizeSnapshot, diffMobile, planChanges, applyChanges, consumedAfter, fieldLabel };
+  return { SNAPSHOT_KIND, CHANGES_KIND, FIELDS, PRINTER_FIELDS, snapshotForMobile, snapshotForOffline, normalizeSnapshot, diffMobile, planChanges, applyChanges, consumedAfter, fieldLabel };
 });

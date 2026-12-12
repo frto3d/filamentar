@@ -1,6 +1,7 @@
-## Novinky vo verzii 1.8.0
+## Novinky vo verzii 1.9.0
 
-- Nákupný zoznam: tlačidlo „Nekupovať znova“. Cievka sa prestane ukazovať v zozname, v počítadle pri Sklade aj v upozorneniach. Vrátiť sa to dá v časti „Nekupujem znova“ alebo v úprave cievky.
-- Offline sklad pre mobil a tablet: cievky pridávaš (s knižnicou a kódmi farieb), vážiš a odoberáš bez internetu aj bez počítača. Nájdeš ho v Sklade pod tlačidlom Mobil.
-- Zmeny z mobilu načítaš v počítači cez Sklad → Mobil → Načítať zmeny z mobilu. Pred zápisom uvidíš náhľad. Zostatok odvážený v mobile sa zníži o to, čo tlačiareň spotrebovala po vážení.
-- Opravené: tlačidlá v nákupnom zozname mali príliš veľké ikony.
+- Filamentár je opäť len v počítači. Prístup z tabletu a mobilu cez domácu sieť a offline sklad na GitHube sú odstránené.
+- Nový offline súbor: v Sklade tlačidlo Offline súbor → Vytvoriť offline súbor. Je to jeden súbor HTML s tvojím skladom, knižnicou filamentov a kalkulačkou ceny tlače. Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači, úplne offline.
+- Zmeny z offline súboru (nové, odvážené, upravené a odobraté cievky) exportuješ do súboru a vo Filamentári ich importuješ s náhľadom. Odpočíta sa aj to, čo tlačiareň medzitým spotrebovala.
+- V offline súbore sa nachádzajú len údaje tlačiarní potrebné na výpočet ceny, bez IP adresy, prístupového kódu a sériového čísla.
+- Úprava staršej cievky už nedopĺňa dnešný dátum nákupu.

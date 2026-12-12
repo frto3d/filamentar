@@ -9,9 +9,6 @@
   U.n = v => { const x = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : Number(v); return Number.isFinite(x) ? x : 0; };
   U.uid = () => Math.random().toString(16).slice(2, 10) + Date.now().toString(16).slice(-4);
 
-  // offline sklad na GitHub Pages (pozri .github/workflows/pages.yml)
-  FM.OFFLINE_URL = 'https://frto3d.github.io/filamentar/';
-
   U.currency = () => (FM.state && FM.state.data && FM.state.data.settings.currency) || 'EUR';
   U.money = (v, opts) => {
     const cur = U.currency();

@@ -12,74 +12,63 @@
       const val = act.reduce((a, s) => a + Number(s.remaining || 0) / 1000 * FM.calc.spoolPricePerKg(s, FM.store.settings()), 0);
       return `${act.length} ${U.plural(act.length, 'cievka', 'cievky', 'cievok')} · ${U.grams(g)} · hodnota zásob ${U.money(val)}`;
     },
-    actions: () => `<button class="btn" data-act="mobile">${FM.icons.phone}Mobil</button><button class="btn" data-act="labels">${FM.icons.tag}Vytlačiť štítky</button><button class="btn primary" data-act="new">${FM.icons.plus}Pridať cievku</button>`,
+    actions: () => FM.OFFLINE
+      ? `<button class="btn" data-act="offline-export">${FM.icons.download}Exportovať zmeny</button><button class="btn primary" data-act="new">${FM.icons.plus}Pridať cievku</button>`
+      : `<button class="btn" data-act="mobile">${FM.icons.file}Offline súbor</button><button class="btn" data-act="labels">${FM.icons.tag}Vytlačiť štítky</button><button class="btn primary" data-act="new">${FM.icons.plus}Pridať cievku</button>`,
     open(params) {
       if (params === 'new' || (params && params.new)) setTimeout(() => V.edit(null), 50);
       if (params === 'shopping') this.tab = 'shopping';
       if (params === 'library') this.tab = 'library';
     },
-    onAction(act) { if (act === 'new') this.edit(null); if (act === 'labels') this.labels(); if (act === 'mobile') this.mobile(); },
+    onAction(act) { if (act === 'new') this.edit(null); if (act === 'labels') this.labels(); if (act === 'mobile') this.mobile(); if (act === 'offline-export') FM.offlineExport(); },
 
-    // ---------- Offline sklad v mobile ----------
+    // ---------- Offline súbor (sklad a kalkulačka v jednom HTML) ----------
     async mobile() {
-      const url = FM.OFFLINE_URL;
       const m = U.modal({
-        title: 'Offline sklad v mobile', wide: true,
-        body: `<p class="muted">Sklad si vezmeš do mobilu alebo tabletu a cievky pridávaš, vážiš aj odoberáš bez internetu a bez počítača. Zmeny potom načítaš sem. Čo medzitým spotrebovala tlačiareň, sa odpočíta.</p>
+        title: 'Offline súbor', wide: true,
+        body: `<p class="muted">Jeden súbor, v ktorom je tvoj sklad, knižnica filamentov a kalkulačka ceny tlače. Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači. Funguje úplne offline: bez internetu, bez inštalácie, bez GitHubu aj bez Claude.</p>
           <div class="mob-steps">
-            <div class="mob-step"><b>1. Otvor offline sklad v mobile</b>
-              <div class="row" style="align-items:flex-start;gap:14px;margin-top:8px"><div class="qr mob-qr" data-qr></div>
-                <div class="stack tight"><code style="word-break:break-all">${U.esc(url)}</code><span class="muted small">Otvor v Safari alebo Chrome a pridaj si ho na plochu. Potom funguje aj bez internetu.</span>
-                  <span class="muted small">Na Androide môžeš použiť aj samostatný súbor:</span><button class="btn sm" data-mob="html" style="align-self:flex-start">${FM.icons.download}Stiahnuť offline sklad (HTML)</button></div></div></div>
-            <div class="mob-step"><b>2. Prenes sklad do mobilu</b><p class="muted small">Stiahni súbor a pošli si ho do mobilu, napríklad e-mailom, cez Disk Google alebo iCloud. V offline sklade ho načítaš tlačidlom „Načítať sklad z počítača“.</p>
-              <button class="btn" data-mob="snapshot">${FM.icons.download}Stiahnuť sklad pre mobil</button></div>
-            <div class="mob-step"><b>3. Načítaj zmeny z mobilu</b><p class="muted small">V offline sklade daj „Uložiť zmeny pre počítač“ a súbor načítaj tu. Pred zápisom uvidíš, čo sa zmení.</p>
-              <button class="btn primary" data-mob="changes">${FM.icons.upload}Načítať zmeny z mobilu</button></div>
+            <div class="mob-step"><b>1. Vytvor offline súbor</b><p class="muted small">V súbore budú aktuálne cievky, tvoja knižnica, tlačiarne (len údaje pre výpočet ceny, bez IP adresy a prístupového kódu) a ceny z Nastavení.</p>
+              <button class="btn" data-mob="html">${FM.icons.download}Vytvoriť offline súbor</button></div>
+            <div class="mob-step"><b>2. Importuj zmeny</b><p class="muted small">V offline súbore klikni na „Exportovať zmeny“ a súbor so zmenami načítaj tu. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň medzitým spotrebovala.</p>
+              <button class="btn primary" data-mob="changes">${FM.icons.upload}Importovať zmeny</button></div>
           </div>`,
         actions: [{ label: 'Zavrieť' }]
       });
-      try { m.el.querySelector('[data-qr]').innerHTML = await window.api.qrSvg(url); } catch (e) { /* */ }
       m.el.addEventListener('click', async e => {
         const b = e.target.closest('[data-mob]');
         if (!b) return;
-        const day = U.today();
-        if (b.dataset.mob === 'html') {
-          const html = await window.api.offlineHtml();
-          const r = await window.api.saveFile({ defaultName: 'Filamentar-offline-sklad.html', content: html, filters: [{ name: 'Stránka', extensions: ['html'] }] });
-          if (r && r.ok) U.toast('Offline sklad uložený', 'Otvor ho v Chrome v tablete.', 'good');
-        }
-        if (b.dataset.mob === 'snapshot') {
-          const snap = await window.api.mobileSnapshot();
-          const r = await window.api.saveFile({ defaultName: `filamentar-sklad-${day}.json`, content: JSON.stringify(snap), filters: [{ name: 'Sklad', extensions: ['json'] }] });
-          if (r && r.ok) U.toast('Sklad pre mobil uložený', `${snap.spools.length} cievok`, 'good');
-        }
+        if (b.dataset.mob === 'html') await this.saveOffline();
         if (b.dataset.mob === 'changes') { m.close(); this.importMobile(); }
       });
     },
 
+    async saveOffline() {
+      const html = await window.api.offlineHtml();
+      const r = await window.api.saveFile({ defaultName: `Filamentar-offline-${U.today()}.html`, content: html, filters: [{ name: 'Stránka', extensions: ['html'] }] });
+      if (r && r.ok) U.toast('Offline súbor vytvorený', r.path ? r.path + ' – otvor ho dvojklikom.' : 'Otvor ho dvojklikom v prehliadači.', 'good');
+    },
+
     async importMobile() {
-      const f = await window.api.openFile({ title: 'Vyber zmeny z offline skladu', filters: [{ name: 'Zmeny z mobilu', extensions: ['json'] }] });
+      const f = await window.api.openFile({ title: 'Vyber zmeny z offline súboru', filters: [{ name: 'Zmeny z offline súboru', extensions: ['json'] }] });
       if (!f) return;
       let changes;
       try { changes = JSON.parse(new TextDecoder().decode(f.data)); } catch (e) { U.toast('Súbor sa nedá prečítať', '', 'bad'); return; }
       let plan;
-      try { plan = await window.api.mobilePreview(changes); } catch (e) { U.toast('Toto nie sú zmeny z offline skladu', e.message, 'bad'); return; }
+      try { plan = await window.api.mobilePreview(changes); } catch (e) { U.toast('Toto nie sú zmeny z offline súboru', e.message, 'bad'); return; }
       const ICON = { add: 'plus', edit: 'edit', remaining: 'scale', delete: 'trash', library: 'book', skip: 'check', missing: 'warn' };
       const NAME = { add: 'Pridať', edit: 'Upraviť', remaining: 'Zostatok', delete: 'Vymazať', library: 'Knižnica', skip: 'Bez zmeny', missing: 'Chýba' };
       const rows = plan.items.map(i => `<div class="mob-item ${i.kind} ${i.conflict ? 'conflict' : ''}"><span class="badge ${i.kind === 'delete' || i.kind === 'missing' ? 'warn' : i.kind === 'skip' ? '' : 'accent'}">${FM.icons[ICON[i.kind]] || ''}${NAME[i.kind] || i.kind}</span>
         <div><b>${U.esc(i.code ? i.code + ' · ' : '')}${U.esc(i.label)}</b><div class="muted small">${U.esc(i.detail)}</div></div></div>`).join('');
       U.modal({
-        title: 'Zmeny z mobilu', wide: true,
+        title: 'Zmeny z offline súboru', wide: true,
         body: `${plan.already ? '<div class="note small">Tento súbor si už načítal. Zapíše sa len to, čo sa medzitým nezapísalo.</div>' : ''}
-          <p class="muted small">Súbor ${U.esc(f.name)}${changes.createdAt ? ' z ' + U.esc(new Date(changes.createdAt).toLocaleString('sk-SK')) : ''}. Zostatok odvážený v mobile sa zníži o to, čo tlačiarne spotrebovali po vážení.</p>
+          <p class="muted small">Súbor ${U.esc(f.name)}${changes.createdAt ? ' z ' + U.esc(new Date(changes.createdAt).toLocaleString('sk-SK')) : ''}. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiarne spotrebovali po vážení.</p>
           <div class="mob-list">${rows || '<p class="muted">Súbor neobsahuje žiadne zmeny.</p>'}</div>`,
         actions: [{ label: 'Zrušiť' }, { label: plan.active ? `Zapísať zmeny (${plan.active})` : 'Nie je čo zapísať', kind: 'primary', onClick: async () => {
           if (!plan.active) return;
           const r = await window.api.mobileApply(changes);
-          U.toast('Zmeny z mobilu zapísané', `${r.applied} ${U.plural(r.applied, 'zmena', 'zmeny', 'zmien')}`, 'good', { label: 'Stiahnuť nový sklad pre mobil', onClick: async () => {
-            const snap = await window.api.mobileSnapshot();
-            await window.api.saveFile({ defaultName: `filamentar-sklad-${U.today()}.json`, content: JSON.stringify(snap), filters: [{ name: 'Sklad', extensions: ['json'] }] });
-          } });
+          U.toast('Zmeny z offline súboru zapísané', `${r.applied} ${U.plural(r.applied, 'zmena', 'zmeny', 'zmien')}. Na ďalšiu prácu offline si vytvor nový súbor.`, 'good', { label: 'Vytvoriť nový offline súbor', onClick: () => this.saveOffline() });
         } }]
       });
     },
@@ -93,7 +82,7 @@
           <button class="${this.tab === 'spools' ? 'on' : ''}" data-tab="spools">${FM.icons.spool}Cievky</button>
           <button class="${this.tab === 'shopping' ? 'on' : ''}" data-tab="shopping">${FM.icons.cart}Nákupný zoznam${shopCount ? `<span class="badge warn">${shopCount}</span>` : ''}</button>
           <button class="${this.tab === 'library' ? 'on' : ''}" data-tab="library">${FM.icons.book || FM.icons.list}Knižnica filamentov</button>
-          <button class="${this.tab === 'usage' ? 'on' : ''}" data-tab="usage">${FM.icons.history}Spotreba</button>
+          ${FM.OFFLINE ? '' : `<button class="${this.tab === 'usage' ? 'on' : ''}" data-tab="usage">${FM.icons.history}Spotreba</button>`}
         </div><div data-body></div>`;
       root.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => { this.tab = b.dataset.tab; this.render(root); }));
       const body = root.querySelector('[data-body]');
@@ -164,7 +153,7 @@
     edit(spool, preset) {
       const isNew = !spool;
       let picker = null;
-      const s = Object.assign({ brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: '', colorHex: '#1B1B1D', netWeight: 1000, remaining: 1000, tareWeight: 250, price: '', purchaseDate: U.today(), shop: '', shopUrl: '', location: '', lowThreshold: FM.store.settings().lowStockDefault, diameter: 1.75, status: 'active', notes: '', rfid: '', syncRemain: true }, spool || {}, preset || {});
+      const s = Object.assign({ brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: '', colorHex: '#1B1B1D', netWeight: 1000, remaining: 1000, tareWeight: 250, price: '', purchaseDate: isNew ? U.today() : '', shop: '', shopUrl: '', location: '', lowThreshold: FM.store.settings().lowStockDefault, diameter: 1.75, status: 'active', notes: '', rfid: '', syncRemain: true }, spool || {}, preset || {});
       const printers = FM.store.printers();
       const loc = s.ams ? `${FM.store.printerName(s.ams.printerId)} · AMS ${Number(s.ams.unit) + 1}, slot ${Number(s.ams.tray) + 1}` : '';
       U.modal({
@@ -299,7 +288,7 @@
           ${noRebuy.length ? `<details class="more section-gap"><summary>${FM.icons.chevron}Nekupujem znova (${noRebuy.length})</summary><div class="more-body stack tight">${noRebuy.map(s => `<div class="row"><span class="dot" style="background:${U.esc(s.colorHex)}"></span><span class="grow">${U.esc(s.code)} · ${U.esc(FM.store.spoolLabel(s))} <span class="muted small">· ${U.grams(s.remaining)}</span></span><button class="btn sm ghost" data-rebuy="${s.id}">Znova upozorňovať</button></div>`).join('')}</div></details>` : ''}
         </div>
         <div class="panel">
-          <div class="panel-head"><h2>Môj zoznam</h2></div>
+          <div class="panel-head"><h2>Môj zoznam</h2>${FM.OFFLINE ? '<span class="muted small">len v tomto offline súbore</span>' : ''}</div>
           <div class="row" style="margin-bottom:12px"><input class="input" data-new-item placeholder="napr. PETG čierna 2 kg"><button class="btn" data-add-item>${FM.icons.plus}Pridať</button></div>
           <div class="stack tight">${manual.length ? manual.map(it => `<div class="row"><label class="check grow"><input type="checkbox" data-done="${it.id}" ${it.done ? 'checked' : ''}><span style="${it.done ? 'text-decoration:line-through;color:var(--ink-3)' : ''}">${U.esc(it.text)}</span></label><button class="btn ghost sm icon" data-del-item="${it.id}" aria-label="Odstrániť">${FM.icons.x}</button></div>`).join('') : '<p class="muted small">Zoznam je prázdny.</p>'}</div>
           ${manual.some(i => i.done) ? '<button class="btn sm ghost section-gap" data-clear-done>Odstrániť kúpené</button>' : ''}
@@ -427,7 +416,7 @@
     const ppk = FM.calc.spoolPricePerKg(s, FM.store.settings());
     return `<div class="spool-card ${low ? 'low' : ''} ${s.status === 'empty' || s.status === 'archived' ? 'empty-spool' : ''}">
       <div class="spool-top">${FM.spoolSvg(s.colorHex, frac, { rfid: !!s.rfid, colors: s.colors })}
-        <div class="grow"><div class="spool-code">${U.esc(s.code)}${s.brand ? ' · ' + U.esc(s.brand) : ''}</div>
+        <div class="grow"><div class="spool-code">${U.esc(s.code || 'nová')}${s.brand ? ' · ' + U.esc(s.brand) : ''}</div>
           <div class="spool-name">${U.esc(s.colorName || U.colorName(s.colorHex))}</div>
           <div class="spool-sub">${U.esc(M.productName(s.material, s.subtype))}${s.colorCode ? ` · <span title="Kód farby">${U.esc(s.colorCode)}</span>` : ''}${s.diameter && Number(s.diameter) !== 1.75 ? ' · ' + s.diameter + ' mm' : ''}</div></div></div>
       <div><div class="spool-weight"><span class="g">${U.grams(s.remaining)}</span><span class="muted small">z ${U.grams(s.netWeight)} · ${U.money(ppk)}/kg</span></div>
@@ -441,7 +430,7 @@
       </div>
       <div class="spool-actions">
         <button class="btn sm" data-spool-act="weigh" data-id="${s.id}">${FM.icons.scale}Odvážiť</button>
-        <button class="btn sm" data-spool-act="dry" data-id="${s.id}" title="Zapísať sušenie">${FM.icons.heat}Sušenie</button>
+        ${FM.OFFLINE ? '' : `<button class="btn sm" data-spool-act="dry" data-id="${s.id}" title="Zapísať sušenie">${FM.icons.heat}Sušenie</button>`}
         <button class="btn sm icon" data-spool-act="calc" data-id="${s.id}" title="Použiť v kalkulačke" aria-label="Použiť v kalkulačke">${FM.icons.calc}</button>
         <button class="btn sm icon" data-spool-act="edit" data-id="${s.id}" title="Upraviť" aria-label="Upraviť">${FM.icons.edit}</button>
       </div>

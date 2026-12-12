@@ -17,7 +17,6 @@ const { readPlug } = require('./plug');
 const { JobTracker } = require('./tracker');
 const { BambuCloud, REGIONS } = require('./cloud');
 const { setupUpdater } = require('./updater');
-const { WebServer, lanAddresses, newKey } = require('./webserver');
 const mobileSync = require('../shared/mobilesync');
 const { buildOfflineHtml } = require('./offline-build');
 
@@ -46,41 +45,12 @@ if (process.platform === 'win32') app.setAppUserModelId('sk.filamentar.app');
 
 function send(channel, ...args) {
   if (win && !win.isDestroyed()) win.webContents.send(channel, ...args);
-  if (web) web.broadcast(channel, args);
 }
 
-// obsluhy volaní z okna – rovnaké používa aj prístup z tabletu (len povolené)
+// obsluhy volaní z okna
 const handlers = new Map();
 function handle(channel, fn) { handlers.set(channel, fn); ipcMain.handle(channel, fn); }
 
-// ---------- Prístup z tabletu a mobilu ----------
-let web = null;
-function webConfig() { return Object.assign({ enabled: false, port: 8765 }, store.data.settings.webAccess || {}); }
-function webStatus() {
-  const cfg = webConfig();
-  const st = web ? web.status() : { running: false, port: null, error: '', clients: 0 };
-  const port = st.port || cfg.port;
-  const key = store.data.webKey || '';
-  const urls = lanAddresses().map(a => ({ name: a.name, virtual: a.virtual, url: `http://${a.address}${port === 80 ? '' : ':' + port}/` }));
-  const main = urls.find(u => !u.virtual) || urls[0];
-  return Object.assign({ enabled: cfg.enabled, port: cfg.port, urls, key, pairUrl: main && key ? main.url + '#k=' + key : '' }, st);
-}
-async function applyWeb() {
-  const cfg = webConfig();
-  if (!web) {
-    web = new WebServer({
-      handlers, getKey: () => store.data.webKey,
-      rendererDir: path.join(__dirname, '..', 'renderer'), sharedDir: path.join(__dirname, '..', 'shared'),
-      iconPath: path.join(__dirname, '..', '..', 'build', 'icon.png'),
-      onClients: () => { if (win && !win.isDestroyed()) win.webContents.send('web:status', webStatus()); }
-    });
-  }
-  if (cfg.enabled) {
-    if (!store.data.webKey) { store.data.webKey = newKey(); store.save(true); }
-    if (!web.running || web.port !== Number(cfg.port)) await web.start(Number(cfg.port) || 8765);
-  } else web.stop();
-  return webStatus();
-}
 
 function notify(title, body) {
   try { if (Notification.isSupported()) new Notification({ title, body, silent: false }).show(); } catch (e) { /* */ }
@@ -551,8 +521,7 @@ function registerIpc() {
   handle('shell:dataFolder', () => shell.openPath(app.getPath('userData')));
   handle('qr:svg', (e, text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }));
   handle('notify', (e, title, body) => { notify(title, body); return true; });
-  // offline sklad v mobile: export skladu, náhľad a zápis zmien, samostatná stránka
-  handle('mobile:snapshot', () => mobileSync.snapshotForMobile(store.data, app.getVersion()));
+  // offline súbor (sklad a kalkulačka v jednom HTML): vytvorenie, náhľad a zápis zmien
   handle('mobile:preview', (e, changes) => mobileSync.planChanges(store.data, changes));
   handle('mobile:apply', (e, changes) => {
     let result;
@@ -566,18 +535,8 @@ function registerIpc() {
     tracker.checkLowStock();
     return { applied: result.applied, counts: result.plan.counts };
   });
-  handle('offline:html', () => buildOfflineHtml({ version: app.getVersion() }));
+  handle('offline:html', () => buildOfflineHtml({ version: app.getVersion(), snapshot: mobileSync.snapshotForOffline(store.data, app.getVersion()) }));
 
-  // nastavenie prístupu z tabletu – len v počítači (nie je v zozname povolených pre tablet)
-  ipcMain.handle('web:status', () => webStatus());
-  ipcMain.handle('web:set', async (e, patch) => {
-    const cur = webConfig();
-    const port = Math.round(Number(patch && patch.port !== undefined ? patch.port : cur.port));
-    if (!(port >= 1024 && port <= 65535)) return Object.assign(webStatus(), { error: 'Port musí byť číslo od 1024 do 65535.' });
-    store.setSettings({ webAccess: { enabled: patch && patch.enabled !== undefined ? !!patch.enabled : cur.enabled, port } });
-    return applyWeb();
-  });
-  ipcMain.handle('web:newKey', () => { store.data.webKey = newKey(); store.save(true); if (web) web.stop(); return applyWeb(); });
   handle('update:status', () => updater.state());
   handle('update:check', () => updater.check());
   handle('update:install', () => { updater.install(); return true; });
@@ -612,7 +571,6 @@ app.whenReady().then(() => {
   });
   store.data.printers.forEach(p => { if (p.connect) startConnection(p); });
   tracker.checkLowStock();
-  applyWeb().catch(() => {});
   app.on('activate', () => showWindow());
 });
 
@@ -622,7 +580,6 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   quitting = true;
-  if (web) web.stop();
   [...cameras.keys()].forEach(stopCamera);
   [...connections.values()].forEach(c => c.disconnect());
   if (store) store.save(true);

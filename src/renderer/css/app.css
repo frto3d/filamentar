@@ -426,6 +426,9 @@ table.list td.num, table.list th.num { text-align: right; }
 .sw-tile .cd { font-size: 11.5px; color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .sw-tile .br { font-size: 11px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sw-tile .own { position: absolute; top: 4px; right: 5px; font-size: 11px; font-weight: 700; color: var(--accent); }
+.offline-box { margin: 0 4px 14px; padding: 10px; display: flex; flex-direction: column; gap: 3px; }
+.offline-box .pending { color: var(--accent); font-weight: 600; }
+.offline-box .btn { margin-top: 6px; }
 .mob-steps { display: grid; gap: 12px; }
 .mob-step { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--panel-2); }
 .mob-step p { margin: 4px 0 10px; }
@@ -541,18 +544,6 @@ table.list td.num, table.list th.num { text-align: right; }
   .statgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* ---------- Tablet a mobil ---------- */
-.web-banner { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 70; background: var(--ink); color: var(--panel); padding: 9px 16px; border-radius: 10px; font-size: 14px; box-shadow: var(--shadow); max-width: calc(100% - 24px); }
-.web-pair { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
-.web-pair-card { width: 100%; max-width: 460px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 28px; box-shadow: var(--shadow); }
-.web-pair-card h1 { font-family: var(--font-cond); font-size: 30px; margin: 10px 0 6px; }
-.web-pair-card ol { padding-left: 20px; line-height: 1.5; }
-.web-pair-form { display: flex; gap: 8px; margin-top: 8px; }
-.web-pair-form .input { flex: 1; }
-.web-share { display: grid; grid-template-columns: 196px minmax(0, 1fr); gap: 22px; align-items: start; }
-.web-share .qr { width: 196px; height: 196px; background: #fff; padding: 10px; border-radius: 12px; border: 1px solid var(--line); }
-.web-share .qr svg { width: 100%; height: 100%; display: block; }
-.web-share code { font-size: 13px; word-break: break-all; }
-
 .modal, .modal-body { min-width: 0; }
 
 /* dotykové obrazovky: písmo v poliach aspoň 16 px, inak iPhone pri ťuknutí priblíži stránku */
@@ -584,7 +575,6 @@ table.list td.num, table.list th.num { text-align: right; }
   .kpis, .statgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .modal-backdrop { padding: 3vh 10px; }
   .modal.wide { width: 100%; }
-  .web-share { grid-template-columns: minmax(0, 1fr); }
   .tabs { overflow-x: auto; }
   .tabs button { white-space: nowrap; }
   .search, .search.sm { width: 100%; max-width: 360px; }

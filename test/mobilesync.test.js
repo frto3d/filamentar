@@ -28,7 +28,7 @@ t('sklad pre mobil bez tlačiarní a kľúčov', () => {
   assert.ok(!JSON.stringify(snap).includes('TAJNE') && !('printers' in snap));
   assert.deepStrictEqual(MS.normalizeSnapshot(snap), snap);
   assert.strictEqual(MS.normalizeSnapshot(Object.assign(pcData(), { jobs: [] })).spools.length, 3, 'celá záloha sa dá použiť tiež');
-  assert.throws(() => MS.normalizeSnapshot({ kind: 'filamentar-zmeny' }), /zmeny z mobilu/);
+  assert.throws(() => MS.normalizeSnapshot({ kind: 'filamentar-zmeny' }), /zmeny z offline skladu/);
 });
 
 t('mobil: zmeny oproti základu bez falošných rozdielov', () => {
