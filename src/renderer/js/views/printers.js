@@ -218,7 +218,7 @@
           <div class="stat"><div class="l">${st.chamber !== null && st.chamber !== undefined ? 'Komora' : 'Ventilátor'}</div><div class="v">${st.chamber !== null && st.chamber !== undefined ? t(st.chamber) + ' °C' : (st.fanPart !== null && st.fanPart !== undefined ? t(st.fanPart / 15 * 100) + ' %' : '–')}</div></div>
           ${ui.wifiStat(st.wifi)}
         </div>
-        ${st.hms && st.hms.length ? `<div class="hms section-gap">${st.hms.map(h => `<div class="note warn row">${FM.icons.warn}<span class="grow">Hlásenie tlačiarne <b>HMS ${U.esc(h.code)}</b></span><button class="btn sm" data-hms="${U.esc(h.code)}">${FM.icons.external}Čo to znamená</button></div>`).join('')}</div>` : ''}
+        ${st.hms && st.hms.length ? `<div class="hms section-gap">${st.hms.map(h => { const i = M.hmsInfo(h.code); return `<div class="note ${i.routine ? '' : 'warn'} row">${FM.icons.warn}<span class="grow">Hlásenie tlačiarne <b>HMS ${U.esc(h.code)}</b>${i.area ? ` <span class="muted small">· ${U.esc(i.area)}</span>` : ''}${i.text ? `<br><span class="small">${U.esc(i.text)}</span>` : ''}</span><button class="btn sm" data-hms="${U.esc(h.code)}">${FM.icons.external}${i.text ? 'Viac' : 'Čo to znamená'}</button></div>`; }).join('')}</div>` : ''}
         ${act || printing ? `<div class="section-gap" style="border-top:1px solid var(--line);padding-top:14px">${ui.jobNowHtml(p)}${act ? `<div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn sm ghost" data-finish-now>Ukončiť záznam tlače</button></div>` : ''}</div>` : ''}`;
     },
 
@@ -236,9 +236,11 @@
         const active = String(st.trayNow) === global && ['RUNNING', 'PAUSE'].includes(st.gcodeState);
         const sp = spools.find(s => s.status !== 'archived' && ((t.uid && s.rfid === t.uid) || (s.ams && s.ams.printerId === p.id && String(s.ams.unit) === String(unit) && String(s.ams.tray) === String(t.id))));
         if (t.empty) return `<div class="tray"><div style="width:46px;height:46px">${FM.spoolSvg(null, 0)}</div><div class="t1">${label}</div><div class="t2">prázdny</div></div>`;
+        if (t.unknown && !sp) return `<div class="tray" title="Tlačiareň o tejto cievke nič nevie – nastav filament na displeji tlačiarne alebo v Bambu Studiu, potom sa tu ukáže farba aj materiál."><div style="width:46px;height:46px">${FM.spoolSvg(null, 0)}</div><div class="t1">Neznámy filament</div><div class="t2">${label} · nastav v tlačiarni</div>
+          <button class="btn sm" data-link="${unit}|${t.id}">${FM.icons.link}Priradiť</button></div>`;
         const frac = t.remain >= 0 ? t.remain / 100 : (sp ? sp.remaining / (sp.netWeight || 1000) : 0.8);
         return `<div class="tray ${active ? 'active' : ''}"><div style="width:46px;height:46px">${FM.spoolSvg(t.color, frac, { rfid: !!t.uid })}</div>
-          <div class="t1">${U.esc(t.type)} ${U.esc((t.sub || '').replace(t.type, '').trim())}</div>
+          <div class="t1">${t.unknown ? 'Neznámy filament' : `${U.esc(t.type)} ${U.esc((t.sub || '').replace(t.type, '').trim())}`}</div>
           <div class="t2">${label}${t.remain >= 0 ? ' · ' + t.remain + ' %' : ''}</div>
           ${(() => {
             const k = `${unit}|${t.id}`;
@@ -291,7 +293,16 @@
         const b = e.target.closest('button'); if (!b) return;
         if (b.dataset.camStart !== undefined) this.startCamera(p);
         if (b.dataset.camStop !== undefined) { this.stopCamera(); this.refreshCam(p); }
-        if (b.dataset.refresh !== undefined) window.api.printerCommand(p.id, 'refresh');
+        if (b.dataset.refresh !== undefined) {
+          b.disabled = true;
+          const r = await window.api.printerCommand(p.id, 'refresh');
+          b.disabled = false;
+          if (!r || !r.ok) U.toast('Obnovenie sa nepodarilo', (r && r.message) || 'Tlačiareň nie je pripojená.', 'bad');
+          else if (r.full) U.toast('Údaje obnovené', 'Tlačiareň poslala celý stav vrátane AMS.', 'good');
+          else U.toast('Tlačiareň neodpovedala', p.connection === 'cloud' || (ui.liveFor(p.id) || {}).cloud
+            ? 'Cez Bambu cloud neposlala celý stav do 10 s. Zmeny AMS sa prejavia, keď ich tlačiareň pošle sama (napr. po nastavení filamentu v tlačiarni alebo v Bambu Studiu).'
+            : 'Do 10 s neposlala celý stav. Skús to o chvíľu znova.', 'warn');
+        }
         if (b.dataset.cmd) {
           const cmd = b.dataset.cmd;
           if (cmd === 'stop' && !(await U.confirm('Zastaviť prebiehajúcu tlač? Toto sa nedá vrátiť.', { danger: true, okLabel: 'Zastaviť tlač' }))) return;
@@ -462,12 +473,12 @@
       const sug = pend && pend.candidates ? pend.candidates.filter(id => FM.store.spool(id)) : [];
       U.modal({
         title: `${unit === 'ext' ? 'Externá cievka' : `${M.slotLabel(unit, trayKey).replace('·', ', slot ')}`}`,
-        body: `<div class="row"><div style="width:56px;height:56px">${FM.spoolSvg(t.color, t.remain >= 0 ? t.remain / 100 : 0.8)}</div><div><b>${U.esc(t.type)} ${U.esc(sub)}</b><div class="muted small">${t.uid ? 'Originálna Bambu cievka (RFID)' : 'Cievka bez RFID'}${t.remain >= 0 ? ' · ' + t.remain + ' %' : ''}</div></div></div>
+        body: `<div class="row"><div style="width:56px;height:56px">${FM.spoolSvg(t.unknown ? null : t.color, t.remain >= 0 ? t.remain / 100 : 0.8)}</div><div><b>${t.unknown ? 'Neznámy filament' : `${U.esc(t.type)} ${U.esc(sub)}`}</b><div class="muted small">${t.unknown ? 'Tlačiareň o tejto cievke nič nevie – nastav filament na displeji tlačiarne alebo v Bambu Studiu. Priradiť ju môžeš aj ručne.' : `${t.uid ? 'Originálna Bambu cievka (RFID)' : 'Cievka bez RFID'}${t.remain >= 0 ? ' · ' + t.remain + ' %' : ''}`}</div></div></div>
           ${cur ? `<div class="note small">Teraz priradená: <b>${U.esc(cur.code)}</b> ${U.esc(FM.store.spoolLabel(cur))}${cur.ams && cur.ams.since ? ` · od ${U.esc(U.date(cur.ams.since))}` : ''}</div>` : ''}
           ${sug.length ? `<div class="note small">Na tento slot v sklade sedí ${sug.length} ${U.plural(sug.length, 'cievka', 'cievky', 'cievok')} – sú navrchu zoznamu.</div>` : ''}
           ${pend && pend.reason === 'new' && !cur ? '<div class="note small">Túto cievku v sklade nemáš – pridaj ju ako novú, údaje sa vyplnia z AMS.</div>' : ''}
           <label class="field">${cur ? 'Zmeniť na' : 'Priradiť cievku zo skladu'}${ui.spoolPicker(cur ? cur.id : '', { name: 'spool', placeholder: 'Vyber cievku…', suggested: sug })}</label>
-          <p class="muted small">Alebo ju pridaj ako novú – údaje sa vyplnia z AMS.</p>`,
+          <p class="muted small">Alebo ju pridaj ako novú${t.unknown ? '' : ' – údaje sa vyplnia z AMS'}.</p>`,
         actions: [
           { label: 'Pridať ako novú', left: true, icon: 'plus', onClick: () => {
             const preset = {

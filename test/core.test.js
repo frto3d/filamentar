@@ -210,6 +210,90 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(s.nozzle2.cur, 38); assert.strictEqual(s.bed.cur, 59);
   });
 
+  await test('AMS: priebežné správy sa zlučujú po slotoch, holý slot je prázdny, tray_exist_bits', () => {
+    const { summarize, mergeStatus } = require('../src/main/bambu');
+    const tray = (id, color, extra) => Object.assign({ id: String(id), tray_type: 'PLA', tray_sub_brands: 'PLA Basic', tray_color: color, remain: 80, tray_info_idx: 'GFA00', tag_uid: '0000000000000000', tray_uuid: '00000000000000000000000000000000' }, extra || {});
+    const raw = { print: {} };
+    // celý stav (odpoveď na pushall)
+    assert.strictEqual(mergeStatus(raw.print, { command: 'push_status', msg: 0, ams: { tray_exist_bits: 'f', tray_now: '255', ams: [{ id: '0', humidity: '5', tray: [tray(0, '000000FF'), tray(1, 'FFFFFFFF'), tray(2, 'C12E1FFF'), tray(3, '1F5FC4FF')] }] } }), true);
+    // A1 pošle len zmenený slot a len niektoré polia – ostatné sloty aj polia ostanú
+    assert.strictEqual(mergeStatus(raw.print, { command: 'push_status', msg: 1, ams: { ams: [{ id: '0', tray: [{ id: '2', tray_color: '00AE42FF', tray_uuid: 'AABBCCDDEEFF00112233445566778899' }] }] } }), false);
+    let st = summarize(raw);
+    assert.deepStrictEqual(st.ams[0].trays.map(t => t.color), ['#000000', '#FFFFFF', '#00AE42', '#1F5FC4']);
+    assert.strictEqual(st.ams[0].trays[2].type, 'PLA'); assert.strictEqual(st.ams[0].trays[2].uid, 'AABBCCDDEEFF00112233445566778899');
+    assert.strictEqual(st.ams[0].humidity, 5, 'údaje jednotky ostanú');
+    // vybratá cievka: holý { id } a zmenené obsadené sloty
+    mergeStatus(raw.print, { command: 'push_status', msg: 1, ams: { tray_exist_bits: 'b', ams: [{ id: '0', tray: [{ id: '2' }] }] } });
+    st = summarize(raw);
+    assert.strictEqual(st.ams[0].trays[2].empty, true); assert.strictEqual(st.ams[0].trays[2].color, null);
+    assert.strictEqual(st.ams[0].trays[0].empty, false);
+    // vložená cievka bez RFID, ktorú tlačiareň ešte nepozná
+    mergeStatus(raw.print, { command: 'push_status', msg: 1, ams: { tray_exist_bits: 'f' } });
+    st = summarize(raw);
+    assert.strictEqual(st.ams[0].trays[2].unknown, true); assert.strictEqual(st.ams[0].trays[2].empty, false);
+    assert.strictEqual(models.slotSig(st.ams[0].trays[2]), 'unknown');
+    // slot so starými údajmi, ktorý tlačiareň hlási ako neobsadený
+    mergeStatus(raw.print, { command: 'push_status', msg: 1, ams: { tray_exist_bits: '7' } });
+    st = summarize(raw);
+    assert.strictEqual(st.ams[0].trays[3].empty, true, 'bit 3 = 0'); assert.strictEqual(st.ams[0].trays[3].type, '');
+    // externá cievka vybratá
+    mergeStatus(raw.print, { command: 'push_status', msg: 0, vt_tray: { id: '254', tray_type: 'PETG', tray_color: 'FF0000FF' } });
+    mergeStatus(raw.print, { command: 'push_status', msg: 1, vt_tray: { id: '254' } });
+    assert.strictEqual(summarize(raw).vt.empty, true);
+  });
+
+  await test('Obnoviť: vypýta celý stav a povie, či tlačiareň odpovedala; po zmene AMS si ho vypýta sama', async () => {
+    const { PrinterConnection } = require('../src/main/bambu');
+    const sent = [];
+    const conn = new PrinterConnection({ id: 'x', serial: 'S', connection: 'cloud' });
+    conn.status = 'connected';
+    conn.client = { connected: true, publish: (topic, body) => sent.push(JSON.parse(body)), end() {} };
+    const feed = obj => conn._onMessage(Buffer.from(JSON.stringify({ print: Object.assign({ command: 'push_status' }, obj) })));
+    let r = conn.refresh(300);
+    setTimeout(() => feed({ msg: 0, ams: { tray_exist_bits: '1', ams: [] } }), 50);
+    r = await r;
+    assert.deepStrictEqual(r, { ok: true, full: true });
+    assert.ok(sent.some(m => m.pushing && m.pushing.command === 'pushall'));
+    r = await conn.refresh(300);
+    assert.deepStrictEqual(r, { ok: true, full: false }, 'cez cloud neprišla odpoveď');
+    // zmena obsadených slotov v priebežnej správe → naplánované vyžiadanie celého stavu
+    feed({ msg: 1, ams: { tray_exist_bits: '3' } });
+    assert.ok(conn._amsTimer, 'naplánované');
+    clearTimeout(conn._amsTimer); conn._amsTimer = null;
+    feed({ msg: 1, ams: { tray_exist_bits: '3' } });
+    assert.ok(!conn._amsTimer, 'bez zmeny nič');
+    conn.client = null; conn.disconnect();
+  });
+
+  await test('AMS: cievka bez údajov v slote, kontrola po ustálení aj bez ďalšej správy, záznam do denníka', async () => {
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1'), { name: 'Jednotka' }));
+    const red = store.upsert('spools', { code: 'F-010', brand: 'Sunlu', material: 'PLA', colorHex: '#D00000', status: 'active', remaining: 700, ams: { printerId: printer.id, unit: '0', tray: '1' } });
+    const logs = [];
+    const tr = new JobTracker({ store, log: (p, m) => logs.push(m), readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    const state = trays => ({ gcodeState: 'IDLE', ams: [{ id: '0', trays }], vt: null });
+    const age = () => tr.slotSeen.forEach(v => { v.since -= 60000; });
+    const trays = [{ id: '0', empty: true }, { id: '1', empty: false, type: 'PLA', sub: '', color: '#D00000', remain: -1, uid: '' }];
+    tr.syncAms(printer, state(trays)); age(); tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', red.id).ams.tray, '1');
+    // červenú vybral, vložil cievku, o ktorej tlačiareň nič nevie
+    trays[1] = { id: '1', empty: false, unknown: true, type: '', color: null, remain: -1, uid: '' };
+    tr.syncAms(printer, state(trays));
+    assert.ok(logs.some(m => /AMS 1·2: tlačiareň hlási cievku bez údajov/.test(m)), logs.join(' / '));
+    assert.ok(tr.slotTimers.get(printer.id), 'kontrola naplánovaná aj bez ďalšej správy');
+    age(); tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', red.id).ams, null, 'staré priradenie zrušené');
+    // ručne priradená k neznámej cievke, potom ju nastaví v tlačiarni → priradenie ostane
+    store.upsert('spools', Object.assign(store.get('spools', red.id), { ams: { printerId: printer.id, unit: '0', tray: '1', sig: 'unknown' } }));
+    trays[1] = { id: '1', empty: false, type: 'PLA', sub: '', color: '#D00000', remain: -1, uid: '' };
+    tr.syncAms(printer, state(trays)); age(); tr.syncAms(printer, state(trays));
+    assert.strictEqual(store.get('spools', red.id).ams.tray, '1');
+    assert.notStrictEqual(store.get('spools', red.id).ams.sig, 'unknown');
+    clearTimeout(tr.slotTimers.get(printer.id));
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

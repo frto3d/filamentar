@@ -104,6 +104,7 @@
       const rr = 4 + 9 * Math.sqrt(frac);
       const active = !t.empty && trayNow !== null && trayNow !== undefined && String(t.global) === String(trayNow);
       if (t.empty) { s += `<circle class="slot-empty" cx="${cx}" cy="${cy}" r="13"/>`; continue; }
+      if (t.unknown) { s += `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/><text class="slot-q" x="${cx}" y="${cy + 4}">?</text>`; continue; }
       s += `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/>`;
       // tmavý filament (čierny, tmavosivý) dostane svetlý okraj, aby nezanikol na tmavom pozadí
       s += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="${t.color || '#aaaaaa'}"${U.luma(t.color || '#aaa') < 0.2 ? ' stroke="rgba(255,255,255,.3)" stroke-width="1"' : ''}/>`;

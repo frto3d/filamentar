@@ -80,9 +80,43 @@
     { key: 'other', label: 'Plastová cievka iného výrobcu', grams: 230 }
   ];
   /** Čo slot AMS hlási (materiál, rad, farba, profil, RFID) – zmena znamená inú cievku v slote. */
-  const slotSig = t => (t ? [materialBase(t.type), String(t.sub || '').trim().toLowerCase(), String(t.color || '').toUpperCase().slice(0, 7), t.profile || '', t.uid || ''].join('|') : '');
+  const slotSig = t => (!t ? '' : t.unknown ? 'unknown' : [materialBase(t.type), String(t.sub || '').trim().toLowerCase(), String(t.color || '').toUpperCase().slice(0, 7), t.profile || '', t.uid || ''].join('|'));
   /** Názov slotu: „AMS 1·2“, „AMS HT 1“, „Externá“. */
   const slotLabel = (unit, tray) => (String(unit) === 'ext' || String(tray) === '254' ? 'Externá' : Number(unit) >= 128 ? `AMS HT ${Number(unit) - 127}` : `AMS ${Number(unit) + 1}·${Number(tray) + 1}`);
+  /** HMS hlásenia: časť tlačiarne podľa prvého bajtu kódu a slovenský význam častých kódov. */
+  const HMS_AREAS = { '03': 'pohyb a ohrev', '05': 'systém tlačiarne', '07': 'AMS', '08': 'tlačová hlava', '0C': 'kamera a AI kontrola', '12': 'AMS lite', '18': 'AMS HT', '1A': 'výmena nástrojov', '29': 'filter', '2A': 'AMS 3H', '2E': 'sušenie' };
+  const HMS_TEXTS = {
+    '0500_0500_0001_0031': 'Bambu Studio (alebo Bambu Suite) nie je s touto tlačiarňou kompatibilné – stiahni najnovšiu verziu z bambulab.com. Býva to aj krátke hlásenie, ktoré samo zmizne.',
+    '0C00_0300_0003_000B': 'Tlačiareň kontroluje prvú vrstvu – chvíľu počkaj.',
+    '0300_1200_0002_0001': 'Z tlačovej hlavy odpadol predný kryt.',
+    '0500_0100_0003_0004': 'Na microSD karte je málo miesta – video a timelapse sa nenahrávajú.',
+    '0500_0100_0003_0005': 'MicroSD karta je len na čítanie – video a timelapse sa nenahrávajú.',
+    '0500_0100_0003_0007': 'V tlačiarni nie je microSD karta – timelapse sa nenahrá.'
+  };
+  // bežné priebežné hlásenia, nie problém – neupozorňovať
+  const HMS_ROUTINE = ['0C00_0300_0003_000B'];
+  function hmsInfo(code) {
+    const c = String(code || '').toUpperCase();
+    const area = HMS_AREAS[c.slice(0, 2)] || '';
+    let text = HMS_TEXTS[c] || '';
+    // došiel filament v AMS / AMS lite: 07uu_2s00_000x_000y
+    const m = /^(07|12)(0[0-7])_2([0-3])00_000([23])_000([125])$/.exec(c);
+    if (!text && m) {
+      const slot = `${m[1] === '12' ? 'AMS lite' : 'AMS'} ${'ABCDEFGH'[Number(m[2])]}, slot ${Number(m[3]) + 1}`;
+      const what = { '21': 'došiel filament – vlož nový.', '25': 'došiel filament a vytlačenie zvyšku zlyhalo – skontroluj, či filament neuviazol v hlave.', '31': 'došiel filament, vytláča sa zvyšok – počkaj.', '32': 'došiel filament, tlač pokračuje zo slotu s rovnakým filamentom.' }[m[4] + m[5]];
+      if (what) text = `${slot}: ${what}`;
+    }
+    if (!text && /^0300_0D00_0001_000[3-9A]$/.test(c)) text = 'Tlačová podložka nie je správne položená – uprav ju.';
+    return { code: c, area, text, routine: HMS_ROUTINE.includes(c) };
+  }
+
+  /** Čo tlačiareň o slote hlási, slovami (do denníka). */
+  const slotText = t => {
+    if (!t || t.empty) return 'prázdny slot';
+    if (t.unknown) return 'cievku bez údajov – nastav filament v tlačiarni alebo v Bambu Studiu';
+    const sub = String(t.sub || '').replace(String(t.type || ''), '').trim();
+    return [productName(materialBase(t.type), sub) || t.type, t.color ? 'farba ' + String(t.color).toUpperCase() : '', t.uid ? 'RFID' : ''].filter(Boolean).join(', ');
+  };
   const isBambu = brand => String(brand || '').trim().toLowerCase() === 'bambu lab';
   /** Predvolený typ cievky pre novú cievku danej značky. */
   const defaultTareType = brand => (isBambu(brand) ? 'bambu-refill' : '');
@@ -221,7 +255,7 @@
   }
 
   return {
-    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, BRANDS, SUBTYPES, COLOR_PRESETS,
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
   };

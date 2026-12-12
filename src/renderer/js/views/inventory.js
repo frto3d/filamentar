@@ -227,6 +227,14 @@
             U.toast('Odpojená z AMS', s.rfid ? 'Ak je táto originálna cievka stále v AMS, aplikácia ju podľa RFID znova priradí.' : `${s.code} už nie je priradená k slotu.`, 'good');
           });
           el.querySelector('[name=rfid]').addEventListener('input', e => el.querySelector('[name=syncRemain]').closest('label').classList.toggle('hidden', !e.target.value));
+          // ručne zmenený zostatok by AMS hneď prepísal – preberanie vypnúť (viditeľne, dá sa vrátiť)
+          const remIn = el.querySelector('[name=remaining]'), syncCb = el.querySelector('[name=syncRemain]');
+          if (remIn && syncCb) remIn.addEventListener('input', () => {
+            if (!el.querySelector('[name=rfid]').value || !syncCb.checked) return;
+            syncCb.checked = false;
+            const hint = remIn.closest('label').querySelector('.hint');
+            if (hint) hint.textContent = 'Preberanie zostatku z AMS sa vypne, aby sa tvoja hodnota neprepísala.';
+          });
         },
         actions: plan ? [
           { label: 'Zrušiť' },
@@ -284,12 +292,17 @@
     },
 
     weigh(s) {
+      // originálna Bambu cievka preberá zostatok z AMS – odvážená hodnota by sa hneď prepísala
+      const amsSync = !!s.rfid && s.syncRemain !== false;
+      const inAms = s.ams && s.ams.printerId ? FM.store.printer(s.ams.printerId) : null;
       U.modal({
         title: `Odvážiť ${s.code}`,
         body: `<p class="muted">Polož cievku aj s filamentom na váhu. Od hmotnosti sa odpočíta prázdna cievka.</p>
           <div class="grid2"><label class="field">Hmotnosť na váhe<div class="input-unit"><input class="input" name="gross" data-num placeholder="${Math.round(Number(s.remaining) + Number(s.tareWeight || 0))}"><span>g</span></div></label>
           <label class="field">Prázdna cievka<div class="input-unit"><input class="input" name="tare" data-num value="${s.tareWeight || 0}"><span>g</span></div>${M.tareByKey(M.tareTypeOf(s)) ? `<span class="hint">${U.esc(M.tareByKey(M.tareTypeOf(s)).label)}</span>` : ''}</label></div>
-          <div class="note" data-res>Teraz evidované: <b>${U.grams(s.remaining)}</b></div>`,
+          <div class="note" data-res>Teraz evidované: <b>${U.grams(s.remaining)}</b></div>
+          ${amsSync ? `<div class="note warn small">Zostatok tejto cievky sa preberá z AMS${inAms ? ` (${U.esc(inAms.name || inAms.model)})` : ''} – AMS hlási len odhad v percentách a pri ďalšej správe z tlačiarne by tvoju hodnotu prepísal.</div>
+          <label class="check"><input type="checkbox" name="stopSync" checked> Prestať preberať zostatok z AMS (ďalej sa odpočíta podľa tlačí)</label>` : ''}`,
         onOpen: el => el.addEventListener('input', () => {
           const f = U.formData(el);
           el.querySelector('[data-res]').innerHTML = f.gross ? `Filamentu zostáva: <b>${U.grams(Math.max(0, f.gross - f.tare))}</b> (doteraz ${U.grams(s.remaining)})` : `Teraz evidované: <b>${U.grams(s.remaining)}</b>`;
@@ -298,8 +311,10 @@
           const f = U.formData(el);
           if (!f.gross) return false;
           const rem = Math.max(0, Math.round((f.gross - f.tare) * 10) / 10);
-          await FM.store.save('spools', { id: s.id, remaining: rem, tareWeight: f.tare, status: rem > 0 ? (s.status === 'archived' ? 'archived' : 'active') : 'empty', lastWeighed: new Date().toISOString() });
-          U.toast('Zostatok uložený', `${s.code}: ${U.grams(rem)}`, 'good');
+          const patch = { id: s.id, remaining: rem, tareWeight: f.tare, status: rem > 0 ? (s.status === 'archived' ? 'archived' : 'active') : 'empty', lastWeighed: new Date().toISOString() };
+          if (amsSync && f.stopSync) patch.syncRemain = false;
+          await FM.store.save('spools', patch);
+          U.toast('Zostatok uložený', `${s.code}: ${U.grams(rem)}${amsSync && !f.stopSync ? ' – pri ďalšej správe z AMS sa môže prepísať' : ''}`, amsSync && !f.stopSync ? 'warn' : 'good');
         } }]
       });
     },

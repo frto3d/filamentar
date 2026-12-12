@@ -324,6 +324,8 @@ class JobTracker {
     if (!trays.length) return;
     const now = Date.now();
     this.slotSeen = this.slotSeen || new Map();
+    this.slotTimers = this.slotTimers || new Map();
+    let recheck = false;
     const pr = this.store.data.printers.find(x => x.id === printer.id) || printer;
     const pending = Object.assign({}, pr.amsPending || {});
     let changed = false, pendingChanged = false;
@@ -356,8 +358,13 @@ class JobTracker {
       const sig = t.empty ? 'empty' : models.slotSig(t);
       const seenKey = printer.id + '|' + key;
       const seen = this.slotSeen.get(seenKey);
-      if (!seen || seen.sig !== sig) this.slotSeen.set(seenKey, { sig, since: now });
+      if (!seen || seen.sig !== sig) {
+        this.slotSeen.set(seenKey, { sig, since: now });
+        // v denníku je vidno, čo tlačiareň o slote hlási (pomôže pri hľadaní chýb)
+        if (seen) this.log(printer, `${label(t)}: tlačiareň hlási ${models.slotText(t)}.`);
+      }
       const stable = !!seen && seen.sig === sig && now - seen.since >= SLOT_STABLE_MS;
+      if (!stable) recheck = true;
       const linked = spools.find(s => s.status !== 'archived' && inSlot(s, t));
 
       if (t.empty) {
@@ -388,9 +395,20 @@ class JobTracker {
         return;
       }
 
+      // cievka, o ktorej tlačiareň nič nevie (bez RFID a nenastavená): nič nepriraďovať, staré priradenie zrušiť
+      if (t.unknown) {
+        dropPending(key);
+        if (linked && linked.ams.sig !== 'unknown' && stable) {
+          linked.ams = null; changed = true;
+          this.log(printer, `${label(t)}: v slote je iná cievka, priradenie ${linked.code || ''} zrušené.`);
+        }
+        return;
+      }
+
       // cievka bez RFID: tlačiareň hlási len to, čo je pre slot nastavené (materiál, farba, profil)
       if (linked) {
-        if (!linked.ams.sig) { linked.ams.sig = sig; changed = true; dropPending(key); return; } // staršie priradenie – prevezme súčasný stav
+        // staršie priradenie alebo priradenie k neznámej cievke – prevezme súčasný stav
+        if (!linked.ams.sig || linked.ams.sig === 'unknown') { linked.ams.sig = sig; changed = true; dropPending(key); return; }
         if (linked.ams.sig === sig) { dropPending(key); return; }
         if (!stable) return;
         linked.ams = null; changed = true;
@@ -406,6 +424,15 @@ class JobTracker {
 
     if (pendingChanged) { pr.amsPending = pending; this.store._emit('printers'); changed = true; }
     if (changed) { this.store.save(); this.store._emit('spools'); this.checkLowStock(); }
+    // keď tlačiareň po zmene slotu nič ďalšie nepošle (cez cloud pri nečinnosti bežné), dokončiť to aj tak
+    clearTimeout(this.slotTimers.get(printer.id));
+    if (recheck) this.slotTimers.set(printer.id, setTimeout(() => {
+      this.slotTimers.delete(printer.id);
+      const cfg = this.store.data.printers.find(x => x.id === printer.id);
+      if (cfg) this.syncAms(cfg, state);
+    }, SLOT_STABLE_MS + 1000));
+    const tm = this.slotTimers.get(printer.id);
+    if (tm && tm.unref) tm.unref();
     if (notes.length) {
       notes.forEach(n => this.log(printer, n));
       if (this.store.data.settings.notifyAms !== false) this.notify(`AMS – ${pname}`, notes.join('\n'));

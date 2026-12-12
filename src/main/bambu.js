@@ -20,6 +20,77 @@ function deepMerge(target, src) {
 
 const num = v => { const n = Number(v); return Number.isFinite(n) ? n : null; };
 
+/** Slot bez údajov o filamente: { id } alebo { id, state }. */
+const bareTray = t => Object.keys(t).every(k => k === 'id' || k === 'state');
+
+/** Zlúči jeden slot zo správy so zapamätaným slotom. */
+function mergeTray(cur, t) {
+  // holý { id } = slot sa vyprázdnil (staré údaje o filamente už neplatia)
+  if (bareTray(t)) return t.state === undefined ? { id: t.id } : Object.assign(cur || { id: t.id }, { state: t.state });
+  return Object.assign(cur || {}, t);
+}
+
+/**
+ * Zlúčenie AMS z priebežnej správy. P1 a A1 posielajú len zmeny – jednotku alebo slot často
+ * len s niekoľkými poľami. Zlučuje sa preto po jednotkách a slotoch podľa id, pole po poli
+ * (rovnako ako Bambu Studio), aby zmena jedného slotu nezmazala ostatné.
+ */
+function mergeAms(target, src) {
+  for (const k of Object.keys(src)) {
+    const v = src[k];
+    if (k === 'ams' && Array.isArray(v)) {
+      const units = Array.isArray(target.ams) ? target.ams : (target.ams = []);
+      v.forEach(u => {
+        if (!isObj(u) || u.id === undefined) return;
+        let cur = units.find(x => String(x.id) === String(u.id));
+        if (!cur) { cur = { id: u.id }; units.push(cur); }
+        for (const uk of Object.keys(u)) {
+          if (uk === 'tray' && Array.isArray(u.tray)) {
+            const trays = Array.isArray(cur.tray) ? cur.tray : (cur.tray = []);
+            u.tray.forEach(t => {
+              if (!isObj(t) || t.id === undefined) return;
+              const i = trays.findIndex(x => String(x.id) === String(t.id));
+              const next = mergeTray(i >= 0 ? trays[i] : null, t);
+              if (i >= 0) trays[i] = next; else trays.push(next);
+            });
+            trays.sort((a, b) => Number(a.id) - Number(b.id));
+          } else if (isObj(u[uk]) && isObj(cur[uk])) deepMerge(cur[uk], u[uk]);
+          else cur[uk] = u[uk];
+        }
+      });
+      units.sort((a, b) => Number(a.id) - Number(b.id));
+    } else if (isObj(v) && isObj(target[k])) deepMerge(target[k], v);
+    else target[k] = v;
+  }
+  return target;
+}
+
+/**
+ * Zlúčenie správy push_status so zapamätaným stavom. Celý stav (msg 0, odpoveď na pushall)
+ * nahradí AMS celé, priebežná zmena (msg 1) sa zlúči po slotoch.
+ */
+function mergeStatus(raw, p) {
+  const full = p.msg === undefined || Number(p.msg) === 0;
+  for (const k of Object.keys(p)) {
+    const v = p[k];
+    if (k === 'ams' && isObj(v) && !full && isObj(raw.ams)) mergeAms(raw.ams, v);
+    else if (k === 'vt_tray' && isObj(v) && !full) raw.vt_tray = mergeTray(isObj(raw.vt_tray) ? raw.vt_tray : null, v);
+    else if (isObj(v) && isObj(raw[k])) deepMerge(raw[k], v);
+    else raw[k] = v;
+  }
+  return full;
+}
+
+/** Ktoré sloty fyzicky obsahujú cievku: bit (jednotka × 4 + slot), len pre bežné AMS (id 0–7). */
+function existBit(amsRoot, unitId, trayId, trayCount) {
+  if (amsRoot.tray_exist_bits === undefined || trayCount > 4) return null;
+  const u = Number(unitId), t = Number(trayId);
+  if (!(u >= 0 && u <= 7) || !(t >= 0 && t <= 3)) return null;
+  const bits = parseInt(String(amsRoot.tray_exist_bits), 16);
+  if (!Number.isFinite(bits)) return null;
+  return Math.floor(bits / Math.pow(2, u * 4 + t)) % 2 === 1;
+}
+
 /** H2D a novšie posielajú teploty zbalené: dolných 16 bitov aktuálna, horných 16 cieľová. */
 function unpackTemp(v) {
   const n = num(v);
@@ -62,10 +133,15 @@ function summarize(raw) {
     humidity: u.humidity_raw !== undefined ? num(u.humidity_raw) : num(u.humidity),
     humidityIsLevel: u.humidity_raw === undefined,
     temp: num(u.temp),
-    trays: (Array.isArray(u.tray) ? u.tray : []).map(t => ({
+    trays: (Array.isArray(u.tray) ? u.tray : []).map((t, i, all) => {
+      const present = existBit(amsRoot, u.id, t.id, all.length);
+      // v slote je cievka, ale tlačiareň o nej nič nevie (bez RFID a nenastavená v tlačiarni)
+      const unknown = present === true && !t.tray_type;
+      return {
       id: String(t.id),
-      empty: !t.tray_type,
-      type: t.tray_type || '',
+      empty: present === false || (!t.tray_type && !unknown),
+      unknown,
+      type: present === false ? '' : (t.tray_type || ''),
       sub: t.tray_sub_brands || '',
       color: normalizeTrayColor(t.tray_color),
       colors: Array.isArray(t.cols) ? t.cols.map(normalizeTrayColor).filter(Boolean) : [],
@@ -75,7 +151,8 @@ function summarize(raw) {
       diameter: num(t.tray_diameter),
       tempMin: num(t.nozzle_temp_min), tempMax: num(t.nozzle_temp_max),
       profile: t.tray_info_idx || ''
-    }))
+      };
+    })
   }));
   const vt = p.vt_tray ? {
     id: '254', empty: !p.vt_tray.tray_type, type: p.vt_tray.tray_type || '', sub: p.vt_tray.tray_sub_brands || '',
@@ -147,6 +224,10 @@ class PrinterConnection extends EventEmitter {
     this.lastMessageAt = 0;
     this._pushTimer = null;
     this._watchdog = null;
+    this._amsTimer = null;
+    this._amsKey = '';
+    this.lastFullAt = 0;
+    this.lastPushAllAt = 0;
   }
 
   get id() { return this.cfg.id; }
@@ -201,7 +282,7 @@ class PrinterConnection extends EventEmitter {
   }
 
   disconnect() {
-    clearInterval(this._pushTimer); clearInterval(this._watchdog);
+    clearInterval(this._pushTimer); clearInterval(this._watchdog); clearTimeout(this._amsTimer);
     if (this.client) { try { this.client.end(true); } catch (e) { /* */ } }
     this.client = null;
     this._setStatus('disconnected');
@@ -223,7 +304,9 @@ class PrinterConnection extends EventEmitter {
         this.emit('commandResult', { command: cmd, result: msg.print.result, reason: msg.print.reason || msg.print.err_code || '' });
       }
       if (!cmd || cmd === 'push_status') {
-        deepMerge(this.raw.print, msg.print);
+        const full = mergeStatus(this.raw.print, msg.print);
+        if (full) this.lastFullAt = Date.now();
+        if (msg.print.ams) this._amsChanged(full);
         this.emit('update', summarize(this.raw), this.raw);
       }
     }
@@ -244,7 +327,40 @@ class PrinterConnection extends EventEmitter {
   }
 
   pushAll() {
-    return this.send({ pushing: { sequence_id: String(this.seq++), command: 'pushall', version: 1, push_target: 1 } });
+    const ok = this.send({ pushing: { sequence_id: String(this.seq++), command: 'pushall', version: 1, push_target: 1 } });
+    if (ok) this.lastPushAllAt = Date.now();
+    return ok;
+  }
+
+  /**
+   * Po vložení alebo vybratí cievky (zmena obsadených alebo prečítaných slotov) si o pár sekúnd
+   * vypýtame celý stav – aby sa prejavila nová farba aj vtedy, keď ju tlačiareň poslala len čiastočne.
+   * Najviac raz za minútu, aby to tlačiareň nespomaľovalo.
+   */
+  _amsChanged(full) {
+    const a = this.raw.print.ams || {};
+    const key = [a.tray_exist_bits, a.tray_read_done_bits, a.tray_is_bbl_bits].join('|');
+    if (key === this._amsKey) return;
+    const first = !this._amsKey;
+    this._amsKey = key;
+    if (full || first || this._amsTimer) return;
+    const wait = Math.max(4000, 60 * 1000 - (Date.now() - this.lastPushAllAt));
+    this._amsTimer = setTimeout(() => { this._amsTimer = null; if (this.status === 'connected') this.pushAll(); }, wait);
+  }
+
+  /** Vypýta celý stav a počká, či tlačiareň odpovie (Obnoviť). */
+  refresh(timeoutMs) {
+    const before = this.lastFullAt;
+    if (!this.pushAll()) return Promise.resolve({ ok: false, message: 'Tlačiareň nie je pripojená.' });
+    return new Promise(resolve => {
+      const started = Date.now();
+      const check = () => {
+        if (this.lastFullAt > before) return resolve({ ok: true, full: true });
+        if (Date.now() - started >= (timeoutMs || 10000)) return resolve({ ok: true, full: false });
+        setTimeout(check, 250);
+      };
+      check();
+    });
   }
 
   command(name, arg) {
@@ -266,7 +382,7 @@ class PrinterConnection extends EventEmitter {
   }
 
   snapshot() {
-    return { id: this.id, status: this.status, error: this.error, firmware: this.firmware || '', cloud: this.isCloud, state: summarize(this.raw), lastMessageAt: this.lastMessageAt };
+    return { id: this.id, status: this.status, error: this.error, firmware: this.firmware || '', cloud: this.isCloud, state: summarize(this.raw), lastMessageAt: this.lastMessageAt, lastFullAt: this.lastFullAt };
   }
 }
 
@@ -291,4 +407,4 @@ function testConnection(cfg, timeoutMs, deps) {
   });
 }
 
-module.exports = { PrinterConnection, summarize, deepMerge, testConnection, unpackTemp, hmsCode, mqttTarget };
+module.exports = { PrinterConnection, summarize, deepMerge, mergeStatus, testConnection, unpackTemp, hmsCode, mqttTarget };

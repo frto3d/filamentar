@@ -20,6 +20,9 @@ const { setupUpdater } = require('./updater');
 const mobileSync = require('../shared/mobilesync');
 const { buildOfflineHtml } = require('./offline-build');
 
+/** Ten istý HMS kód sa pripomenie najskôr po 6 hodinách. */
+const HMS_REPEAT_MS = 6 * 60 * 60 * 1000;
+
 const isMac = process.platform === 'darwin';
 
 // Dáta sú vždy v priečinku „Filamentár“, nech sa aplikácia volá akokoľvek
@@ -111,23 +114,35 @@ function startConnection(printer) {
     tracker.syncAms(cfg, state);
     const hmsKey = state.hms.map(h => h.code).join(',') + '|' + state.printError;
     if (hmsKey !== lastHms) {
-      if (state.hms.length && store.data.settings.notifyErrors) notify(`Upozornenie tlačiarne ${cfg.name || cfg.model}`, state.hms.map(h => 'HMS ' + h.code).join(', '));
       lastHms = hmsKey;
+      // ten istý kód najviac raz za 6 hodín (niektoré hlásenia sa objavujú a miznú dookola), bežné priebežné hlásenia vôbec
+      const now = Date.now();
+      const seen = store.data.runtime.hmsNotified = store.data.runtime.hmsNotified || {};
+      Object.keys(seen).forEach(k => { if (now - seen[k] > HMS_REPEAT_MS) delete seen[k]; });
+      const fresh = state.hms.map(h => models.hmsInfo(h.code)).filter(h => !h.routine && !seen[printer.id + '|' + h.code]);
+      if (fresh.length) {
+        fresh.forEach(h => { seen[printer.id + '|' + h.code] = now; log(cfg, `Hlásenie HMS ${h.code}${h.text ? ': ' + h.text : h.area ? ' (' + h.area + ')' : ''}`); });
+        store.save();
+        if (store.data.settings.notifyErrors) notify(`Upozornenie tlačiarne ${cfg.name || cfg.model}`, fresh.map(h => `HMS ${h.code}${h.text ? ' – ' + h.text : h.area ? ' (' + h.area + ')' : ''}`).join('\n'));
+      }
     }
-    const now = Date.now();
-    if (now - (lastSent.get(printer.id) || 0) > 400) {
-      lastSent.set(printer.id, now);
+    // do okna najviac 2,5× za sekundu – a posledná zmena vždy (aj keď prišla tesne po predošlej)
+    const push = () => {
+      lastSent.set(printer.id, Date.now());
       updateTrayTitle();
       const snap = conn.snapshot();
       send('printer:update', printer.id, snap, activeSummary(store.data.runtime.active[printer.id], snap.state));
-    }
+    };
+    const wait = 400 - (Date.now() - (lastSent.get(printer.id) || 0));
+    if (wait <= 0) push();
+    else if (!conn._uiTimer) conn._uiTimer = setTimeout(() => { conn._uiTimer = null; if (connections.get(printer.id) === conn) push(); }, wait);
   });
   conn.connect();
 }
 
 function stopConnection(id) {
   const c = connections.get(id);
-  if (c) { c.removeAllListeners(); c.disconnect(); connections.delete(id); }
+  if (c) { clearTimeout(c._uiTimer); c.removeAllListeners(); c.disconnect(); connections.delete(id); }
   stopCamera(id);
   send('printer:status', id, { status: 'disconnected', error: '' });
 }
@@ -493,6 +508,15 @@ function registerIpc() {
     const c = connections.get(id);
     if (!c || c.status !== 'connected') return { ok: false, message: 'Tlačiareň nie je pripojená.' };
     const p = store.get('printers', id);
+    if (name === 'refresh') {
+      // Obnoviť: vypýtať celý stav a povedať, či tlačiareň odpovedala
+      log(p || id, 'Žiadosť o celý stav tlačiarne.');
+      return c.refresh(10000).then(r => {
+        if (r.ok && !r.full) log(p || id, c.isCloud ? 'Tlačiareň do 10 s neposlala celý stav cez Bambu cloud.' : 'Tlačiareň do 10 s neposlala celý stav.');
+        if (r.ok && r.full) log(p || id, 'Tlačiareň poslala celý stav.');
+        return r;
+      });
+    }
     log(p || id, `Odoslaný príkaz: ${name}${arg !== undefined ? ' ' + arg : ''}`);
     return { ok: c.command(name, arg) };
   });

@@ -513,6 +513,7 @@ table.list td.num, table.list th.num { text-align: right; }
 .toast b { display: block; font-size: 14px; }
 .toast.good { border-left: 4px solid var(--good); }
 .toast.bad { border-left: 4px solid var(--bad); }
+.toast.warn { border-left: 4px solid var(--warn); }
 @keyframes toast-in { from { transform: translateY(8px); opacity: 0; } }
 
 /* ---------- SVG tlačiareň ---------- */
@@ -535,6 +536,7 @@ table.list td.num, table.list th.num { text-align: right; }
 .printer-svg .screen { fill: #24345e; stroke: #7c9cff; stroke-width: 1; }
 .printer-svg .obj-glow { fill: none; stroke-width: 5; opacity: .25; }
 .printer-svg .obj-outline { fill: none; stroke: rgba(0, 0, 0, .3); stroke-width: .8; }
+.printer-svg .slot-q { fill: #7c9cff; font: 700 12px system-ui, sans-serif; text-anchor: middle; }
 .printer-svg .obj-outline.light { stroke: rgba(255, 255, 255, .45); stroke-width: 1; }
 .printer-svg.failed .obj-outline { stroke: #ff6b6b; stroke-width: 2; stroke-dasharray: 3 2; }
 .printer-svg .ams-box { fill: #1c2430; stroke: #7c9cff; stroke-width: 1.5; }

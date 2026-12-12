@@ -152,7 +152,7 @@
     printerCommand: async (pid, name, arg) => {
       const s = sim[pid]; if (!s) return { ok: false, message: 'V náhľade nie je tlačiareň pripojená.' };
       if (name === 'pause') s.state = 'PAUSE'; if (name === 'resume') s.state = 'RUNNING'; if (name === 'stop') s.state = 'FAILED'; if (name === 'light') s.light = arg ? 'on' : 'off';
-      emit('printer:update', pid, simState(pid), null); return { ok: true };
+      emit('printer:update', pid, simState(pid), null); return name === 'refresh' ? { ok: true, full: true } : { ok: true };
     },
     printerTest: async () => ({ ok: false, message: 'V náhľade v prehliadači sa k tlačiarni pripojiť nedá – funguje to v desktopovej aplikácii.' }),
     printerSnapshots: async () => { const o = {}; data.printers.forEach(p => { o[p.id] = { snap: simState(p.id), logs: [{ t: Date.now() - 60000, text: 'Pripojené k tlačiarni (simulácia).' }], active: simActive(p.id) }; }); return o; },
