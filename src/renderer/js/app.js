@@ -107,7 +107,8 @@
     document.body.classList.add('platform-' + ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '').toLowerCase().replace(/^mac.*/, 'darwin').replace(/^win.*/, 'win32'));
     await FM.store.init();
     FM.applyTheme();
-    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', FM.applyTheme);
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (mq.addEventListener) mq.addEventListener('change', FM.applyTheme); else if (mq.addListener) mq.addListener(FM.applyTheme); // staršie Safari
     FM.store.on('data', kind => {
       if (kind === 'menu:import-backup') { FM.restoreBackup(); return; }
       const v = FM.views[current];
@@ -152,7 +153,9 @@
     }, 150));
     const hash = location.hash.replace('#', '');
     FM.go(FM.views[hash] ? hash : 'dashboard');
+    FM.started = true;
   }
 
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  const run = () => start().catch(err => { console.error(err); if (window.FMBootError) window.FMBootError(err); });
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', run); else run();
 })();

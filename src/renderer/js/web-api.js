@@ -96,6 +96,7 @@
     try { localStorage.removeItem(KEY_STORE); } catch (e) { /* */ }
     key = '';
     if (es) es.close();
+    FM.started = true; // spárovacia obrazovka je tiež platný stav, kontrola spustenia ju neprekryje
     const show = () => {
       document.body.innerHTML = `<div class="web-pair"><div class="web-pair-card">
         <div class="web-pair-logo">${FM.logoSvg ? FM.logoSvg(56) : ''}</div>

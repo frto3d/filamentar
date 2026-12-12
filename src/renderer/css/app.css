@@ -542,6 +542,13 @@ table.list td.num, table.list th.num { text-align: right; }
 .web-share .qr svg { width: 100%; height: 100%; display: block; }
 .web-share code { font-size: 13px; word-break: break-all; }
 
+.modal, .modal-body { min-width: 0; }
+
+/* dotykové obrazovky: písmo v poliach aspoň 16 px, inak iPhone pri ťuknutí priblíži stránku */
+@media (max-width: 820px), (pointer: coarse) {
+  .input, select.input, textarea.input, .input.sm { font-size: 16px; }
+  .input, select.input { height: 40px; }
+}
 @media (max-width: 1100px) {
   .app { grid-template-columns: 76px minmax(0, 1fr); }
   .sidebar { padding: 14px 6px 12px; }
@@ -556,7 +563,11 @@ table.list td.num, table.list th.num { text-align: right; }
   .cols.dash, .calc { grid-template-columns: minmax(0, 1fr); }
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
+@media (max-width: 900px) {
+  .printer-layout { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 820px) {
+  table.list { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .grid3 { grid-template-columns: 1fr 1fr; }
   .span3 { grid-column: 1 / -1; }
   .kpis, .statgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -577,6 +588,22 @@ table.list td.num, table.list th.num { text-align: right; }
   .nav button { padding: 6px 4px; font-size: 10px; min-width: 56px; }
   .grid3, .grid2 { grid-template-columns: minmax(0, 1fr); }
   .span2 { grid-column: 1 / -1; }
+  .sidebar > .note { display: none; }
+  .split { flex-wrap: wrap; }
+  .split > .row, .panel-head > .row { flex-wrap: wrap; }
+  .hero { grid-template-columns: minmax(0, 1fr) !important; }
+  .camera-box { min-height: 180px; }
+  .fil-row { grid-template-columns: minmax(0, 1fr) 36px; }
+  .fil-row > .row { grid-column: 1 / -1; flex-wrap: wrap; }
+  .fil-row .spool-picker { flex: 1 1 100%; }
+  .fil-row > .row > select.input { flex: 1; width: auto !important; }
+  .extra-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; }
+  .extra-row > :first-child { grid-column: 1 / -1; }
+  .lib-colors-head .search.sm { max-width: none; }
+  .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .modal-foot { flex-wrap: wrap; position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); }
+  .modal-foot .btn { flex: 1 1 auto; justify-content: center; }
+  .modal-foot .left { flex-basis: 100%; margin-right: 0; order: 3; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .topbar { padding: 12px 14px 8px; }
   .topbar h1 { font-size: 24px; }

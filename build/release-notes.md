@@ -1,7 +1,5 @@
-## Novinky vo verzii 1.7.0
+## Novinky vo verzii 1.7.1
 
-- Prístup z tabletu a mobilu. Filamentár otvoríš v prehliadači na iPade, Androide alebo mobile v domácej Wi-Fi a pridávaš cievky, pozeráš sklad, tlačiarne aj kalkulačku. Zapneš ho v Nastaveniach → Prístup z tabletu a mobilu a tablet spáruješ naskenovaním QR kódu.
-- Dáta zostávajú v počítači a zmeny sa hneď prejavia na všetkých zariadeniach.
-- Pripojiť sa dá len z domácej siete a len s prístupovým kľúčom z QR kódu. Tlačidlom „Nový kľúč“ odpojíš všetky zariadenia.
-- Rozhranie sa prispôsobí tabletu (úzky panel s ikonami) aj mobilu (lišta dole).
-- Opravené: graf nákladov na Prehľade sa bez histórie tlačí kreslil mimo svojho panela.
+- Lepšie rozhranie na mobile: tlačiarne sú pod sebou, okno novej cievky sa zmestí na šírku a tlačidlá Zrušiť a Pridať zostávajú dole. Kalkulačka má polia filamentu pod sebou a tabuľky v Histórii a Nastaveniach sa posúvajú do strany.
+- iPhone už pri ťuknutí do poľa nepribližuje stránku.
+- Keď sa Filamentár v prehliadači tabletu nespustí, namiesto bielej stránky ukáže, čo sa stalo, aj s verziou prehliadača.
