@@ -38,7 +38,7 @@ Prechod zo staršej verzie: raz si stiahni `Filamentar-Setup-x.y.z.exe` zo strá
 
 Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. Filamentár novú verziu oznámi a otvorí stránku na stiahnutie.
 
-**Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md`, potom commit a značku `vX.Y.Z` (napr. `git tag v1.2.1 && git push --tags`). GitHub Actions spustí testy, zostaví inštalačky a zverejní ich.
+**Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md` a nahraj zmenu do vetvy `main`. GitHub Actions spozná nové číslo verzie, spustí testy, zostaví inštalačky a zverejní ich v Releases. Bežné zmeny bez nového čísla verzie nič nevydávajú.
 
 ## Spustenie
 
@@ -55,7 +55,7 @@ Potrebuješ [Node.js LTS](https://nodejs.org) (jednorazovo).
 3. Aplikáciu do priečinka Aplikácie vytvoríš cez `Vytvorit-aplikaciu-Mac.command`. V `dist` vznikne `.dmg` pre tvoj Mac.
 4. Ak si `.dmg` stiahol z iného počítača a macOS hlási „poškodená aplikácia“, spusti v Termináli `xattr -cr /Applications/Filamentár.app`.
 
-**Inštalačky cez GitHub:** v záložke Actions sa workflow „Vydanie novej verzie“ spustí sám pri značke `v…`. Zostaví inštalačky pre Windows aj macOS a zverejní ich v Releases.
+**Inštalačky cez GitHub:** pri každom novom čísle verzie vo vetve `main` sa workflow „Vydanie novej verzie“ spustí sám. Zostaví inštalačky pre Windows aj macOS a zverejní ich v Releases.
 
 Z príkazového riadku: `npm install`, potom `npm start`. Inštalačky vytvoríš cez `npm run dist:win` alebo `npm run dist:mac`.
 
