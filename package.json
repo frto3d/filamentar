@@ -1,7 +1,7 @@
 {
   "name": "filamentar",
-  "productName": "F",
-  "version": "1.4.0",
+  "productName": "Filamentár",
+  "version": "1.4.1",
   "description": "Náklady na 3D tlač, sklad filamentov a živé napojenie na Bambu Lab tlačiarne",
   "main": "src/main/main.js",
   "author": "FRTO3D",
@@ -32,7 +32,7 @@
   },
   "build": {
     "appId": "sk.filamentar.app",
-    "productName": "F",
+    "productName": "Filamentár",
     "copyright": "Copyright © 2026 FRTO3D. Všetky práva vyhradené.",
     "directories": {
       "buildResources": "build",
@@ -58,12 +58,12 @@
       "oneClick": false,
       "perMachine": false,
       "allowToChangeInstallationDirectory": true,
-      "artifactName": "F-Setup-${version}.${ext}",
-      "shortcutName": "F",
+      "artifactName": "Filamentar-Setup-${version}.${ext}",
+      "shortcutName": "Filamentár",
       "createDesktopShortcut": true
     },
     "portable": {
-      "artifactName": "F-${version}-prenosna.${ext}"
+      "artifactName": "Filamentar-${version}-prenosna.${ext}"
     },
     "mac": {
       "target": [
@@ -84,11 +84,11 @@
       ],
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
-      "artifactName": "F-${version}-${arch}.${ext}",
+      "artifactName": "Filamentar-${version}-${arch}.${ext}",
       "identity": null
     },
     "dmg": {
-      "title": "F ${version}"
+      "title": "Filamentár ${version}"
     },
     "linux": {
       "target": [
@@ -96,7 +96,7 @@
       ],
       "category": "Utility",
       "executableName": "filamentar",
-      "artifactName": "F-${version}.${ext}"
+      "artifactName": "Filamentar-${version}.${ext}"
     },
     "publish": [
       {

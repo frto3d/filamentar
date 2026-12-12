@@ -1,5 +1,5 @@
-## Novinky vo verzii 1.4.0
+## Novinky vo verzii 1.4.1
 
-- Aplikácia sa volá **F** a má nové logo: čierne F s oranžovým pásikom.
-- Všetky tvoje dáta, tlačiarne a prihlásenie zostávajú. Aplikácia ich berie z pôvodného priečinka.
+- Nové logo: čierne F s oranžovým pásikom, ktorý sa do strán stráca do čiernej.
+- Aplikácia sa ďalej volá Filamentár. Ak sa ti na chvíľu nainštalovala verzia 1.4.0 s názvom F, táto verzia vráti pôvodný názov. Dáta zostávajú.
 - Autor v údajoch aplikácie: FRTO3D.

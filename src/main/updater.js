@@ -74,7 +74,7 @@ function setupUpdater({ send, notify, beforeInstall, getToken, saveToken }) {
   autoUpdater.on('download-progress', p => emit({ state: 'downloading', percent: Math.round(p.percent || 0) }));
   autoUpdater.on('update-downloaded', info => {
     emit({ state: 'ready', version: info.version, percent: 100, notes: notesText(info.releaseNotes) || state.notes });
-    notify('Nová verzia aplikácie F je pripravená', `Verzia ${info.version} sa nainštaluje po reštarte aplikácie.`);
+    notify('Nová verzia Filamentára je pripravená', `Verzia ${info.version} sa nainštaluje po reštarte aplikácie.`);
   });
   autoUpdater.on('error', err => emit({ state: 'error', error: humanize(err, hasToken()), checkedAt: Date.now() }));
 

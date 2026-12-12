@@ -257,7 +257,7 @@
     return `<div class="hbars">${data.map(d => `<div class="hbar"><span class="row" style="gap:6px">${d.color ? `<span class="dot" style="background:${d.color}"></span>` : ''}${U.esc(d.label)}</span><div class="track"><div class="fill" style="width:${(d.value / max * 100).toFixed(1)}%"></div></div><span class="v">${U.esc(opts.fmt ? opts.fmt(d.value) : d.value)}</span></div>`).join('')}</div>`;
   };
 
-  /** Logo „F“: čierny štvorec, biele F a oranžový pásik, ktorý sa do strán stráca do čiernej. */
+  /** Logo Filamentára: čierny štvorec, biele F a oranžový pásik, ktorý sa do strán stráca do čiernej. */
   FM.logoSvg = (size) => {
     const id = 'lg' + Math.random().toString(36).slice(2, 7);
     return `<svg width="${size || 40}" height="${size || 40}" viewBox="0 0 1024 1024" aria-hidden="true">

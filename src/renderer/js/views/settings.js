@@ -87,7 +87,7 @@
             ${window.api.isDesktop ? `<button class="btn" data-folder>${FM.icons.folder}Otvoriť priečinok s dátami</button>` : ''}
             ${hasDemo ? `<button class="btn danger" data-clear-demo>${FM.icons.trash}Odstrániť ukážkové dáta</button>` : ''}
           </div>
-          <p class="muted tiny section-gap">F ${U.esc(app.version || '')}. Copyright © 2026 FRTO3D. Príkon tlačiarní podľa Bambu Lab Wiki, protokol tlačiarní podľa komunitnej dokumentácie OpenBambuAPI.</p>
+          <p class="muted tiny section-gap">Filamentár ${U.esc(app.version || '')}. Copyright © 2026 FRTO3D. Príkon tlačiarní podľa Bambu Lab Wiki, protokol tlačiarní podľa komunitnej dokumentácie OpenBambuAPI.</p>
         </div>
       </div>`;
       this.bind(root);
@@ -115,7 +115,7 @@
             <p class="small muted">Treba ho len vtedy, keď je repozitár s aplikáciou súkromný. Kľúč vie aktualizácie iba čítať. Uloží sa zašifrovaný v tomto počítači a do zálohy sa nedostane.</p>
             <ol class="small" style="margin:0;padding-left:20px">
               <li>Na github.com klikni na svoju ikonu → Settings → Developer settings → Personal access tokens → <b>Fine-grained tokens</b> → Generate new token.</li>
-              <li>Názov napr. „F aktualizácie“, platnosť 1 rok, Repository access: <b>Only select repositories</b> → <b>filamentar</b>.</li>
+              <li>Názov napr. „Filamentár aktualizácie“, platnosť 1 rok, Repository access: <b>Only select repositories</b> → <b>filamentar</b>.</li>
               <li>Permissions → Repository permissions → <b>Contents: Read-only</b>. Nič iné nepridávaj.</li>
               <li>Generate token, skopíruj ho (začína sa <code>github_pat_</code>) a vlož ho sem.</li>
             </ol>
@@ -175,11 +175,11 @@
   };
 
   FM.restoreBackup = async () => {
-    const f = await window.api.openFile({ title: 'Vyber zálohu aplikácie F', filters: [{ name: 'Záloha', extensions: ['json'] }] });
+    const f = await window.api.openFile({ title: 'Vyber zálohu Filamentára', filters: [{ name: 'Záloha', extensions: ['json'] }] });
     if (!f) return;
     let data;
     try { data = JSON.parse(new TextDecoder().decode(f.data)); } catch (e) { U.toast('Súbor nie je platná záloha', '', 'bad'); return; }
-    if (!Array.isArray(data.spools) || !Array.isArray(data.jobs)) { U.toast('Súbor nie je záloha aplikácie F', '', 'bad'); return; }
+    if (!Array.isArray(data.spools) || !Array.isArray(data.jobs)) { U.toast('Súbor nie je záloha Filamentára', '', 'bad'); return; }
     if (!(await U.confirm(`Obnoviť zálohu? Nahradí sa ${data.spools.length} cievok, ${data.jobs.length} záznamov a ${(data.printers || []).length} tlačiarní. Aktuálne dáta sa prepíšu.`, { danger: true, okLabel: 'Obnoviť' }))) return;
     await window.api.replaceData(data);
     U.toast('Záloha obnovená', '', 'good');

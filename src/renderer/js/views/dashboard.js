@@ -110,7 +110,7 @@
     return `<div class="welcome">
       <div class="welcome-hero">
         <div><h1>Koľko ťa naozaj stojí každá tlač</h1>
-          <p>F sčíta filament, elektrinu, opotrebenie tlačiarne aj tvoj čas, sleduje zásoby cievok a ukáže, čo práve robia tvoje Bambu Lab tlačiarne.</p>
+          <p>Filamentár sčíta filament, elektrinu, opotrebenie tlačiarne aj tvoj čas, sleduje zásoby cievok a ukáže, čo práve robia tvoje Bambu Lab tlačiarne.</p>
           <div class="row" style="margin-top:14px"><button class="btn" data-demo>${FM.icons.box}Vyskúšať s ukážkovými dátami</button></div></div>
         <div class="printer-stage" style="border:1px solid var(--line);border-radius:12px">${FM.printerSvg('P1S', { gcodeState: 'RUNNING', percent: 55, color: '#F27A1A', nozzle: { cur: 220 }, ams: [{ id: '0', trays: [{ id: '0', color: '#1B1B1D', remain: 70 }, { id: '1', color: '#F4F4F1', remain: 90 }, { id: '2', color: '#F27A1A', remain: 40 }, { id: '3', color: '#1F5FC4', remain: 100 }] }], trayNow: '2' }, {})}</div>
       </div>
