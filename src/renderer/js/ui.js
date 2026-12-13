@@ -40,7 +40,8 @@
       const g = Number(u.id) * 4 + Number(t.id);
       if (String(g) === String(now) && t.color) return t.color;
     }
-    if (now === '254' && st.vt && st.vt.color) return st.vt.color;
+    // externá cievka: keď sa z nej tlačí, alebo tlačiareň AMS nemá (napr. A1 mini s cievkou na držiaku)
+    if (st.vt && !st.vt.empty && st.vt.color && (now === '254' || !(st.ams && st.ams.length))) return st.vt.color;
     return null;
   };
 
@@ -70,6 +71,7 @@
     const st = (snap && snap.state) || {};
     return [snap && snap.status, st.gcodeState, Math.floor((st.percent || 0)), st.layer, st.light, st.trayNow,
       (st.ams || []).map(u => u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType,
+      st.vt && !st.vt.empty ? (st.vt.color || '') + (st.vt.remain || '') : '',
       ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(',')].join(';');
   };
 

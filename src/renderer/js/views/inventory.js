@@ -117,7 +117,7 @@
         brand: (a, b) => String(a.brand || '\uffff').localeCompare(String(b.brand || '\uffff'), 'sk') || M.productName(a.material, a.subtype).localeCompare(M.productName(b.material, b.subtype), 'sk') || String(a.colorName || '').localeCompare(String(b.colorName || ''), 'sk'),
         remaining: (a, b) => a.remaining - b.remaining,
         // farebný kruh (červená → oranžová → … → fialová), potom biela, sivé a čierna; rovnaká farba spolu podľa materiálu
-        color: (a, b) => hue(a.colorHex) - hue(b.colorHex) || String(a.material).localeCompare(String(b.material), 'sk') || String(a.code).localeCompare(String(b.code)),
+        color: (a, b) => M.colorRank(a.colorHex) - M.colorRank(b.colorHex) || String(a.material).localeCompare(String(b.material), 'sk') || String(a.code).localeCompare(String(b.code)),
         recent: (a, b) => String(b.created || '').localeCompare(String(a.created || '')),
         code: (a, b) => String(a.code).localeCompare(b.code)
       };
@@ -551,15 +551,6 @@
     return out.sort((a, b) => (a.days === null ? 9999 : a.days) - (b.days === null ? 9999 : b.days) || a.spool.remaining - b.spool.remaining);
   }
   V.suggestions = suggestions;
-
-  function hue(hex) {
-    const [r, g, b] = U.hexToRgb(hex).map(x => x / 255);
-    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-    if (d < 0.08) return 400 + (1 - max) * 100; // sivé a neutrálne na koniec, od svetlých
-    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    // posun o 20°: tmavočervené a karmínové (340–360°) patria na začiatok k červeným, nie za fialové
-    return (h * 60 + 360 + 20) % 360;
-  }
 
   function spoolCard(s, low, rates) {
     const frac = s.netWeight ? Math.min(1, s.remaining / s.netWeight) : 0;

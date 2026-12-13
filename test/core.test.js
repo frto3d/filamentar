@@ -369,6 +369,43 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     clearTimeout(tr.slotTimers.get(printer.id));
   });
 
+  await test('Sklad podľa farby: ružové spolu za fialovými, neutrálne na konci', () => {
+    const cols = [['Pink', '#F55A74'], ['Red', '#C12E1F'], ['Sakura Pink', '#E8AFCF'], ['Purple', '#5E43B7'], ['Hot Pink', '#F5547C'], ['Ružová', '#F7ADA6'], ['Magenta', '#EC008C'],
+      ['Orange', '#FF6A13'], ['Black', '#000000'], ['White', '#FFFFFF'], ['Blue', '#0A2989'], ['Crimson', '#DC143C'], ['Green', '#00AE42'], ['Grey', '#8E9089']];
+    const order = cols.slice().sort((a, b) => models.colorRank(a[1]) - models.colorRank(b[1])).map(x => x[0]);
+    assert.deepStrictEqual(order, ['Crimson', 'Red', 'Orange', 'Green', 'Blue', 'Purple', 'Magenta', 'Sakura Pink', 'Hot Pink', 'Pink', 'Ružová', 'White', 'Grey', 'Black']);
+  });
+
+  await test('externá cievka: vir_slot (novší firmvér) aj vt_tray, priebežná zmena', () => {
+    const { summarize, mergeStatus } = require('../src/main/bambu');
+    const raw = { print: {} };
+    mergeStatus(raw.print, { msg: 0, vir_slot: [{ id: '255', tray_type: 'PLA', tray_color: 'F55A74FF', remain: -1 }, { id: '254', tray_type: '', tray_color: '00000000' }] });
+    let vt = summarize(raw).vt;
+    assert.strictEqual(vt.empty, false); assert.strictEqual(vt.color, '#F55A74');
+    mergeStatus(raw.print, { msg: 1, vir_slot: [{ id: '255', tray_color: '00AE42FF' }] });
+    vt = summarize(raw).vt;
+    assert.strictEqual(vt.color, '#00AE42'); assert.strictEqual(vt.type, 'PLA');
+    assert.strictEqual(summarize({ print: { vt_tray: { id: '254', tray_type: 'PETG', tray_color: '112233FF' } } }).vt.color, '#112233');
+  });
+
+  await test('A1 mini bez AMS: spotreba na externú cievku, aj keď farba v projekte je iná', async () => {
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1 mini'), { name: 'Malá', connection: 'cloud', serial: 'M1' }));
+    const ext = store.upsert('spools', { code: 'F-030', material: 'PLA', colorHex: '#F55A74', remaining: 500, status: 'active', ams: { printerId: printer.id, unit: 'ext', tray: '254' } });
+    const tr = new JobTracker({ store, notify: () => {}, log: () => {}, readPlug: async () => null,
+      fetchCloudInfo: async () => ({ taskId: 1, weightG: 12, timeS: 600, filaments: [{ type: 'PLA', color: '#00FF00', usedG: 12, unit: null, tray: null }] }), fetchImage: async () => null });
+    const st = gs => ({ gcodeState: gs, percent: gs === 'FINISH' ? 100 : 40, subtaskName: 'Háčik', trayNow: '255', ams: [], vt: { id: '254', empty: false, type: 'PLA', color: '#F55A74', remain: -1 } });
+    await tr.handleUpdate(printer, st('IDLE'));
+    await tr.handleUpdate(printer, st('RUNNING'));
+    await tr.handleUpdate(printer, st('FINISH'));
+    const job = store.data.jobs[0];
+    assert.strictEqual(job.filaments[0].spoolId, ext.id);
+    assert.strictEqual(job.filaments[0].colorHex, '#F55A74');
+    assert.strictEqual(store.get('spools', ext.id).remaining, 488);
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

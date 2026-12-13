@@ -110,6 +110,23 @@
     return { code: c, area, text, routine: HMS_ROUTINE.includes(c) };
   }
 
+  /**
+   * Poradie farieb v Sklade: červené → oranžové a hnedé → žlté → zelené → modré → fialové → ružové,
+   * potom biela, sivé a čierna. Ružové (aj „pink“, magenta, sakura) sú spolu, hoci tónom ležia
+   * raz pri červenej a raz pri fialovej – oddelí ich svetlosť (overené na farbách z knižnice).
+   */
+  function colorRank(hex) {
+    const n = parseInt(String(hex || '#999999').replace('#', '').slice(0, 6), 16) || 0;
+    const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, L = (max + min) / 2;
+    if (d < 0.08) return 3000 + (1 - max) * 100; // biela → sivé → čierna
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (h * 60 + 360) % 360;
+    const pink = ((h >= 342 || h < 15) && L >= 0.64) || (h >= 320 && h < 342 && L >= 0.36);
+    if (pink) return 2000 + (h - 320 + 360) % 360 + (1 - L) / 10;
+    return 1000 + (h + 18) % 360 + (1 - L) / 10;
+  }
+
   /** Vzdialenosť dvoch farieb (RGB, 0–441). */
   function colorDistance(a, b) {
     const rgb = h => { const n = parseInt(String(h || '#999999').replace('#', '').slice(0, 6), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
@@ -273,7 +290,7 @@
   }
 
   return {
-    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, BRANDS, SUBTYPES, COLOR_PRESETS,
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
   };

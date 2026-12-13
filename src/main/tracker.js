@@ -239,7 +239,10 @@ class JobTracker {
       const seen = Object.keys(act.trayTime || {});
       const candidates = (usedTrays.length ? usedTrays : Object.keys(act.trayInfo)).map(k => ({ key: k, info: act.trayInfo[k] || trays[k] })).filter(c => c.info);
       const taken = new Set();
-      const single = act.slice.filaments.length === 1 && usedTrays.length === 1;
+      // jeden filament a tlačilo sa z jedného slotu – alebo tlačiareň iný ani nemá (napr. len externá cievka bez AMS)
+      const known = Object.keys(act.trayInfo);
+      const onlyKey = usedTrays.length === 1 ? usedTrays[0] : (!usedTrays.length && known.length === 1 ? known[0] : null);
+      const single = act.slice.filaments.length === 1 && !!onlyKey;
       const entry = (f, key, info) => {
         const spool = info ? this.matchSpoolForTray(printer.id, info) : null;
         // farba v Histórii: skutočná cievka (zo skladu, inak čo hlásil slot), nie farba z projektu
@@ -247,7 +250,7 @@ class JobTracker {
       };
       filaments = act.slice.filaments.map(f => {
         // jeden filament a tlačiareň tlačila len z jedného slotu: ten platí
-        if (single) { taken.add(usedTrays[0]); return entry(f, usedTrays[0], act.trayInfo[usedTrays[0]] || trays[usedTrays[0]]); }
+        if (single) { taken.add(onlyKey); return entry(f, onlyKey, act.trayInfo[onlyKey] || trays[onlyKey]); }
         // cloud uvádza slot AMS – platí, ak sa z neho naozaj tlačilo (alebo nevieme, z ktorých sa tlačilo)
         const key = f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null ? slotKey(f.unit, f.tray) : null;
         if (key && (!seen.length || seen.includes(key))) {

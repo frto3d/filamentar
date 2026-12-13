@@ -93,6 +93,24 @@
   // Tmavá dielňa: ilustrácia je vždy na tmavom pozadí (svietiace obrysy, svetlo v komore, žiara trysky)
   const DK = { line: '#7c9cff', box: '#1c2430', body: '#151b24', deep: '#10151d', edge: '#2c3747', plate: '#3a4557', heat: '#ff8a3d', screen: '#24345e' };
 
+  /** Jedna cievka (slot AMS alebo externá cievka na držiaku). */
+  function spoolDisk(cx, cy, t, active) {
+    if (!t || t.empty) return `<circle class="slot-empty" cx="${cx}" cy="${cy}" r="13"/>`;
+    if (t.unknown) return `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/><text class="slot-q" x="${cx}" y="${cy + 4}">?</text>`;
+    const frac = t.remain >= 0 ? t.remain / 100 : 0.75;
+    const rr = 4 + 9 * Math.sqrt(frac);
+    let s = `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/>`;
+    // tmavý filament (čierny, tmavosivý) dostane svetlý okraj, aby nezanikol na tmavom pozadí
+    s += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="${t.color || '#aaaaaa'}"${U.luma(t.color || '#aaa') < 0.2 ? ' stroke="rgba(255,255,255,.3)" stroke-width="1"' : ''}/>`;
+    if (active) {
+      const k = Math.max(1.5, Math.min(5, rr - 4));
+      s += `<circle class="act-ring" cx="${cx}" cy="${cy}" r="14.6"/>`;
+      // aktívna cievka sa pri tlači točí
+      s += `<g class="spin" style="transform-origin:${cx}px ${cy}px"><path d="M${cx} ${cy - 3.2}v-${k.toFixed(1)}M${(cx + 2.8).toFixed(2)} ${cy + 1.6}l${(k * 0.87).toFixed(2)} ${(k * 0.5).toFixed(2)}M${(cx - 2.8).toFixed(2)} ${cy + 1.6}l-${(k * 0.87).toFixed(2)} ${(k * 0.5).toFixed(2)}" stroke="${U.luma(t.color || '#aaa') > 0.6 ? '#6f7b8d' : 'rgba(255,255,255,.55)'}" stroke-width="1.4" stroke-linecap="round"/></g>`;
+    }
+    return s + `<circle class="hub" cx="${cx}" cy="${cy}" r="3"/>`;
+  }
+
   function amsRow(trays, x, y, w, trayNow) {
     const n = 4, gap = 6;
     const cw = (w - gap * (n + 1)) / n;
@@ -100,20 +118,8 @@
     for (let i = 0; i < n; i++) {
       const t = trays[i] || { empty: true };
       const cx = +(x + gap + i * (cw + gap) + cw / 2).toFixed(2), cy = y + 17;
-      const frac = t.empty ? 0 : (t.remain >= 0 ? t.remain / 100 : 0.75);
-      const rr = 4 + 9 * Math.sqrt(frac);
       const active = !t.empty && trayNow !== null && trayNow !== undefined && String(t.global) === String(trayNow);
-      if (t.empty) { s += `<circle class="slot-empty" cx="${cx}" cy="${cy}" r="13"/>`; continue; }
-      if (t.unknown) { s += `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/><text class="slot-q" x="${cx}" y="${cy + 4}">?</text>`; continue; }
-      s += `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/>`;
-      // tmavý filament (čierny, tmavosivý) dostane svetlý okraj, aby nezanikol na tmavom pozadí
-      s += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="${t.color || '#aaaaaa'}"${U.luma(t.color || '#aaa') < 0.2 ? ' stroke="rgba(255,255,255,.3)" stroke-width="1"' : ''}/>`;
-      if (active) {
-        s += `<circle class="act-ring" cx="${cx}" cy="${cy}" r="14.6"/>`;
-        // aktívna cievka sa pri tlači točí
-        s += `<g class="spin" style="transform-origin:${cx}px ${cy}px"><path d="M${cx} ${cy - 3.2}v-${Math.min(5, rr - 4).toFixed(1)}M${(cx + 2.8).toFixed(2)} ${cy + 1.6}l${(Math.min(5, rr - 4) * 0.87).toFixed(2)} ${(Math.min(5, rr - 4) * 0.5).toFixed(2)}M${(cx - 2.8).toFixed(2)} ${cy + 1.6}l-${(Math.min(5, rr - 4) * 0.87).toFixed(2)} ${(Math.min(5, rr - 4) * 0.5).toFixed(2)}" stroke="${U.luma(t.color || '#aaa') > 0.6 ? '#6f7b8d' : 'rgba(255,255,255,.55)'}" stroke-width="1.4" stroke-linecap="round"/></g>`;
-      }
-      s += `<circle class="hub" cx="${cx}" cy="${cy}" r="3"/>`;
+      s += spoolDisk(cx, cy, t, active);
     }
     return s;
   }
@@ -163,7 +169,10 @@
     const ams = (st.ams || [])[0];
     if (ams) ams.trays.forEach(t => trays.push(Object.assign({ global: Number(ams.id) * 4 + Number(t.id) }, t)));
     const hasAms = opts.ams !== false && (ams || (opts.amsType && opts.amsType !== 'none'));
-    const top = hasAms ? 44 : 4;
+    // tlačiareň bez AMS s externou cievkou na držiaku (napr. A1 mini): cievka vo farbe filamentu nad tlačiarňou
+    const ext = !hasAms && opts.ams !== false && st.vt && !st.vt.empty ? st.vt : null;
+    const extActive = !!ext && (running || paused);
+    const top = hasAms ? 44 : ext ? 34 : 4;
     const id = 'c' + Math.random().toString(36).slice(2, 8);
     const head = (x, y, w, h, tipY, dual) => `
         <ellipse class="glow" cx="${dual ? 110 : 120}" cy="${tipY + 1}" rx="9" ry="3.5"/>
@@ -185,6 +194,7 @@
       return `<svg class="${cls}" viewBox="0 0 240 ${top + 206}" role="img" aria-label="Tlačiareň ${U.esc(model)}">
         <defs><clipPath id="${id}"><rect x="0" y="${bedY - objH}" width="240" height="${objH + 1}"/></clipPath></defs>
         ${hasAms ? amsRow(trays, 40, 4, 160, st.trayNow) : ''}
+        ${ext ? `<path class="thin" d="M${leftX + 2} ${top - 2}V${top + 4}"/>${spoolDisk(leftX + 2, top - 16, ext, extActive)}` : ''}
         <rect class="frame" x="${leftX - 12}" y="${baseY}" width="${rightX - leftX + 24}" height="22" rx="6"/>
         <rect class="screen" x="${rightX - 30}" y="${baseY + 6}" width="26" height="10" rx="2"/>
         <rect class="frame" x="${leftX - 4}" y="${top + 4}" width="12" height="${baseY - top - 4}" rx="3"/>
@@ -214,6 +224,7 @@
       <defs><clipPath id="${id}"><rect x="0" y="${bedY - objH}" width="240" height="${objH + 1}"/></clipPath>
         <radialGradient id="${gid}" cx="120" cy="${top + 22}" r="${W * 0.6}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd27a" stop-opacity=".34"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs>
       ${hasAms ? amsRow(trays, X0 + 18, 4, W - 36, st.trayNow) : ''}
+      ${ext ? `<path class="thin" d="M${X0 + W - 30} ${top - 2}V${top}"/>${spoolDisk(X0 + W - 30, top - 16, ext, extActive)}` : ''}
       <rect class="frame" x="${X0}" y="${top}" width="${W}" height="${H}" rx="9"/>
       ${openTop ? '' : `<path class="thin" d="M${X0 + 6} ${top + 12}h${W - 12}"/>`}
       <rect class="glass" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5"/>

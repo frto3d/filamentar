@@ -75,6 +75,14 @@ function mergeStatus(raw, p) {
     const v = p[k];
     if (k === 'ams' && isObj(v) && !full && isObj(raw.ams)) mergeAms(raw.ams, v);
     else if (k === 'vt_tray' && isObj(v) && !full) raw.vt_tray = mergeTray(isObj(raw.vt_tray) ? raw.vt_tray : null, v);
+    else if (k === 'vir_slot' && Array.isArray(v) && !full && Array.isArray(raw.vir_slot)) {
+      // priebežná zmena externých cievok: zlúčiť podľa id
+      v.forEach(x => {
+        if (!isObj(x) || x.id === undefined) return;
+        const i = raw.vir_slot.findIndex(y => isObj(y) && String(y.id) === String(x.id));
+        if (i >= 0) raw.vir_slot[i] = mergeTray(raw.vir_slot[i], x); else raw.vir_slot.push(x);
+      });
+    }
     else if (isObj(v) && isObj(raw[k])) deepMerge(raw[k], v);
     else raw[k] = v;
   }
@@ -154,9 +162,15 @@ function summarize(raw) {
       };
     })
   }));
-  const vt = p.vt_tray ? {
-    id: '254', empty: !p.vt_tray.tray_type, type: p.vt_tray.tray_type || '', sub: p.vt_tray.tray_sub_brands || '',
-    color: normalizeTrayColor(p.vt_tray.tray_color), remain: num(p.vt_tray.remain), uid: '', weight: num(p.vt_tray.tray_weight)
+  // externá cievka: starší firmvér posiela vt_tray, novší vir_slot (id 255 – hlavná, 254 – druhá pri dvoch tryskách)
+  let ext = null;
+  if (Array.isArray(p.vir_slot) && p.vir_slot.length) {
+    const vs = p.vir_slot.filter(isObj);
+    ext = vs.find(x => String(x.id) === '255' && x.tray_type) || vs.find(x => String(x.id) === '254' && x.tray_type) || vs.find(x => x.tray_type) || vs.find(x => String(x.id) === '255') || vs[0] || null;
+  } else if (isObj(p.vt_tray)) ext = p.vt_tray;
+  const vt = ext ? {
+    id: '254', empty: !ext.tray_type, type: ext.tray_type || '', sub: ext.tray_sub_brands || '',
+    color: normalizeTrayColor(ext.tray_color), remain: num(ext.remain), uid: '', weight: num(ext.tray_weight)
   } : null;
 
   const lights = Array.isArray(p.lights_report) ? p.lights_report : [];
