@@ -436,6 +436,25 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(store.data.jobs.find(j => j !== job && j.colorBands), undefined);
   });
 
+  await test('údržba podľa hodín: blíži sa, je čas, po „Hotovo“ znova o interval; vyššia životnosť P1S/X1C', () => {
+    assert.strictEqual(models.modelProfile('P1S').lifetimeHours, 8000);
+    assert.strictEqual(models.modelProfile('X1C').lifetimeHours, 8000);
+    assert.strictEqual(models.modelProfile('A1 mini').lifetimeHours, 4000);
+    const at = (model, h, maintenance) => Object.fromEntries(calc.maintenancePlan({ model, maintenance }, h).map(t => [t.key, t]));
+    let m = at('A1', 190);
+    assert.strictEqual(m.axes.status, 'soon'); assert.strictEqual(m.axes.due, 200); assert.strictEqual(m.axes.left, 10);
+    assert.ok(/lineárne vedenia/.test(m.axes.text));
+    m = at('A1', 205); assert.strictEqual(m.axes.status, 'due');
+    m = at('A1', 205, { axes: { hours: 205 } }); assert.strictEqual(m.axes.status, 'ok'); assert.strictEqual(m.axes.due, 405);
+    m = at('P1S', 4600);
+    assert.strictEqual(m.hotend.status, 'due', 'opotrebenie dielu sa ukáže aj keď je prekročené');
+    assert.strictEqual(m.belts.status, 'soon'); assert.strictEqual(m.belts.due, 4700);
+    assert.ok(/uhlíkové tyče/.test(m.axes.text));
+    m = at('P1S', 5600, { belts: { hours: 4800 }, hotend: { hours: 3100 } });
+    assert.strictEqual(m.belts.due, 9500); assert.strictEqual(m.hotend.due, 6100);
+    m = at('H2D', 100); assert.strictEqual(m.belts.due, 5000); assert.strictEqual(m.motion.due, 8000);
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

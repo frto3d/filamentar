@@ -42,6 +42,8 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Voliteľne skutočná spotreba zo smart zásuvky (Shelly Gen1/Gen2/Gen3, Tasmota).
 - Poradie tlačiarní si nastavíš potiahnutím alebo šípkami v Tlačiarňach. Platí všade v aplikácii.
 - Odpracované hodiny: pri pripojení cez Bambu účet sa sčítajú z celej histórie tlačí v Bambu cloude (aj spred používania Filamentára), inak z Histórie Filamentára. Pripočíta sa bežiaca tlač a ručná oprava. Stav sa dá zadať aj ručne (napr. z tlačiarne) – odvtedy sa pripočítavajú len nové tlače. Ukáže sa zostávajúca životnosť a pri 90 % príde upozornenie.
+- Údržba podľa odpracovaných hodín v paneli Opotrebenie: čistenie a mazanie osí (A1 každých 200 h, ostatné 300 h), kontrola trysky a hotendu (500 h), extrudér, nožík a ventilátory (1 000 h), opotrebenie hotendu a ozubenia extrudéra (3 000 h), remene X/Y (P1/X1 4 700 h, ostatné 5 000 h), ložiská, vedenia a motory (A1 5 000 h, ostatné 8 000 h). Keď sa krok blíži alebo nastal, príde raz upozornenie s odporúčaním; „Hotovo“ zapíše vykonanie a ďalší krok sa ráta odtiaľ. Bambu Lab udáva údržbu v mesiacoch, hodiny pri opotrebení dielov sú zo skúseností majiteľov.
+- Predvolená životnosť: A1 mini 4 000 h, A1 a A2L 5 000 h, P1P, P1S, P2S, X1, X1C 8 000 h, X2D a P3C 7 000 h, X1E a rad H 8 000 h (podľa skúseností majiteľov; v úprave tlačiarne sa dá zmeniť).
 - Upozornenia na koniec tlače, chyby a dochádzajúci filament. Po zatvorení okna beží ďalej v lište.
 
 **Navigácia**: tlačidlo Späť vráti na predchádzajúcu obrazovku na to isté miesto (napríklad zo Skladu do Kalkulačky a späť ku tej istej cievke). Funguje aj Alt+← a bočné tlačidlo myši. Každá obrazovka si pamätá, kde bola posunutá.

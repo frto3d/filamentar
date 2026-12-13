@@ -308,5 +308,29 @@
     return { grams: r1(grams), jobs };
   }
 
-  return { computeJob, printerHours, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  /**
+   * Plán údržby tlačiarne podľa odpracovaných hodín.
+   * Pravidelná údržba: od poslednej vykonanej (printer.maintenance[key].hours), inak pri násobkoch intervalu.
+   * Opotrebenie dielu: prvý raz pri hodinách z tabuľky (aj keď sú už prekročené), po výmene znova o interval.
+   * status: 'due' (je čas), 'soon' (blíži sa: do 10 % intervalu, najviac 300 h), 'ok'.
+   */
+  function maintenancePlan(printer, totalHours) {
+    const p = printer || {};
+    const total = Math.max(0, num(totalHours));
+    const done = p.maintenance || {};
+    return models.maintTasks(p.model).map(t => {
+      const last = done[t.key] && num(done[t.key].hours, -1) >= 0 ? done[t.key] : null;
+      // pravidelná údržba bez záznamu: posledný prekročený násobok intervalu ešte štvrtinu intervalu „je čas“, potom ďalší
+      const step = Math.floor(total / t.interval) * t.interval;
+      const due = last ? num(last.hours) + t.interval
+        : t.kind === 'wear' ? t.interval
+        : step > 0 && total - step <= t.interval * 0.25 ? step : step + t.interval;
+      const left = due - total;
+      const soonAt = Math.max(15, Math.min(300, t.interval * 0.1));
+      const status = left <= 0 ? 'due' : left <= soonAt ? 'soon' : 'ok';
+      return Object.assign({}, t, { due: Math.round(due), left: Math.round(left), status, lastHours: last ? num(last.hours) : null, lastAt: last ? last.at || null : null });
+    }).sort((a, b) => a.left - b.left);
+  }
+
+  return { computeJob, printerHours, maintenancePlan, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

@@ -720,3 +720,7 @@ table.list td.num, table.list th.num { text-align: right; }
 .tray.manual .t2 { color: var(--accent); }
 .tray.conflict { border-color: var(--warn); background: var(--warn-soft, transparent); }
 .ams-conflict { margin-bottom: 10px; }
+
+/* údržba podľa hodín */
+.maint-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
+.t-bad { color: var(--bad); }

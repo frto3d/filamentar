@@ -19,13 +19,13 @@
     'A1':      { kind: 'open', size: 'std', camera: 'jpeg6000', idle: 5, power: { PLA: 95, ABS: 200, PC: 150 }, price: 399, lifetimeHours: 5000 },
     'A2L':     { kind: 'open', size: 'large', camera: 'jpeg6000', idle: 8, power: { PLA: 130, PETG: 130, ABS: 230 }, price: 469, lifetimeHours: 5000, estimated: true },
     // P-séria
-    'P1P':     { kind: 'enclosed', open: true, camera: 'jpeg6000', idle: 5.5, power: { PLA: 110, ABS: 170, PC: 160 }, price: 499, lifetimeHours: 6000 },
-    'P1S':     { kind: 'enclosed', camera: 'jpeg6000', idle: 6, power: { PLA: 105, ABS: 140, PC: 135 }, price: 649, lifetimeHours: 6000 },
-    'P2S':     { kind: 'enclosed', camera: 'rtsps322', idle: 8, power: { PLA: 110, PETG: 110, ABS: 150, PC: 140 }, price: 599, lifetimeHours: 6000, estimated: true },
+    'P1P':     { kind: 'enclosed', open: true, camera: 'jpeg6000', idle: 5.5, power: { PLA: 110, ABS: 170, PC: 160 }, price: 499, lifetimeHours: 8000 },
+    'P1S':     { kind: 'enclosed', camera: 'jpeg6000', idle: 6, power: { PLA: 105, ABS: 140, PC: 135 }, price: 649, lifetimeHours: 8000 },
+    'P2S':     { kind: 'enclosed', camera: 'rtsps322', idle: 8, power: { PLA: 110, PETG: 110, ABS: 150, PC: 140 }, price: 599, lifetimeHours: 8000, estimated: true },
     'P3C':     { kind: 'enclosed', tools: 7, camera: 'rtsps322', idle: 12, power: { PLA: 150, PETG: 150, ABS: 210, PC: 230 }, price: 1149, lifetimeHours: 7000, estimated: true, ams: 'AMS 3P' },
     // X-séria
-    'X1':      { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 999, lifetimeHours: 7000 },
-    'X1C':     { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 1199, lifetimeHours: 7000 },
+    'X1':      { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 999, lifetimeHours: 8000 },
+    'X1C':     { kind: 'enclosed', camera: 'rtsps322', idle: 9.5, power: { PLA: 105, ABS: 150, PC: 135 }, price: 1199, lifetimeHours: 8000 },
     'X1E':     { kind: 'enclosed', camera: 'rtsps322', idle: 16, power: { PLA: 185, ABS: 260, PC: 230 }, price: 2499, lifetimeHours: 8000 },
     'X2D':     { kind: 'dual', camera: 'rtsps322', idle: 15, power: { PLA: 140, PETG: 140, ABS: 220, PC: 240 }, price: 649, lifetimeHours: 7000, estimated: true },
     // H-séria
@@ -83,6 +83,43 @@
   const slotSig = t => (!t ? '' : t.unknown ? 'unknown' : [materialBase(t.type), String(t.sub || '').trim().toLowerCase(), String(t.color || '').toUpperCase().slice(0, 7), t.profile || '', t.uid || ''].join('|'));
   /** Názov slotu: „AMS 1·2“, „AMS HT 1“, „Externá“. */
   const slotLabel = (unit, tray) => (String(unit) === 'ext' || String(tray) === '254' ? 'Externá' : Number(unit) >= 128 ? `AMS HT ${Number(unit) - 127}` : `AMS ${Number(unit) + 1}·${Number(tray) + 1}`);
+  /**
+   * Údržba podľa odpracovaných hodín. Bambu Lab udáva údržbu v mesiacoch podľa dennej tlače (Bambu Lab Wiki),
+   * hodiny pri opotrebení dielov sú zo skúseností majiteľov (fórum Bambu Lab, 2025–2026) – sú to odporúčania.
+   * kind 'routine' = pravidelná údržba (opakuje sa), 'wear' = diel, ktorý sa okolo tých hodín opotrebuje.
+   */
+  const MAINT_TASKS = [
+    { key: 'axes', kind: 'routine', hours: { A: 200, def: 300 }, title: 'Čistenie a mazanie osí',
+      text: { A: 'Vyčisti lineárne vedenia a premaž skrutky osi Z. Skontroluj napnutie remeňov.',
+        P1X1: 'Vyčisti uhlíkové tyče (len izopropylalkoholom, nemazať) a premaž skrutky osi Z. Skontroluj napnutie remeňov.',
+        def: 'Vyčisti vedenia osí podľa návodu na Bambu Lab Wiki a premaž skrutky osi Z. Skontroluj napnutie remeňov.' } },
+    { key: 'nozzle', kind: 'routine', hours: { def: 500 }, title: 'Tryska a hotend – kontrola',
+      text: { def: 'Skontroluj opotrebenie a upchatie trysky, silikónovú čiapočku a PTFE trubičky. Mosadznú trysku pri opotrebení vymeň (pri filamentoch s uhlíkom či sklom oveľa skôr).' } },
+    { key: 'extruder', kind: 'routine', hours: { def: 1000 }, title: 'Extrudér, nožík a ventilátory',
+      text: { def: 'Vyčisti ozubené kolieska extrudéra od prachu z filamentu, skontroluj nožík na filament a ventilátory hlavy (hluk, otáčky).' } },
+    { key: 'hotend', kind: 'wear', hours: { def: 3000 }, title: 'Hotend a ozubenie extrudéra – opotrebenie',
+      text: { def: 'Ohrev a termistor hotendu a ozubenie extrudéra vydržia podľa skúseností zhruba 2 000 – 4 000 h. Skontroluj ich a maj pripravené náhradné diely.' } },
+    { key: 'belts', kind: 'wear', hours: { P1X1: 4700, def: 5000 }, title: 'Remene X/Y – výmena',
+      text: { P1X1: 'Remene X/Y sa pri P1S a X1C bežne menia okolo 4 700 – 5 000 h. Skontroluj, či nie sú strapaté alebo popraskané, a maj pripravenú náhradu.',
+        def: 'Remene X/Y vydržia podľa skúseností okolo 5 000 h. Skontroluj, či nie sú strapaté alebo popraskané, a maj pripravenú náhradu.' } },
+    { key: 'motion', kind: 'wear', hours: { A: 5000, def: 8000 }, title: 'Ložiská, vedenia a motory X/Y',
+      text: { A: 'Lineárne vedenia, ložiská a vyhrievaná podložka vydržia podľa odhadov okolo 5 000 h. Skontroluj vôľu, hluk a hladkosť pohybu.',
+        def: 'Pri P1S sa okolo 8 000 – 11 000 h objavujú poruchy ložísk, kladiek a krokových motorov X/Y. Skontroluj vôľu, hluk a hladkosť pohybu.' } }
+  ];
+  /** Rad tlačiarne pre údržbu: A (A1, A1 mini, A2L), P1X1 (P1P, P1S, X1, X1C, X1E – uhlíkové tyče), def (ostatné). */
+  function maintSeries(model) {
+    const m = String(model || '');
+    if (/^A/.test(m)) return 'A';
+    if (/^(P1|X1)/.test(m)) return 'P1X1';
+    return 'def';
+  }
+  function maintTasks(model) {
+    const ser = maintSeries(model);
+    // nezalamovať čísla („2 000 h“) – pevné medzery
+    const nb = x => String(x).replace(/(\d) (\d{3})/g, '$1\u00a0$2').replace(/(\d) h\b/g, '$1\u00a0h');
+    return MAINT_TASKS.map(t => ({ key: t.key, kind: t.kind, title: t.title, interval: t.hours[ser] || t.hours.def, text: nb(t.text[ser] || t.text.def) }));
+  }
+
   /** HMS hlásenia: časť tlačiarne podľa prvého bajtu kódu a slovenský význam častých kódov. */
   const HMS_AREAS = { '03': 'pohyb a ohrev', '05': 'systém tlačiarne', '07': 'AMS', '08': 'tlačová hlava', '0C': 'kamera a AI kontrola', '12': 'AMS lite', '18': 'AMS HT', '1A': 'výmena nástrojov', '29': 'filter', '2A': 'AMS 3H', '2E': 'sušenie' };
   const HMS_TEXTS = {
@@ -290,7 +327,7 @@
   }
 
   return {
-    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, BRANDS, SUBTYPES, COLOR_PRESETS,
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, maintTasks, maintSeries, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
   };

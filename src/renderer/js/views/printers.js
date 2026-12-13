@@ -140,6 +140,24 @@
           ${H.source === 'cloud' && H.fetchedAt ? `<span class="k">Načítané z cloudu</span><span class="v">${U.esc(new Date(H.fetchedAt).toLocaleString('sk-SK', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span>` : ''}
         </div>
         ${H.source === 'history' && M.connectionOf(p) !== 'cloud' ? '<p class="muted small" style="margin:8px 0 0">Pri pripojení cez Bambu účet sa hodiny načítajú z celej histórie tlačí v Bambu cloude. Stav môžeš zadať aj ručne cez Upraviť.</p>' : ''}
+        ${this.maintHtml(p, H)}
+      </div>`;
+    },
+
+    /** Údržba podľa odpracovaných hodín: čo je na rade, čo sa blíži, tlačidlo Hotovo. */
+    maintHtml(p, H) {
+      const plan = FM.calc.maintenancePlan(p, H.total);
+      const shown = plan.filter(t => t.status !== 'ok').concat(plan.filter(t => t.status === 'ok').slice(0, 2));
+      const when = t => t.status === 'due' ? `<b class="t-bad">je čas</b>${t.left < 0 ? ` <span class="muted">(od ${U.fmt(t.due, 0)} h)</span>` : ''}` : `o ${U.fmt(t.left, 0)} h <span class="muted">(pri ${U.fmt(t.due, 0)} h)</span>`;
+      return `<div class="maint">
+        <div class="split small" style="margin-top:14px"><b>Údržba</b><button class="btn ghost sm" data-maint-guide>${FM.icons.external}Návod na Bambu Lab Wiki</button></div>
+        ${shown.map(t => `<div class="maint-row ${t.status}">
+          <div class="grow"><div class="small"><b>${U.esc(t.title)}</b> · ${when(t)}</div>
+            ${t.status !== 'ok' ? `<div class="muted small">${U.esc(t.text)}</div>` : ''}
+            ${t.lastHours !== null ? `<div class="muted small">Naposledy pri ${U.fmt(t.lastHours, 0)} h${t.lastAt ? ' · ' + U.esc(U.date(t.lastAt)) : ''}</div>` : ''}</div>
+          ${t.status !== 'ok' ? `<button class="btn sm" data-maint-done="${t.key}" title="Zapíše, že je to urobené pri ${U.fmt(H.total, 0)} h">${FM.icons.check || ''}Hotovo</button>` : ''}
+        </div>`).join('')}
+        <p class="muted small" style="margin:6px 0 0">Odporúčania podľa hodín: Bambu Lab udáva údržbu v mesiacoch, hodiny pri opotrebení dielov sú zo skúseností majiteľov.</p>
       </div>`;
     },
 
@@ -327,6 +345,16 @@
           if (!r.ok) U.toast('Príkaz sa neodoslal', r.message || 'Tlačiareň nie je pripojená.', 'bad');
         }
         if (b.dataset.link) this.linkTray(p, b.dataset.link);
+        if (b.dataset.maintDone) {
+          const H = this.hours(p);
+          const key = b.dataset.maintDone;
+          const t = FM.calc.maintenancePlan(p, H.total).find(x => x.key === key);
+          const maintenance = Object.assign({}, p.maintenance || {}, { [key]: { hours: Math.round(H.total), at: new Date().toISOString() } });
+          await FM.store.save('printers', { id: p.id, maintenance });
+          U.toast('Údržba zapísaná', `${t ? t.title : ''} pri ${U.fmt(H.total, 0)} h`, 'good');
+          FM.rerender();
+        }
+        if (b.dataset.maintGuide !== undefined) window.api.openExternal('https://www.google.com/search?q=' + encodeURIComponent(`Bambu Lab Wiki ${p.model} maintenance`));
         if (b.dataset.amsKeep || b.dataset.amsPrinter) {
           const key = b.dataset.amsKeep || b.dataset.amsPrinter;
           const keep = !!b.dataset.amsKeep;

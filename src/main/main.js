@@ -354,6 +354,13 @@ function checkLifetime(printerId) {
   } else if (h.pct < 0.9 && p.lifeWarnedAt) {
     store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) delete x.lifeWarnedAt; }, 'printers');
   }
+  // údržba: keď sa blíži (alebo už nastal) ďalší krok, raz upozorniť s odporúčaním
+  const fresh = calc.maintenancePlan(p, h.total).filter(t => t.status !== 'ok' && (p.maintNotified || {})[t.key] !== t.due);
+  if (fresh.length) {
+    store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) { x.maintNotified = Object.assign({}, x.maintNotified); fresh.forEach(t => { x.maintNotified[t.key] = t.due; }); } }, 'printers');
+    fresh.forEach(t => log(p, `Údržba: ${t.title} – ${t.status === 'due' ? 'je čas' : 'o ' + t.left + ' h'} (pri ${t.due} h). ${t.text}`));
+    notify(`${p.name || p.model}: údržba`, fresh.map(t => `${t.title} – ${t.status === 'due' ? 'je čas' : 'o ' + t.left + ' h'}`).join('\n') + '\nPodrobnosti v Tlačiarňach → Opotrebenie.');
+  }
 }
 
 function setupCloud() {
