@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('api', {
   cloudToken: (token, region) => ipcRenderer.invoke('cloud:token', token, region),
   cloudWeb: (region) => ipcRenderer.invoke('cloud:web', region),
   cloudLogout: () => ipcRenderer.invoke('cloud:logout'),
+  amsResolve: (id, key, action) => ipcRenderer.invoke('printers:amsResolve', id, key, action),
   cloudDevices: () => ipcRenderer.invoke('cloud:devices'),
 
   saveFile: (opts) => ipcRenderer.invoke('file:save', opts),

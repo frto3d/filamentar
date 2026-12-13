@@ -20,6 +20,17 @@ const END_STATES = ['FINISH', 'FAILED', 'IDLE'];
 function hexToRgb(h) { const n = parseInt(String(h || '#999999').slice(1, 7), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function colorDist(a, b) { const x = hexToRgb(a), y = hexToRgb(b); return Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2); }
 
+/** Čísla úlohy, ktoré hlási tlačiareň (cez cloud zodpovedajú úlohe v Bambu cloude). */
+const taskIdsOf = state => [state.taskId, state.subtaskId].map(v => String(v || '')).filter(v => v && v !== '0');
+
+/** Globálny kľúč slotu ako v trayIndex: AMS 0–3 → 0–15, AMS HT (128+) → svoje id, externá → 254. */
+function slotKey(unit, tray) {
+  const u = Number(unit);
+  if (!Number.isFinite(u)) return null;
+  if (u >= 254) return '254';
+  return u >= 128 ? String(u) : String(u * 4 + Number(tray));
+}
+
 function trayIndex(state) {
   const map = {};
   (state.ams || []).forEach(u => u.trays.forEach(t => {
@@ -83,7 +94,7 @@ class JobTracker {
     const act = {
       key, name: state.subtaskName || 'Tlač', gcodeFile: state.gcodeFile, startedAt,
       partial: midPrint && !startedFromPrinter, joinedMidPrint: midPrint,
-      trayTime: {}, lastTick: now, maxPercent: state.percent || 0,
+      trayTime: {}, lastTick: now, maxPercent: state.percent || 0, taskIds: taskIdsOf(state),
       remainStart: {}, trayInfo: {}, slice: null, sliceTried: false, plugStartKWh: null
     };
     Object.values(trays).forEach(t => {
@@ -99,9 +110,14 @@ class JobTracker {
     if (!midPrint && printer.plug && printer.plug.type !== 'none') {
       try { const r = await this.readPlug(printer.plug); if (r) { act.plugStartKWh = r.totalKWh; this.store.save(); } } catch (e) { /* */ }
     }
-    // spotreba: z cloudu jeden dopyt ~1 min po štarte (úloha sa tam medzitým zapíše), v LAN zo súboru v tlačiarni
-    setTimeout(() => { const cur = this.active(printer.id); if (cur && cur.key === act.key) this.loadSlice(printer, cur); }, printer.connection === 'cloud' ? 60000 : 15000);
+    // spotreba: z cloudu ~1 min po štarte (úloha sa tam medzitým zapíše; keď ešte nie je, skúsi to znova), v LAN zo súboru v tlačiarni
+    this.scheduleSlice(printer, act, printer.connection === 'cloud' ? 60000 : 15000);
     return act;
+  }
+
+  scheduleSlice(printer, act, ms) {
+    const t = setTimeout(() => { const cur = this.active(printer.id); if (cur && cur.key === act.key && !cur.slice) this.loadSlice(printer, cur); }, ms);
+    if (t.unref) t.unref();
   }
 
   async loadSlice(printer, act) {
@@ -114,10 +130,18 @@ class JobTracker {
       try {
         const info = await this.fetchCloudInfo(printer, act);
         if (info && info.filaments.length) {
-          act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud' };
+          act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud', taskId: info.taskId };
           act.sliceState = 'ok';
-          this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g.`);
-        } else { act.sliceState = 'missing'; this.log(printer, 'Táto tlač sa v Bambu cloude nenašla – spotrebu doplním z AMS alebo ju zadáš ručne.'); }
+          const slots = info.filaments.map(f => f.unit !== null && f.tray !== null ? models.slotLabel(f.unit, f.tray) : 'externá cievka').join(', ');
+          this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g (${slots}).`);
+        } else {
+          // úloha v cloude ešte nemusí byť – skúsiť znova o 2, 5 a 15 minút a na konci tlače
+          act.sliceRetries = (act.sliceRetries || 0) + 1;
+          const next = [120000, 300000, 900000][act.sliceRetries - 1];
+          act.sliceState = next ? 'loading' : 'missing';
+          if (next) { act.sliceTried = false; this.scheduleSlice(printer, act, next); }
+          else this.log(printer, 'Táto tlač sa v Bambu cloude nenašla – spotrebu doplním z AMS alebo ju zadáš ručne.');
+        }
       } catch (e) { act.sliceState = 'error'; this.log(printer, 'Spotrebu z Bambu cloudu sa nepodarilo načítať: ' + e.message); }
       this.store.save();
       return;
@@ -164,11 +188,21 @@ class JobTracker {
     }
     act.maxPercent = Math.max(act.maxPercent || 0, state.percent || 0);
     act.maxLayer = Math.max(act.maxLayer || 0, Number(state.layer) || 0);
+    const ids = taskIdsOf(state);
+    if (ids.length && ids.join() !== (act.taskIds || []).join()) act.taskIds = ids;
+    // zapamätať, čo je v slotoch (aj keď sa cievka počas tlače vymení)
+    if (state.trayNow && state.trayNow !== '255' && !act.trayInfo[state.trayNow]) {
+      const t = trayIndex(state)[state.trayNow];
+      if (t && !t.empty) act.trayInfo[t.global] = { type: t.type, sub: t.sub, color: t.color, weight: t.weight, uid: t.uid, unit: t.unit, tray: t.tray };
+    }
     if (act.lastSaved === undefined || now - act.lastSaved > 30000) { act.lastSaved = now; this.store.save(); }
   }
 
   matchSpoolForTray(printerId, info) {
     const spools = this.store.data.spools.filter(s => s.status !== 'archived');
+    const at = s => s.ams && s.ams.printerId === printerId && String(s.ams.unit) === String(info.unit) && String(s.ams.tray) === String(info.tray);
+    // ručne nastavený slot má prednosť pred RFID štítkom
+    if (info) { const manual = spools.find(s => at(s) && s.ams.manual); if (manual) return manual; }
     if (info && info.uid) {
       const byUid = spools.find(s => s.rfid && s.rfid === info.uid);
       if (byUid) return byUid;
@@ -185,7 +219,7 @@ class JobTracker {
     if (!act) return null;
     if (act.finishing) return null;
     act.finishing = true;
-    if (!act.sliceTried && !act.slice) await this.loadSlice(printer, act);
+    if (!act.slice && (!act.sliceTried || printer.connection === 'cloud')) { act.sliceTried = false; await this.loadSlice(printer, act); }
     if (this.store.data.runtime.active[printer.id] === act) delete this.store.data.runtime.active[printer.id];
     const settings = this.store.data.settings;
     const endedAt = Date.now();
@@ -202,18 +236,23 @@ class JobTracker {
       // nedokončená tlač: koľko sa minulo do poslednej vrstvy (podľa súboru), inak podľa percent
       const prog = status === 'done' ? null : calc.sliceProgress(act.slice, { percent: act.maxPercent || 0, layer: act.maxLayer || 0 }, act.slice.layers);
       const fracOf = f => { if (!prog) return 1; const x = prog.filaments.find(y => String(y.id) === String(f.id)); return prog.method === 'layers' && x ? x.frac : ratio; };
+      const seen = Object.keys(act.trayTime || {});
       const candidates = (usedTrays.length ? usedTrays : Object.keys(act.trayInfo)).map(k => ({ key: k, info: act.trayInfo[k] || trays[k] })).filter(c => c.info);
       const taken = new Set();
+      const single = act.slice.filaments.length === 1 && usedTrays.length === 1;
+      const entry = (f, key, info) => {
+        const spool = info ? this.matchSpoolForTray(printer.id, info) : null;
+        // farba v Histórii: skutočná cievka (zo skladu, inak čo hlásil slot), nie farba z projektu
+        return { spoolId: spool ? spool.id : null, material: spool ? spool.material : (info && info.type) || f.type, colorHex: spool ? spool.colorHex : (info && info.color) || f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
+      };
       filaments = act.slice.filaments.map(f => {
-        // cloud uvádza presný slot AMS
-        if (f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null) {
-          const key = String(Number(f.unit) * 4 + Number(f.tray));
+        // jeden filament a tlačiareň tlačila len z jedného slotu: ten platí
+        if (single) { taken.add(usedTrays[0]); return entry(f, usedTrays[0], act.trayInfo[usedTrays[0]] || trays[usedTrays[0]]); }
+        // cloud uvádza slot AMS – platí, ak sa z neho naozaj tlačilo (alebo nevieme, z ktorých sa tlačilo)
+        const key = f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null ? slotKey(f.unit, f.tray) : null;
+        if (key && (!seen.length || seen.includes(key))) {
           const info = act.trayInfo[key] || trays[key];
-          if (info) {
-            taken.add(key);
-            const spool = this.matchSpoolForTray(printer.id, Object.assign({ unit: String(f.unit), tray: String(f.tray) }, info));
-            return { spoolId: spool ? spool.id : null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
-          }
+          if (info) { taken.add(key); return entry(f, key, Object.assign({}, info, { unit: info.unit !== undefined ? info.unit : String(f.unit), tray: info.tray !== undefined ? info.tray : String(f.tray) })); }
         }
         let best = null;
         candidates.forEach(c => {
@@ -221,9 +260,8 @@ class JobTracker {
           const d = colorDist(c.info.color, f.color) + typeOk + (taken.has(c.key) ? 60 : 0);
           if (!best || d < best.d) best = { c, d };
         });
-        let spool = null;
-        if (best && best.d < 200) { taken.add(best.c.key); spool = this.matchSpoolForTray(printer.id, best.c.info); }
-        return { spoolId: spool ? spool.id : null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
+        if (best && best.d < 200) { taken.add(best.c.key); return entry(f, best.c.key, best.c.info); }
+        return { spoolId: null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
       });
     } else {
       // Odhad podľa poklesu % v AMS (len originálne Bambu cievky s RFID)
@@ -318,7 +356,10 @@ class JobTracker {
    *    keď sedí viac, uloží návrh do slotu (printer.amsPending) a dá vedieť,
    *  - keď sa obsah slotu zmení alebo je slot prázdny, staré priradenie zruší (nech sa z nej neodpočítava).
    */
-  syncAms(printer, state) {
+  syncAms(printer, state, opts) {
+    const back = !!(opts && opts.back);
+    this.lastStates = this.lastStates || new Map();
+    this.lastStates.set(printer.id, state);
     const spools = this.store.data.spools;
     const trays = Object.values(trayIndex(state));
     if (!trays.length) return;
@@ -328,7 +369,9 @@ class JobTracker {
     let recheck = false;
     const pr = this.store.data.printers.find(x => x.id === printer.id) || printer;
     const pending = Object.assign({}, pr.amsPending || {});
-    let changed = false, pendingChanged = false;
+    const conflicts = Object.assign({}, pr.amsConflict || {});
+    let changed = false, pendingChanged = false, conflictChanged = false;
+    const dropConflict = key => { if (conflicts[key]) { delete conflicts[key]; conflictChanged = true; } };
     const notes = [];
     const pname = printer.name || printer.model;
     const inSlot = (s, t) => s.ams && s.ams.printerId === printer.id && String(s.ams.unit) === String(t.unit) && String(s.ams.tray) === String(t.tray);
@@ -350,7 +393,9 @@ class JobTracker {
       pending[key] = { sig, candidates: list.map(s => s.id), reason: list.length ? 'choose' : 'new', at: new Date(now).toISOString() };
       pendingChanged = true;
       const what = models.productName(models.materialBase(t.type), String(t.sub || '').replace(t.type, '').trim()) || t.type;
-      notes.push(list.length ? `${label(t)}: ${t.uid ? 'Bambu ' : ''}${what} – v sklade sedí ${list.length} ${list.length < 5 ? 'cievky' : 'cievok'}, vyber v Tlačiarňach.` : `${label(t)}: nová cievka Bambu ${what}, ktorú v sklade nemáš – pridaj ju v Tlačiarňach.`);
+      notes.push(list.length ? `${label(t)}: ${t.uid ? 'Bambu ' : ''}${what} – v sklade sedí ${list.length} ${list.length < 5 ? 'cievky' : 'cievok'}, vyber v Tlačiarňach.`
+        : t.uid ? `${label(t)}: nová cievka Bambu ${what}, ktorú v sklade nemáš – pridaj ju v Tlačiarňach.`
+        : `${label(t)}: tlačiareň hlási ${models.slotText(t)} – v sklade taká cievka nie je, priraď alebo pridaj ju v Tlačiarňach.`);
     };
 
     trays.forEach(t => {
@@ -365,7 +410,38 @@ class JobTracker {
       }
       const stable = !!seen && seen.sig === sig && now - seen.since >= SLOT_STABLE_MS;
       if (!stable) recheck = true;
-      const linked = spools.find(s => s.status !== 'archived' && inSlot(s, t));
+      const linked = spools.find(s => s.status !== 'archived' && inSlot(s, t) && s.ams.manual) || spools.find(s => s.status !== 'archived' && inSlot(s, t));
+
+      // ručne nastavený slot má prednosť pred tým, čo hlási tlačiareň (napr. iný filament na cievke s RFID štítkom)
+      if (linked && linked.ams.manual) {
+        dropPending(key);
+        if (t.empty) {
+          if (stable) {
+            linked.ams = null; changed = true; dropConflict(key);
+            notes.push(`${label(t)}: cievka ${linked.code || ''} vybratá, ručné nastavenie zrušené.`);
+          }
+          return;
+        }
+        // tlačiareň už hlási to isté, čo je nastavené – ručné nastavenie už netreba
+        if (models.slotMatchesSpool(t, linked)) {
+          if (stable || back) {
+            linked.ams = { printerId: printer.id, unit: t.unit, tray: t.tray, since: linked.ams.since, sig };
+            if (t.uid && !linked.rfid) linked.rfid = t.uid;
+            changed = true; dropConflict(key);
+            this.log(printer, `${label(t)}: tlačiareň už hlási ${models.slotText(t)} – zhoduje sa s ${linked.code || ''}, ručné nastavenie netreba.`);
+          }
+          return;
+        }
+        const reason = sig !== linked.ams.printerSig ? 'change' : back ? 'restart' : null;
+        if (!reason || (reason === 'change' && !stable && !back)) return;
+        const c = conflicts[key];
+        if (c && c.printerSig === sig && c.spoolId === linked.id) return; // už raz oznámené, čaká na odpoveď
+        conflicts[key] = { spoolId: linked.id, printerSig: sig, text: models.slotText(t), reason, at: new Date(now).toISOString() };
+        conflictChanged = true;
+        notes.push(`${label(t)}: tlačiareň hlási ${models.slotText(t)}, ručne je nastavená ${linked.code || ''} ${models.spoolTitle(linked)}. Ponechať alebo prevziať z tlačiarne – v Tlačiarňach.`);
+        return;
+      }
+      dropConflict(key);
 
       if (t.empty) {
         if (stable) {
@@ -418,18 +494,24 @@ class JobTracker {
       if (pending[key] && pending[key].sig === sig) return;
       const list = this.amsCandidates(printer, t);
       if (list.length === 1) { link(list[0], t); notes.push(`${label(t)}: priradená ${list[0].code || ''} ${models.spoolTitle(list[0])} – ak nesedí, zmeníš ju v Tlačiarňach.`); }
-      else if (list.length > 1) suggest(t, sig, list);
-      else dropPending(key);
+      else suggest(t, sig, list); // viac možností alebo žiadna – dá vedieť
+    });
+    // konflikty slotov, ktoré už nie sú ručne nastavené
+    Object.keys(conflicts).forEach(k => {
+      const c = conflicts[k]; const [u, tr] = k.split('|');
+      const sp = spools.find(s => s.id === c.spoolId);
+      if (!sp || !sp.ams || !sp.ams.manual || sp.ams.printerId !== printer.id || String(sp.ams.unit) !== u || String(sp.ams.tray) !== tr) dropConflict(k);
     });
 
     if (pendingChanged) { pr.amsPending = pending; this.store._emit('printers'); changed = true; }
+    if (conflictChanged) { pr.amsConflict = conflicts; this.store._emit('printers'); changed = true; }
     if (changed) { this.store.save(); this.store._emit('spools'); this.checkLowStock(); }
     // keď tlačiareň po zmene slotu nič ďalšie nepošle (cez cloud pri nečinnosti bežné), dokončiť to aj tak
     clearTimeout(this.slotTimers.get(printer.id));
     if (recheck) this.slotTimers.set(printer.id, setTimeout(() => {
       this.slotTimers.delete(printer.id);
       const cfg = this.store.data.printers.find(x => x.id === printer.id);
-      if (cfg) this.syncAms(cfg, state);
+      if (cfg) this.syncAms(cfg, this.lastStates.get(printer.id) || state);
     }, SLOT_STABLE_MS + 1000));
     const tm = this.slotTimers.get(printer.id);
     if (tm && tm.unref) tm.unref();
@@ -437,6 +519,36 @@ class JobTracker {
       notes.forEach(n => this.log(printer, n));
       if (this.store.data.settings.notifyAms !== false) this.notify(`AMS – ${pname}`, notes.join('\n'));
     }
+  }
+
+  /**
+   * Odpoveď na nesúlad ručne nastaveného slotu: „keep“ = ponechať cievku (ďalšia pripomienka až pri zmene
+   * alebo reštarte tlačiarne), „printer“ = prevziať z tlačiarne (ručné nastavenie zruší a slot spáruje podľa tlačiarne).
+   */
+  resolveConflict(printerId, key, action) {
+    const pr = this.store.data.printers.find(x => x.id === printerId);
+    if (!pr) return { ok: false, message: 'Tlačiareň sa nenašla.' };
+    const conflicts = Object.assign({}, pr.amsConflict || {});
+    const c = conflicts[key];
+    const [unit, tray] = String(key).split('|');
+    const sp = this.store.data.spools.find(s => s.ams && s.ams.manual && s.ams.printerId === printerId && String(s.ams.unit) === unit && String(s.ams.tray) === tray);
+    delete conflicts[key];
+    pr.amsConflict = conflicts;
+    if (sp && action === 'keep') {
+      sp.ams = Object.assign({}, sp.ams, { printerSig: c ? c.printerSig : sp.ams.printerSig, ackAt: new Date().toISOString() });
+      this.log(pr, `${models.slotLabel(unit, tray)}: ponechaná ${sp.code || ''} ${models.spoolTitle(sp)}.`);
+    } else if (sp && action === 'printer') {
+      sp.ams = null;
+      this.log(pr, `${models.slotLabel(unit, tray)}: ručné nastavenie ${sp.code || ''} zrušené, platí to, čo hlási tlačiareň.`);
+    }
+    this.store.save(); this.store._emit('printers'); this.store._emit('spools');
+    const st = this.lastStates && this.lastStates.get(printerId);
+    if (st && action === 'printer') {
+      // nech sa slot hneď spáruje podľa tlačiarne (bez čakania na ustálenie)
+      this.slotSeen && this.slotSeen.forEach((v, k) => { if (k.startsWith(printerId + '|')) v.since -= SLOT_STABLE_MS; });
+      this.syncAms(pr, st);
+    }
+    return { ok: true };
   }
 
   checkLowStock() {
@@ -455,4 +567,4 @@ class JobTracker {
   }
 }
 
-module.exports = { JobTracker, trayIndex, colorDist };
+module.exports = { JobTracker, trayIndex, colorDist, slotKey };

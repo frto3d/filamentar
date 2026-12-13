@@ -44,9 +44,23 @@
     return null;
   };
 
+  /** Ručne nastavené sloty AMS tlačiarne (cievka má prednosť pred tým, čo hlási tlačiareň). */
+  ui.manualSlots = pid => FM.store.spools().filter(s => s.status !== 'archived' && s.ams && s.ams.manual && s.ams.printerId === pid);
+  ui.manualFor = (pid, unit, tray) => ui.manualSlots(pid).find(s => String(s.ams.unit) === String(unit) && String(s.ams.tray) === String(tray)) || null;
+  /** AMS tak, ako ho má aplikácia: v ručne nastavených slotoch farba a materiál cievky zo skladu. */
+  ui.withManual = (pid, ams) => {
+    const man = ui.manualSlots(pid);
+    if (!man.length || !Array.isArray(ams)) return ams;
+    return ams.map(u => Object.assign({}, u, { trays: u.trays.map(t => {
+      const sp = man.find(s => String(s.ams.unit) === String(u.id) && String(s.ams.tray) === String(t.id));
+      return sp && !t.empty ? Object.assign({}, t, { color: sp.colorHex, type: sp.material, sub: [sp.material, sp.subtype].filter(Boolean).join(' '), unknown: false, manual: true }) : t;
+    }) }));
+  };
+
   ui.svgFor = (p, snap, opts) => {
     snap = snap || ui.liveFor(p.id);
     const st = Object.assign({}, snap.state || {});
+    st.ams = ui.withManual(p.id, st.ams);
     if (snap.status !== 'connected') { st.gcodeState = 'IDLE'; }
     st.color = ui.activeColor(st) || (opts && opts.color) || '#2FA84F';
     return FM.printerSvg(p.model, st, { amsType: p.amsType });
@@ -55,7 +69,8 @@
   ui.svgSignature = (p, snap) => {
     const st = (snap && snap.state) || {};
     return [snap && snap.status, st.gcodeState, Math.floor((st.percent || 0)), st.layer, st.light, st.trayNow,
-      (st.ams || []).map(u => u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType].join(';');
+      (st.ams || []).map(u => u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType,
+      ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(',')].join(';');
   };
 
   ui.printerCard = (p, opts) => {
@@ -101,10 +116,17 @@
   };
 
   /** Priradenie filamentu zo slicera ku cievke (podľa slotu AMS, RFID alebo farby). */
-  ui.matchSliceSpool = (p, f, st) => {
+  ui.matchSliceSpool = (p, f, st, single) => {
     const spools = FM.store.spools().filter(s => s.status !== 'archived');
+    // jeden filament: platí slot, z ktorého tlačiareň práve tlačí
+    const now = String(st.trayNow || '');
+    if (single && now && now !== '255' && now !== '254') {
+      const g = Number(now);
+      f = Object.assign({}, f, g >= 128 ? { unit: String(g), tray: '0' } : { unit: String(Math.floor(g / 4)), tray: String(g % 4) });
+    }
     if (f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null) {
-      const sp = spools.find(s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === String(f.unit) && String(s.ams.tray) === String(f.tray));
+      const at = s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === String(f.unit) && String(s.ams.tray) === String(f.tray);
+      const sp = spools.find(s => at(s) && s.ams.manual) || spools.find(at);
       if (sp) return sp;
       const unit = (st.ams || []).find(u => String(u.id) === String(f.unit));
       const tray = unit && unit.trays.find(t => String(t.id) === String(f.tray));
@@ -128,7 +150,7 @@
     const printing = snap.status === 'connected' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
     if (!act && !printing) return null;
     const slice = act && act.slice;
-    const filaments = slice ? slice.filaments.map(f => Object.assign({}, f, { spool: ui.matchSliceSpool(p, f, st) })) : [];
+    const filaments = slice ? slice.filaments.map(f => Object.assign({}, f, { spool: ui.matchSliceSpool(p, f, st, slice.filaments.length === 1) })) : [];
     let cost = null;
     if (slice) {
       const elapsedMin = act.startedAt ? (Date.now() - act.startedAt) / 60000 : 0;
@@ -178,7 +200,7 @@
         const ln = j.now.lines[i], la = j.all.lines[i];
         const fr = pr.filaments[i] ? pr.filaments[i].frac : 0;
         const est = !f.spool ? ' <span class="muted small" title="Cena za kg podľa materiálu z Nastavení">(odhad)</span>' : '';
-        return `<div class="lc-row"><span class="lc-name"><span class="dot" style="background:${U.esc(f.color)}"></span><span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}${f.spool ? ` <span class="muted small">${U.esc(f.spool.code)}</span>` : ''}</span></span>
+        return `<div class="lc-row"><span class="lc-name"><span class="dot" style="background:${U.esc(f.spool ? f.spool.colorHex : f.color)}"></span><span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}${f.spool ? ` <span class="muted small">${U.esc(f.spool.code)}</span>` : ''}</span></span>
           <span class="lc-now"><b>${U.grams(ln.grams)}</b> · ${U.money(ln.cost)}${est}<span class="lc-bar"><i style="width:${Math.round(Math.min(1, fr) * 100)}%"></i></span></span>
           <span class="lc-all">${U.grams(la.grams)} · ${U.money(la.cost)}</span></div>`;
       }).join('');

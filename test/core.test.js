@@ -307,6 +307,68 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     clearTimeout(tr.slotTimers.get(printer.id));
   });
 
+  await test('AMS: ručne nastavený slot má prednosť pred RFID štítkom, pripomenutie pri zmene a po reštarte', async () => {
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1'), { name: 'Jednotka' }));
+    const white = store.upsert('spools', { code: 'F-020', brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorHex: '#FFFFFF', status: 'empty', remaining: 0, netWeight: 1000, rfid: 'TAGWHITE', syncRemain: true });
+    const red = store.upsert('spools', { code: 'F-065', brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorHex: '#C12E1F', status: 'active', remaining: 800, netWeight: 1000 });
+    const notes = [], logs = [];
+    const tr = new JobTracker({ store, notify: (t, b) => { if (/^AMS/.test(t)) notes.push(b); }, log: (p, m) => logs.push(m), readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    const whiteTray = { id: '3', empty: false, type: 'PLA', sub: 'PLA Basic', color: '#FFFFFF', remain: 90, uid: 'TAGWHITE', weight: 1000 };
+    const st = t3 => ({ gcodeState: 'IDLE', ams: [{ id: '0', trays: [{ id: '0', empty: true }, { id: '1', empty: true }, { id: '2', empty: true }, t3] }], vt: null });
+    const age = () => tr.slotSeen.forEach(v => { v.since -= 60000; });
+    const sigW = models.slotSig(whiteTray);
+    // používateľ potvrdil: v slote 4 je F-065 (na cievke so štítkom bielej)
+    store.upsert('spools', Object.assign(store.get('spools', red.id), { ams: { printerId: printer.id, unit: '0', tray: '3', since: new Date().toISOString(), sig: sigW, manual: true, printerSig: sigW, ackAt: new Date().toISOString() } }));
+    tr.syncAms(printer, st(whiteTray)); age(); tr.syncAms(printer, st(whiteTray));
+    assert.ok(store.get('spools', red.id).ams && store.get('spools', red.id).ams.manual, 'ručné nastavenie ostáva');
+    assert.ok(!store.get('spools', white.id).ams, 'biela sa podľa štítka nepriradí');
+    assert.strictEqual(store.get('spools', white.id).remaining, 0, 'zostatok bielej sa z AMS nepreberá');
+    assert.deepStrictEqual(store.get('printers', printer.id).amsConflict || {}, {});
+    assert.strictEqual(notes.length, 0);
+    assert.strictEqual(tr.matchSpoolForTray(printer.id, { unit: '0', tray: '3', uid: 'TAGWHITE' }).id, red.id, 'spotreba ide na ručne nastavenú');
+    // po reštarte tlačiarne stále hlási bielu → pripomenutie
+    tr.syncAms(printer, st(whiteTray), { back: true });
+    let c = store.get('printers', printer.id).amsConflict['0|3'];
+    assert.ok(c && c.reason === 'restart', JSON.stringify(c));
+    assert.strictEqual(notes.length, 1); assert.ok(/AMS 1·4: tlačiareň hlási PLA Basic, farba #FFFFFF, RFID, ručne je nastavená F-065/.test(notes[0]), notes[0]);
+    tr.syncAms(printer, st(whiteTray), { back: true });
+    assert.strictEqual(notes.length, 1, 'bez opakovania, kým neodpovie');
+    // Ponechať → ticho
+    tr.resolveConflict(printer.id, '0|3', 'keep');
+    assert.deepStrictEqual(store.get('printers', printer.id).amsConflict, {});
+    age(); tr.syncAms(printer, st(whiteTray));
+    assert.strictEqual(notes.length, 1, notes.join(' // '));
+    // tlačiareň začne hlásiť niečo iné (napr. zmena v Bambu Studiu) → po ustálení pripomenutie
+    const green = Object.assign({}, whiteTray, { uid: '', color: '#00AE42', remain: -1 });
+    tr.syncAms(printer, st(green));
+    assert.strictEqual(notes.length, 1, 'až po ustálení');
+    age(); tr.syncAms(printer, st(green));
+    c = store.get('printers', printer.id).amsConflict['0|3'];
+    assert.ok(c && c.reason === 'change');
+    assert.strictEqual(notes.length, 2);
+    // Prevziať z tlačiarne → ručné nastavenie zrušené
+    tr.resolveConflict(printer.id, '0|3', 'printer');
+    assert.strictEqual(store.get('spools', red.id).ams, null);
+    // tlačiareň hlási to isté ako cievka → ručné nastavenie sa samo zmení na bežné
+    const redTray = Object.assign({}, whiteTray, { uid: '', color: '#C12E1F', remain: -1 });
+    store.upsert('spools', Object.assign(store.get('spools', red.id), { ams: { printerId: printer.id, unit: '0', tray: '3', sig: sigW, manual: true, printerSig: sigW } }));
+    tr.syncAms(printer, st(redTray)); age(); tr.syncAms(printer, st(redTray));
+    assert.ok(store.get('spools', red.id).ams && !store.get('spools', red.id).ams.manual, 'už bežné priradenie');
+    // bežný slot: tlačiareň hlási farbu, ktorú v sklade nemáš → dá vedieť
+    const before = notes.length;
+    const blue = Object.assign({}, whiteTray, { id: '0', uid: '', color: '#1F5FC4', remain: -1 });
+    const st2 = { gcodeState: 'IDLE', ams: [{ id: '0', trays: [blue, { id: '1', empty: true }, { id: '2', empty: true }, redTray] }], vt: null };
+    tr.syncAms(printer, st2); age(); tr.syncAms(printer, st2);
+    assert.strictEqual(notes.length, before + 1);
+    assert.ok(/AMS 1·1: tlačiareň hlási PLA Basic, farba #1F5FC4 – v sklade taká cievka nie je/.test(notes[notes.length - 1]), notes[notes.length - 1]);
+    tr.syncAms(printer, st2);
+    assert.strictEqual(notes.length, before + 1, 'raz');
+    clearTimeout(tr.slotTimers.get(printer.id));
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

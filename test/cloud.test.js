@@ -126,6 +126,70 @@ function fakeCloud(mode) {
     assert.strictEqual(f.calls.filter(x => x.url.includes('/my/tasks')).length, 1, 'zoznam úloh sa smie stiahnuť len raz za tlač');
   });
 
+  await test('záznam tlače cez účet: úloha podľa čísla z tlačiarne, nikdy staršia tlač; spotreba zo slotu, z ktorého sa tlačilo', async () => {
+    const now = Date.now();
+    const tasks = [
+      // staršia tlač toho istého súboru – červená zo slotu 1
+      { id: 500, title: 'Krabička', deviceId: 'SN1', startTime: new Date(now - 3 * 3600000).toISOString(), endTime: new Date(now - 2 * 3600000).toISOString(), weight: 20, costTime: 3600,
+        amsDetailMapping: [{ amsId: 0, slotId: 0, targetColor: 'D00000FF', targetFilamentType: 'PLA', weight: 20 }] },
+      // táto tlač – čierna zo slotu 4
+      { id: 501, title: 'Krabička', deviceId: 'SN1', startTime: new Date(now - 60000).toISOString(), weight: 18, costTime: 3000,
+        amsDetailMapping: [{ amsId: 0, slotId: 3, targetColor: '000000FF', targetFilamentType: 'PLA', weight: 18 }] }];
+    let listed = 1; // najprv je v cloude len staršia úloha
+    const c = Object.create(BambuCloud.prototype);
+    c.request = async () => ({ json: { hits: tasks.slice(0, listed).reverse() } });
+    const store = mkStore();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1'), { name: 'Jednotka', serial: 'SN1', connection: 'cloud' }));
+    const red = store.upsert('spools', { code: 'F-001', material: 'PLA', colorHex: '#D00000', netWeight: 1000, remaining: 500, status: 'active', ams: { printerId: printer.id, unit: '0', tray: '0' } });
+    const black = store.upsert('spools', { code: 'F-002', material: 'PLA', subtype: 'Matte', colorHex: '#000000', netWeight: 1000, remaining: 800, status: 'active', ams: { printerId: printer.id, unit: '0', tray: '3' } });
+    const tr = new JobTracker({ store, notify: () => {}, log: () => {}, readPlug: async () => null, fetchCloudInfo: (p, a) => c.printInfo(p, a), fetchImage: async () => null });
+    const trays = [{ id: '0', empty: false, type: 'PLA', color: '#D00000', remain: -1, uid: '' }, { id: '1', empty: true }, { id: '2', empty: true }, { id: '3', empty: false, type: 'PLA', sub: 'PLA Matte', color: '#000000', remain: -1, uid: '' }];
+    const st = (gs, pct, ids) => Object.assign({ gcodeState: gs, percent: pct, subtaskName: 'Krabička', trayNow: '3', ams: [{ id: '0', trays }] }, ids || {});
+    await tr.handleUpdate(printer, st('IDLE', 0));
+    await tr.handleUpdate(printer, st('RUNNING', 1));
+    const act = store.data.runtime.active[printer.id];
+    act.startedAt = now - 60000;
+    // úloha ešte nie je v cloude: staršiu s rovnakým názvom nesmie zobrať
+    await tr.loadSlice(printer, act);
+    assert.strictEqual(act.slice, null, 'staršia tlač sa nesmie použiť');
+    assert.strictEqual(act.sliceTried, false, 'skúsi znova');
+    // tlačiareň hlási číslo úlohy, úloha sa objaví
+    act.lastTick = Date.now() - 120000;
+    await tr.handleUpdate(printer, st('RUNNING', 50, { taskId: '501', subtaskId: '501' }));
+    assert.deepStrictEqual(act.taskIds, ['501', '501']);
+    listed = 2;
+    await tr.handleUpdate(printer, st('FINISH', 100, { taskId: '501' }));
+    const job = store.data.jobs[0];
+    assert.strictEqual(job.filamentSource, 'cloud');
+    assert.strictEqual(job.filaments.length, 1);
+    assert.strictEqual(job.filaments[0].spoolId, black.id, 'čierna zo slotu 4');
+    assert.strictEqual(job.filaments[0].colorHex, '#000000');
+    assert.strictEqual(store.get('spools', red.id).remaining, 500, 'červená nedotknutá');
+    assert.strictEqual(store.get('spools', black.id).remaining, 782);
+  });
+
+  await test('záznam tlače: cloud uvádza iný slot, než z ktorého sa tlačilo – platí skutočný slot', async () => {
+    const c = Object.create(BambuCloud.prototype);
+    c.request = async () => ({ json: { hits: [{ id: 9, title: 'X', deviceId: 'SN2', startTime: new Date().toISOString(), weight: 10, costTime: 600,
+      amsDetailMapping: [{ amsId: 0, slotId: 0, sourceColor: 'D00000FF', targetColor: 'D00000FF', targetFilamentType: 'PLA', weight: 10 }] }] } });
+    const store = mkStore();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1'), { serial: 'SN2', connection: 'cloud' }));
+    const red = store.upsert('spools', { material: 'PLA', colorHex: '#D00000', remaining: 500, status: 'active', ams: { printerId: printer.id, unit: '0', tray: '0' } });
+    const black = store.upsert('spools', { material: 'PLA', colorHex: '#111111', remaining: 500, status: 'active', ams: { printerId: printer.id, unit: '0', tray: '3' } });
+    const tr = new JobTracker({ store, notify: () => {}, log: () => {}, readPlug: async () => null, fetchCloudInfo: (p, a) => c.printInfo(p, a), fetchImage: async () => null });
+    const trays = [{ id: '0', empty: false, type: 'PLA', color: '#D00000', remain: -1 }, { id: '1', empty: true }, { id: '2', empty: true }, { id: '3', empty: false, type: 'PLA', color: '#111111', remain: -1 }];
+    const st = gs => ({ gcodeState: gs, percent: gs === 'FINISH' ? 100 : 50, subtaskName: 'X', trayNow: '3', taskId: '9', ams: [{ id: '0', trays }] });
+    await tr.handleUpdate(printer, st('IDLE'));
+    await tr.handleUpdate(printer, st('RUNNING'));
+    store.data.runtime.active[printer.id].lastTick = Date.now() - 60000;
+    await tr.handleUpdate(printer, st('RUNNING'));
+    await tr.handleUpdate(printer, st('FINISH'));
+    const job = store.data.jobs[0];
+    assert.strictEqual(job.filaments[0].spoolId, black.id);
+    assert.strictEqual(job.filaments[0].colorHex, '#111111');
+    assert.strictEqual(store.get('spools', red.id).remaining, 500);
+  });
+
   await test('odpracované hodiny z celej histórie Bambu cloudu (stránkovanie, bez bežiacej tlače)', async () => {
     const day = 86400000, now = Date.now();
     const tasks = [{ id: 900, deviceId: 'SN1', startTime: new Date(now - 600000).toISOString(), endTime: new Date(now - 590000).toISOString(), costTime: 7200 }]; // práve tlačí

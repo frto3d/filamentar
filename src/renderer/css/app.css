@@ -715,3 +715,8 @@ table.list td.num, table.list th.num { text-align: right; }
 /* Knižnica: farba v pláne nákupu */
 .sw-tile .own.plan { top: auto; bottom: 4px; right: 5px; color: var(--warn); font-weight: 600; }
 .sw-tile .own + .own.plan { bottom: 4px; }
+
+/* ručne nastavený slot AMS a nesúlad s tlačiarňou */
+.tray.manual .t2 { color: var(--accent); }
+.tray.conflict { border-color: var(--warn); background: var(--warn-soft, transparent); }
+.ams-conflict { margin-bottom: 10px; }

@@ -220,26 +220,40 @@ class BambuCloud {
     return { hours: Math.round(seconds / 36) / 100, count, since: since ? new Date(since).toISOString() : null, hoursAfter: Math.round(secondsAfter / 36) / 100, countAfter };
   }
 
-  /** Nájde úlohu zodpovedajúcu práve tlačenému súboru a vráti spotrebu po filamentoch. */
+  /**
+   * Nájde úlohu zodpovedajúcu práve tlačenému súboru a vráti spotrebu po filamentoch.
+   * Prednostne podľa čísla úlohy, ktoré hlási tlačiareň (task_id / subtask_id). Bez neho len úloha
+   * s rovnakým názvom, ktorá začala blízko začiatku tlače – nikdy staršia, už skončená tlač
+   * (tá by mala iný filament a spotreba by sa odpočítala z inej cievky).
+   */
   async printInfo(printer, act) {
-    const hits = await this.tasks(printer.serial, 6);
+    const hits = await this.tasks(printer.serial, 10);
     const target = norm(act.name);
-    let best = null;
-    hits.forEach(t => {
-      if (t.deviceId && t.deviceId !== printer.serial) return;
-      const title = norm(t.title || t.designTitle);
-      const start = t.startTime ? new Date(t.startTime).getTime() : 0;
-      const dt = start ? Math.abs(start - act.startedAt) / 60000 : 999;
-      let score = 0;
-      if (title && target && (title === target || title.startsWith(target) || target.startsWith(title))) score += 10;
-      if (dt < 15) score += 5 - dt / 5;
-      if (score > 0 && (!best || score > best.score)) best = { t, score };
-    });
-    if (!best) return null;
-    const t = best.t;
+    const ids = new Set((act.taskIds || []).map(String).filter(v => v && v !== '0'));
+    let t = null;
+    if (ids.size) {
+      t = hits.find(x => ids.has(String(x.id))) || null;
+    } else {
+      let best = null;
+      hits.forEach(x => {
+        if (x.deviceId && x.deviceId !== printer.serial) return;
+        const title = norm(x.title || x.designTitle);
+        const start = x.startTime ? new Date(x.startTime).getTime() : 0;
+        const end = x.endTime ? new Date(x.endTime).getTime() : 0;
+        if (!start) return;
+        const dt = Math.abs(start - act.startedAt) / 60000;
+        if (dt > 20) return; // iná tlač
+        if (end && end - start > 60000 && end < act.startedAt - 60000) return; // skončila skôr, než táto začala
+        let score = 5 - dt / 5;
+        if (title && target && (title === target || title.startsWith(target) || target.startsWith(title))) score += 10;
+        if (!best || score > best.score) best = { x, score };
+      });
+      t = best ? best.x : null;
+    }
+    if (!t) return null;
     const filaments = (t.amsDetailMapping || []).filter(m => Number(m.weight) > 0).map(m => {
-      const amsId = m.amsId !== undefined && m.amsId !== null ? Number(m.amsId) : (Number(m.ams) >= 0 ? Math.floor(Number(m.ams) / 4) : null);
-      const slotId = m.slotId !== undefined && m.slotId !== null ? Number(m.slotId) : (Number(m.ams) >= 0 ? Number(m.ams) % 4 : null);
+      const amsId = m.amsId !== undefined && m.amsId !== null ? Number(m.amsId) : (Number(m.ams) >= 0 && Number(m.ams) < 254 ? (Number(m.ams) >= 128 ? Number(m.ams) : Math.floor(Number(m.ams) / 4)) : null);
+      const slotId = m.slotId !== undefined && m.slotId !== null ? Number(m.slotId) : (Number(m.ams) >= 0 && Number(m.ams) < 254 ? (Number(m.ams) >= 128 ? 0 : Number(m.ams) % 4) : null);
       return {
         type: m.targetFilamentType || m.filamentType || 'PLA',
         color: hex6(m.targetColor || m.sourceColor),

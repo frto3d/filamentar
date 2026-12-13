@@ -110,6 +110,24 @@
     return { code: c, area, text, routine: HMS_ROUTINE.includes(c) };
   }
 
+  /** Vzdialenosť dvoch farieb (RGB, 0–441). */
+  function colorDistance(a, b) {
+    const rgb = h => { const n = parseInt(String(h || '#999999').replace('#', '').slice(0, 6), 16) || 0; return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
+    const x = rgb(a), y = rgb(b);
+    return Math.sqrt((x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2);
+  }
+
+  /**
+   * Sedí cievka zo skladu s tým, čo tlačiareň o slote hlási? Cievka bez údajov (neznáma) nič nevyvracia;
+   * RFID inej cievky nesedí; inak materiál a farba.
+   */
+  function slotMatchesSpool(t, sp) {
+    if (!t || !sp || t.empty) return false;
+    if (t.unknown) return true;
+    if (t.uid && sp.rfid) return sp.rfid === t.uid;
+    return materialBase(t.type) === materialBase(sp.material) && colorDistance(t.color, sp.colorHex) < 60;
+  }
+
   /** Čo tlačiareň o slote hlási, slovami (do denníka). */
   const slotText = t => {
     if (!t || t.empty) return 'prázdny slot';
@@ -255,7 +273,7 @@
   }
 
   return {
-    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, BRANDS, SUBTYPES, COLOR_PRESETS,
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
   };

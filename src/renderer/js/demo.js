@@ -159,6 +159,16 @@
     printerThumb: async () => null,
     printerRetrySlice: async () => ({ ok: true }),
     printerRefreshHours: async id => { const p = data.printers.find(x => x.id === id); if (p) p.hoursStats = { cloudHours: id === 'p_demo1' ? 812.4 : 214.6, cloudCount: id === 'p_demo1' ? 431 : 129, cloudSince: '2025-02-03T10:00:00Z', fetchedAt: new Date().toISOString() }; if (p && p.hoursManual) Object.assign(p.hoursStats, { afterAt: p.hoursManual.at, afterHours: 0, afterCount: 0 }); changed('printers'); return { ok: true }; },
+    amsResolve: async (pid, key, action) => {
+      const p = data.printers.find(x => x.id === pid); if (!p) return { ok: false };
+      const [u, t] = key.split('|');
+      const c = (p.amsConflict || {})[key];
+      const sp = data.spools.find(s => s.ams && s.ams.manual && s.ams.printerId === pid && String(s.ams.unit) === u && String(s.ams.tray) === t);
+      if (p.amsConflict) delete p.amsConflict[key];
+      if (sp && action === 'keep') sp.ams = Object.assign({}, sp.ams, { printerSig: c ? c.printerSig : sp.ams.printerSig, ackAt: new Date().toISOString() });
+      if (sp && action === 'printer') sp.ams = null;
+      changed('all'); return { ok: true };
+    },
     moveSpoolUsage: async (fromId, toId, jobIds) => { const r = FM.calc.moveSpoolUsage(data, fromId, toId, jobIds); changed('all'); return Object.assign({ ok: true }, r); },
     reorderPrinters: async ids => { ids.forEach((id, i) => { const p = data.printers.find(x => x.id === id); if (p) p.order = i; }); changed('printers'); return true; },
     chooseWatchFolder: async () => { data.settings.watchFolder = 'C:\\Users\\ty\\Documents\\Narezane'; changed('settings'); return data.settings.watchFolder; },

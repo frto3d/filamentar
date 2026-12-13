@@ -5,7 +5,7 @@
 
   const V = FM.views.inventory = {
     title: 'Sklad filamentov',
-    tab: 'spools', q: '', mat: '', filter: 'active', sort: 'material', view: 'grid',
+    tab: 'spools', q: '', mat: '', filter: 'active', sort: 'color', view: 'grid',
     subtitle() {
       const act = FM.store.activeSpools();
       const g = act.reduce((a, s) => a + Number(s.remaining || 0), 0);
@@ -116,11 +116,12 @@
         material: (a, b) => String(a.material).localeCompare(b.material) || String(a.colorName).localeCompare(b.colorName),
         brand: (a, b) => String(a.brand || '\uffff').localeCompare(String(b.brand || '\uffff'), 'sk') || M.productName(a.material, a.subtype).localeCompare(M.productName(b.material, b.subtype), 'sk') || String(a.colorName || '').localeCompare(String(b.colorName || ''), 'sk'),
         remaining: (a, b) => a.remaining - b.remaining,
-        color: (a, b) => hue(a.colorHex) - hue(b.colorHex),
+        // farebný kruh (červená → oranžová → … → fialová), potom biela, sivé a čierna; rovnaká farba spolu podľa materiálu
+        color: (a, b) => hue(a.colorHex) - hue(b.colorHex) || String(a.material).localeCompare(String(b.material), 'sk') || String(a.code).localeCompare(String(b.code)),
         recent: (a, b) => String(b.created || '').localeCompare(String(a.created || '')),
         code: (a, b) => String(a.code).localeCompare(b.code)
       };
-      list.sort(sorters[this.sort] || sorters.material);
+      list.sort(sorters[this.sort] || sorters.color);
       const rates = FM.calc.consumptionByKey(FM.store.jobs(), spools, Number(settings.forecastDays) || 60);
 
       body.innerHTML = `
@@ -129,7 +130,7 @@
           <div class="search">${FM.icons.search}<input class="input" data-q placeholder="Hľadať farbu, výrobcu, kód…" value="${U.esc(this.q)}"></div>
           <div class="chips">${[['active', 'Aktívne'], ['low', 'Dochádza'], ['empty', 'Prázdne'], ['archived', 'Archív'], ['all', 'Všetky']].map(([k, l]) => `<button class="chip ${this.filter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div>
           <div class="grow"></div>
-          <select class="input" data-sort style="width:170px" aria-label="Zoradiť">${[['material', 'Podľa materiálu'], ['brand', 'Podľa výrobcu'], ['remaining', 'Podľa zostatku'], ['color', 'Podľa farby'], ['recent', 'Najnovšie'], ['code', 'Podľa kódu']].map(([k, l]) => `<option value="${k}" ${this.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+          <select class="input" data-sort style="width:170px" aria-label="Zoradiť">${[['color', 'Podľa farby'], ['material', 'Podľa materiálu'], ['brand', 'Podľa výrobcu'], ['remaining', 'Podľa zostatku'], ['recent', 'Najnovšie'], ['code', 'Podľa kódu']].map(([k, l]) => `<option value="${k}" ${this.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div class="btn-group"><button class="btn icon ${this.view === 'grid' ? 'on' : ''}" data-view="grid" aria-label="Mriežka">${FM.icons.dashboard}</button><button class="btn icon ${this.view === 'list' ? 'on' : ''}" data-view="list" aria-label="Zoznam">${FM.icons.list}</button></div>
         </div>
         ${list.length ? (this.view === 'grid' ? `<div class="spool-grid">${list.map(s => spoolCard(s, isLow(s), rates)).join('')}</div>` : spoolTable(list, isLow, rates)) : '<p class="muted">Tomuto filtru nezodpovedá žiadna cievka.</p>'}`;
@@ -259,7 +260,16 @@
             if (f.remaining > 0 && f.status === 'empty') f.status = 'active';
             if (!(f.remaining > 0) && f.status === 'active' && !isNew) f.status = 'empty';
             const item = Object.assign({}, spool || {}, f);
-            if (isNew) { for (let i = 0; i < count; i++) await FM.store.save('spools', Object.assign({}, item, { id: undefined })); U.toast(count > 1 ? `Pridaných ${count} cievok` : 'Cievka pridaná', FM.store.spoolLabel(item), 'good'); }
+            // nová cievka zo slotu AMS: priradiť k slotu; keď sa farba či materiál líšia od toho, čo hlási tlačiareň, ručne
+            let slotAms = null;
+            if (isNew && preset && preset.ams) {
+              const same = M.materialBase(f.material) === M.materialBase(preset.material) && M.colorDistance(f.colorHex, preset.colorHex) < 60;
+              const now = new Date().toISOString();
+              slotAms = Object.assign({}, preset.ams, same ? {} : { manual: true, printerSig: preset.ams.sig, ackAt: now });
+              if (!same && preset.rfid && f.rfid === preset.rfid) item.rfid = '';
+              for (const o of FM.store.spools().filter(x => x.ams && x.ams.printerId === slotAms.printerId && String(x.ams.unit) === String(slotAms.unit) && String(x.ams.tray) === String(slotAms.tray))) await FM.store.save('spools', { id: o.id, ams: null });
+            }
+            if (isNew) { for (let i = 0; i < count; i++) await FM.store.save('spools', Object.assign({}, item, { id: undefined }, i === 0 && slotAms ? { ams: slotAms } : {})); U.toast(count > 1 ? `Pridaných ${count} cievok` : 'Cievka pridaná', FM.store.spoolLabel(item), 'good'); }
             else { await FM.store.save('spools', item); U.toast('Cievka uložená', FM.store.spoolLabel(item), 'good'); }
             if (buy && opts.item) {
               const left = Math.max(0, (Number(opts.item.qty) || 1) - count);
@@ -547,7 +557,8 @@
     const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
     if (d < 0.08) return 400 + (1 - max) * 100; // sivé a neutrálne na koniec, od svetlých
     let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
-    return (h * 60 + 360) % 360;
+    // posun o 20°: tmavočervené a karmínové (340–360°) patria na začiatok k červeným, nie za fialové
+    return (h * 60 + 360 + 20) % 360;
   }
 
   function spoolCard(s, low, rates) {

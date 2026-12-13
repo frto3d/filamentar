@@ -91,6 +91,32 @@ function makeThumb(bytes) {
 }
 
 // ---------- Tlačiarne ----------
+/** Tlačiareň sa po vypnutí znova ozvala: vypýtať celý stav a pri ňom skontrolovať ručne nastavené sloty AMS. */
+function markPrinterBack(id) {
+  const c = connections.get(id);
+  if (!c) return;
+  const p = store.get('printers', id);
+  if (p) log(p, 'Tlačiareň je znova zapnutá – kontrolujem AMS.');
+  c.backPending = Date.now();
+  c.pushAll();
+}
+
+/** Cez Bambu účet: či je tlačiareň zapnutá, hlási cloud. Zmena z vypnutej na zapnutú = tlačiareň bola vypnutá. */
+const cloudOnline = new Map();
+async function pollCloudOnline() {
+  const cloudPrinters = store.data.printers.filter(p => p.connection === 'cloud' && connections.has(p.id) && p.serial);
+  if (!cloudPrinters.length || !cloud || !cloud.status().loggedIn) return;
+  let devices;
+  try { devices = await cloud.devices(); } catch (e) { return; }
+  cloudPrinters.forEach(p => {
+    const d = devices.find(x => x.serial === p.serial);
+    if (!d) return;
+    const was = cloudOnline.get(p.serial);
+    cloudOnline.set(p.serial, d.online);
+    if (was === false && d.online) markPrinterBack(p.id);
+  });
+}
+
 function startConnection(printer) {
   stopConnection(printer.id);
   if (!printer.connect) return;
@@ -98,7 +124,12 @@ function startConnection(printer) {
   connections.set(printer.id, conn);
   conn.on('status', s => {
     send('printer:status', printer.id, s);
-    if (s.status === 'connected') log(printer, 'Pripojené k tlačiarni.');
+    if (s.status === 'connected') {
+      log(printer, 'Pripojené k tlačiarni.');
+      // v sieti spojenie vedie priamo k tlačiarni: opätovné pripojenie = tlačiareň bola vypnutá alebo reštartovaná
+      if (conn._wasConnected && printer.connection !== 'cloud') markPrinterBack(printer.id);
+      conn._wasConnected = true;
+    }
     if (s.status === 'error') log(printer, s.error);
   });
   conn.on('info', info => send('printer:info', printer.id, info));
@@ -111,7 +142,10 @@ function startConnection(printer) {
   conn.on('update', state => {
     const cfg = store.get('printers', printer.id) || printer;
     tracker.handleUpdate(cfg, state).catch(e => log(printer, 'Chyba záznamu tlače: ' + e.message));
-    tracker.syncAms(cfg, state);
+    // po reštarte tlačiarne skontrolovať ručne nastavené sloty, keď príde celý stav (najneskôr po 2 min)
+    const back = !!conn.backPending && (conn.lastFullAt >= conn.backPending || Date.now() - conn.backPending > 120000);
+    if (back) conn.backPending = 0;
+    tracker.syncAms(cfg, state, { back });
     const hmsKey = state.hms.map(h => h.code).join(',') + '|' + state.printError;
     if (hmsKey !== lastHms) {
       lastHms = hmsKey;
@@ -504,6 +538,7 @@ function registerIpc() {
 
   handle('printer:connect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = true; store.save(); startConnection(p); } return true; });
   handle('printer:disconnect', (e, id) => { const p = store.get('printers', id); if (p) { p.connect = false; store.save(); } stopConnection(id); return true; });
+  handle('printers:amsResolve', (e, id, key, action) => tracker.resolveConflict(id, key, action));
   handle('printer:command', (e, id, name, arg) => {
     const c = connections.get(id);
     if (!c || c.status !== 'connected') return { ok: false, message: 'Tlačiareň nie je pripojená.' };
@@ -654,6 +689,7 @@ app.whenReady().then(() => {
     onJob: job => { send('job:auto', job); addJobHours(job); checkLifetime(job.printerId); }
   });
   store.onChange(kind => send('data:changed', kind));
+  setInterval(() => pollCloudOnline().catch(() => {}), 3 * 60 * 1000);
   registerIpc();
   buildMenu();
   createWindow();

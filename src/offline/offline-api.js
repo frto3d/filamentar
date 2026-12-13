@@ -89,6 +89,7 @@
     printerRefreshHours: async () => ({ ok: false, message: ONLY_PC }),
     reorderPrinters: async () => false,
     moveSpoolUsage: async () => ({ ok: false, message: ONLY_PC }),
+    amsResolve: async () => ({ ok: false, message: ONLY_PC }),
     chooseWatchFolder: async () => null,
     clearWatchFolder: async () => false,
     onSliceFile: on('slice:file'),
