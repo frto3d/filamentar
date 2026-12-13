@@ -132,8 +132,11 @@
       return `<div data-hours-body>
         <div class="split"><span>Odpracované</span><b>${U.fmt(H.total, 0)} h z ${U.fmt(H.life, 0)} h</b></div>
         <div class="progress ${warn ? 'warn' : ''}" style="margin:8px 0 6px"><i style="width:${pct.toFixed(1)}%"></i></div>
-        <div class="split small"><span class="muted">${Math.round(pct)} % životnosti</span><span class="muted">zostáva ${U.fmt(H.remaining, 0)} h</span></div>
-        ${warn ? '<div class="note warn small" style="margin-top:8px">Tlačiareň je na konci odhadovanej životnosti. Zváž servis (tryska, remene, ložiská) alebo uprav životnosť v nastaveniach tlačiarne.</div>' : ''}
+        <div class="split small"><span class="muted">${Math.round(H.pct * 100)} % životnosti</span>${H.total > H.life
+          ? `<b class="t-bad">prekročená o ${U.fmt(H.total - H.life, 0)} h</b>`
+          : `<span class="muted">zostáva ${U.fmt(H.remaining, 0)} h</span>`}</div>
+        ${H.total > H.life ? `<div class="note warn small" style="margin-top:8px">Odhadovaná životnosť (${U.fmt(H.life, 0)} h) je prekročená o ${U.fmt(H.total - H.life, 0)} h. Tlačiareň môže fungovať ďalej – sleduj údržbu nižšie (remene, ložiská, motory), prípadne po servise zvýš životnosť v úprave tlačiarne. Opotrebenie sa do ceny tlače ráta ďalej rovnako.</div>`
+          : warn ? '<div class="note warn small" style="margin-top:8px">Tlačiareň je na konci odhadovanej životnosti. Zváž servis (tryska, remene, ložiská) alebo uprav životnosť v nastaveniach tlačiarne.</div>' : ''}
         <div class="kv" style="margin-top:10px">${src}
           ${H.manual ? `<span class="k">Ručne pripočítané</span><span class="v">${fmtH(H.manual)}</span>` : ''}
           ${H.live > 0 ? `<span class="k">Práve tlačí</span><span class="v">+ ${fmtH(H.live)}</span>` : ''}

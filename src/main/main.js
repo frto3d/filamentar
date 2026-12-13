@@ -348,6 +348,13 @@ function checkLifetime(printerId) {
   const p = store.get('printers', printerId);
   if (!p) return;
   const h = calc.printerHours(p, store.data.jobs, 0);
+  // prekročenie odhadovanej životnosti: raz upozorniť
+  if (h.total > h.life && !p.lifeOverAt) {
+    store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) x.lifeOverAt = new Date().toISOString(); }, 'printers');
+    notify(`${p.name || p.model}: životnosť prekročená`, `Odpracované ${Math.round(h.total)} h, odhadovaná životnosť ${Math.round(h.life)} h (prekročená o ${Math.round(h.total - h.life)} h). Tlačiareň môže fungovať ďalej – sleduj údržbu v Tlačiarňach.`);
+  } else if (h.total <= h.life && p.lifeOverAt) {
+    store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) delete x.lifeOverAt; }, 'printers');
+  }
   if (h.pct >= 0.9 && !p.lifeWarnedAt) {
     store.mutate(d => { const x = d.printers.find(y => y.id === printerId); if (x) x.lifeWarnedAt = new Date().toISOString(); }, 'printers');
     notify(`${p.name || p.model}: ${Math.round(h.pct * 100)} % životnosti`, `Odpracované ${Math.round(h.total)} h z ${Math.round(h.life)} h. Zváž servis (tryska, remene, ložiská) alebo uprav životnosť v nastaveniach tlačiarne.`);
