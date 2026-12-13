@@ -58,12 +58,27 @@
     }) }));
   };
 
+  /**
+   * Farby výtlačku po vrstvách: počas tlače z aplikácie (podľa toho, z ktorého slotu sa ktorá vrstva tlačila),
+   * po skončení zo záznamu poslednej tlače. Najvyššia (práve tlačená) vrstva má farbu aktívneho slotu.
+   */
+  ui.bandsFor = (p, st) => {
+    const act = FM.state.active[p.id];
+    let bands = act && Array.isArray(act.bands) ? act.bands : null;
+    if (!act && ['FINISH', 'FAILED'].includes(st.gcodeState)) {
+      const j = FM.store.jobs().filter(x => x.printerId === p.id && x.source === 'printer').sort((a, b) => String(b.finishedAt || b.date).localeCompare(String(a.finishedAt || a.date)))[0];
+      if (j && Array.isArray(j.colorBands)) bands = j.colorBands;
+    }
+    return bands && bands.length ? bands : null;
+  };
+
   ui.svgFor = (p, snap, opts) => {
     snap = snap || ui.liveFor(p.id);
     const st = Object.assign({}, snap.state || {});
     st.ams = ui.withManual(p.id, st.ams);
     if (snap.status !== 'connected') { st.gcodeState = 'IDLE'; }
     st.color = ui.activeColor(st) || (opts && opts.color) || '#2FA84F';
+    st.bands = ui.bandsFor(p, st);
     return FM.printerSvg(p.model, st, { amsType: p.amsType });
   };
 
@@ -72,6 +87,7 @@
     return [snap && snap.status, st.gcodeState, Math.floor((st.percent || 0)), st.layer, st.light, st.trayNow,
       (st.ams || []).map(u => u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType,
       st.vt && !st.vt.empty ? (st.vt.color || '') + (st.vt.remain || '') : '',
+      (ui.bandsFor(p, st) || []).map(b => b.color + b.from).join(','),
       ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(',')].join(';');
   };
 

@@ -406,6 +406,36 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(store.get('spools', ext.id).remaining, 488);
   });
 
+  await test('viacfarebná tlač: farby po vrstvách – pri zmene farby nový pás, spodné vrstvy ostávajú', async () => {
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1'), { name: 'Jednotka', connection: 'lan' }));
+    const tr = new JobTracker({ store, notify: () => {}, log: () => {}, readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    const trays = [{ id: '0', empty: false, type: 'PLA', color: '#FFFFFF', remain: -1 }, { id: '1', empty: false, type: 'PLA', color: '#D00000', remain: -1 }, { id: '2', empty: true }, { id: '3', empty: false, type: 'PLA', color: '#000000', remain: -1 }];
+    const st = (layer, tray, gs) => ({ gcodeState: gs || 'RUNNING', percent: layer, layer, totalLayers: 100, trayNow: tray, subtaskName: 'Vlajka', ams: [{ id: '0', trays }] });
+    await tr.handleUpdate(printer, st(0, '0', 'IDLE'));
+    for (let l = 1; l <= 30; l++) await tr.handleUpdate(printer, st(l, '0'));     // biela 1–30
+    for (let l = 31; l <= 60; l++) await tr.handleUpdate(printer, st(l, '1'));    // červená 31–60
+    // vrstva 61: chvíľu biela (výmena), väčšinu času čierna
+    await tr.handleUpdate(printer, st(61, '0'));
+    const act = store.data.runtime.active[printer.id];
+    act.lastTick = Date.now() - 30000;
+    await tr.handleUpdate(printer, st(61, '3'));
+    await tr.handleUpdate(printer, st(62, '3'));
+    const live = tr.colorBands(act, st(62, '3'), printer);
+    assert.deepStrictEqual(live.map(b => b.color), ['#FFFFFF', '#D00000', '#000000']);
+    assert.deepStrictEqual(live.map(b => b.from), [0, 0.3, 0.6]);
+    await tr.handleUpdate(printer, Object.assign(st(100, '3', 'FINISH'), { percent: 100 }));
+    const job = store.data.jobs[0];
+    assert.deepStrictEqual(job.colorBands.map(b => b.color), ['#FFFFFF', '#D00000', '#000000']);
+    // jednofarebná tlač: bez pásov v zázname
+    await tr.handleUpdate(printer, st(1, '0'));
+    await tr.handleUpdate(printer, st(2, '0'));
+    await tr.handleUpdate(printer, Object.assign(st(100, '0', 'FINISH'), { subtaskName: 'Vlajka', percent: 100 }));
+    assert.strictEqual(store.data.jobs.find(j => j !== job && j.colorBands), undefined);
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

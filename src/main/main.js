@@ -78,7 +78,9 @@ function activeSummary(act, state) {
     key: act.key, name: act.name, startedAt: act.startedAt, joinedMidPrint: !!act.joinedMidPrint,
     sliceState: act.sliceState || (act.sliceTried ? 'missing' : 'pending'),
     slice: sl ? { timeS: sl.timeS, weightG: sl.weightG, filaments: sl.filaments, source: sl.source || 'file' } : null,
-    hasThumb: !!(sl && sl.thumbnail)
+    hasThumb: !!(sl && sl.thumbnail),
+    // farby výtlačku po vrstvách (ilustrácia)
+    bands: tracker ? tracker.colorBands(act, state, store.get('printers', Object.keys(store.data.runtime.active).find(k => store.data.runtime.active[k] === act))) : []
   };
 }
 

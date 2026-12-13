@@ -73,7 +73,7 @@ class JobTracker {
         act = null;
       }
       if (!act) act = await this.start(printer, state, key, prev);
-      this.tick(act, state);
+      this.tick(act, state, printer);
       return;
     }
     if (act && END_STATES.includes(state.gcodeState)) {
@@ -179,12 +179,13 @@ class JobTracker {
     return act.slice ? { ok: true } : { ok: false, message: 'Spotrebu sa stále nepodarilo zistiť.' };
   }
 
-  tick(act, state) {
+  tick(act, state, printer) {
     const now = Date.now();
     const dt = Math.min(120, Math.max(0, (now - (act.lastTick || now)) / 1000));
     act.lastTick = now;
     if (state.gcodeState === 'RUNNING' && state.trayNow && state.trayNow !== '255') {
       act.trayTime[state.trayNow] = (act.trayTime[state.trayNow] || 0) + dt;
+      this.trackBands(act, state, printer, dt);
     }
     act.maxPercent = Math.max(act.maxPercent || 0, state.percent || 0);
     act.maxLayer = Math.max(act.maxLayer || 0, Number(state.layer) || 0);
@@ -196,6 +197,55 @@ class JobTracker {
       if (t && !t.empty) act.trayInfo[t.global] = { type: t.type, sub: t.sub, color: t.color, weight: t.weight, uid: t.uid, unit: t.unit, tray: t.tray };
     }
     if (act.lastSaved === undefined || now - act.lastSaved > 30000) { act.lastSaved = now; this.store.save(); }
+  }
+
+  /**
+   * Farby výtlačku po vrstvách (pre ilustráciu): pri každej vrstve sa ráta, z ktorého slotu sa tlačilo
+   * najdlhšie. Keď sa farba zmení, začne nový pás od začiatku tej vrstvy; spodné vrstvy ostávajú.
+   * Bez čísla vrstvy sa namiesto vrstiev berú percentá. Pásy kratšie než 1/150 výšky sa zlúčia.
+   */
+  trackBands(act, state, printer, dt) {
+    const total = Number(state.totalLayers) || 0, layer = Number(state.layer) || 0;
+    const byLayer = total > 0 && layer > 0;
+    const step = byLayer ? layer : Math.floor(Number(state.percent) || 0);
+    const start = byLayer ? Math.max(0, (layer - 1) / total) : (Number(state.percent) || 0) / 100;
+    let cur = act.bandStep;
+    if (!cur || cur.step !== step) {
+      if (cur) this.commitBand(act, state, printer, cur);
+      cur = act.bandStep = { step, start: Math.round(start * 10000) / 10000, t: {} };
+    }
+    cur.t[state.trayNow] = (cur.t[state.trayNow] || 0) + Math.max(dt, 0.01);
+  }
+
+  commitBand(act, state, printer, cur) {
+    const keys = Object.keys(cur.t || {});
+    if (!keys.length) return;
+    const tray = keys.reduce((a, b) => (cur.t[b] > cur.t[a] ? b : a));
+    const bands = act.bands || (act.bands = []);
+    const last = bands[bands.length - 1];
+    if (last && last.tray === tray) return;
+    const info = trayIndex(state)[tray] || act.trayInfo[tray];
+    let color = info && info.color ? info.color : null;
+    if (info && printer) {
+      const sp = this.matchSpoolForTray(printer.id, Object.assign({ unit: info.unit, tray: info.tray }, info));
+      if (sp && sp.ams && sp.ams.manual) color = sp.colorHex; // ručne nastavený slot: farba cievky zo skladu
+    }
+    if (!color) return;
+    // veľmi tenký predošlý pás (striedanie farieb vo vrstvách) – prepísať, nech pásov nie je stovky
+    if (last && cur.start - last.from < 1 / 150) { last.tray = tray; last.color = color; const prev = bands[bands.length - 2]; if (prev && prev.tray === tray) bands.pop(); return; }
+    bands.push({ from: bands.length ? cur.start : 0, tray, color });
+  }
+
+  /** Pásy farieb vrátane práve tlačenej vrstvy (pre okno a záznam). */
+  colorBands(act, state, printer) {
+    const bands = (act.bands || []).map(b => ({ from: b.from, color: b.color }));
+    const cur = act.bandStep;
+    if (cur && Object.keys(cur.t || {}).length) {
+      const tmp = { bands: (act.bands || []).map(b => Object.assign({}, b)), trayInfo: act.trayInfo };
+      this.commitBand(tmp, state || {}, printer, cur);
+      return tmp.bands.map(b => ({ from: b.from, color: b.color }));
+    }
+    return bands;
   }
 
   matchSpoolForTray(printerId, info) {
@@ -299,6 +349,7 @@ class JobTracker {
       prepMin: Number(settings.autoJobPrepMin) || 0, postMin: Number(settings.autoJobPostMin) || 0,
       extras: [], energyMode, energyKWh,
       thumbnail: act.slice ? act.slice.thumbnail : null,
+      colorBands: (() => { const b = this.colorBands(act, state, printer); return b.length > 1 ? b : undefined; })(),
       needsReview: filamentSource === 'none' || filaments.some(f => !f.spoolId) || act.partial,
       notes: act.joinedMidPrint ? 'Aplikácia sa pripojila až počas tlače.' : ''
     };

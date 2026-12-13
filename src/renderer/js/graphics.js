@@ -147,6 +147,27 @@
   };
 
   /**
+   * Výtlačok vo farbách po vrstvách: každý pás (od – do, podiel výšky) orezaný na svoju výšku.
+   * Spodný pás siaha až po podložku (aj keď sa aplikácia pripojila až počas tlače).
+   */
+  const objFill = (d, color, bands, bedY, maxH, objH, id) => {
+    if (!bands || !bands.length || (bands.length === 1 && bands[0].color === color)) return objShape(d, color, id);
+    const visTop = bedY - objH;
+    let defs = '', out = '';
+    bands.forEach((b, i) => {
+      const from = i === 0 ? 0 : Math.max(0, Math.min(1, Number(b.from) || 0));
+      const to = i + 1 < bands.length ? Math.max(from, Math.min(1, Number(bands[i + 1].from) || 0)) : 1;
+      const top = Math.max(bedY - maxH * to, visTop);
+      const bot = bedY - maxH * from + (i === 0 ? 1 : 0.4);
+      if (bot - top <= 0.05) return;
+      const cid = `${id}b${i}`;
+      defs += `<clipPath id="${cid}"><rect x="0" y="${top.toFixed(2)}" width="240" height="${(bot - top).toFixed(2)}"/></clipPath>`;
+      out += objShape(d, b.color || color, cid);
+    });
+    return `<defs>${defs}</defs>${out}`;
+  };
+
+  /**
    * Ilustrácia tlačiarne – „tmavá dielňa“.
    * @param model  názov modelu (určuje tvar)
    * @param st     { gcodeState, percent, layer, totalLayers, nozzle, light, ams, trayNow, color }
@@ -203,7 +224,7 @@
         ${mini ? '' : `<rect class="frame" x="${rightX - 8}" y="${top + 4}" width="12" height="${baseY - top - 4}" rx="3"/>`}
         <rect x="46" y="${bedY}" width="148" height="7" rx="2" class="plate"/>
         <path class="thin" d="M60 ${bedY + 7}v7M180 ${bedY + 7}v7"/>
-        ${objH > 0.5 ? objShape(objPath(120, bedY, 50, maxH), color, id) : ''}
+        ${objH > 0.5 ? objFill(objPath(120, bedY, 50, maxH), color, st.bands, bedY, maxH, objH, id) : ''}
         <g class="gantry">
           <rect class="frame" x="${leftX}" y="${gantryY}" width="${(mini ? rightX - 10 : rightX) - leftX}" height="9" rx="2"/>
           <g class="toolhead">${head(104, gantryY - 6, 32, 26, gantryY + 26, false)}</g>
@@ -236,7 +257,7 @@
       ${prof.tools ? toolDock(prof.tools, X0, W, top, st) : ''}
       <rect x="${X0 + 36}" y="${bedY}" width="${W - 72}" height="6" rx="2" class="plate"/>
       <path class="thin" d="M${X0 + 50} ${bedY + 6}V${top + H - 36}M${X0 + W - 50} ${bedY + 6}V${top + H - 36}"/>
-      ${objH > 0.5 ? objShape(objPath(120, bedY, big ? 58 : 52, maxH), color, id) : ''}
+      ${objH > 0.5 ? objFill(objPath(120, bedY, big ? 58 : 52, maxH), color, st.bands, bedY, maxH, objH, id) : ''}
       <g class="toolhead">${head(dual ? 98 : 104, top + 28, dual ? 44 : 32, nozzleTipY - top - 34, nozzleTipY, dual)}</g>
       <rect class="frame" x="${X0 + 8}" y="${top + H - 26}" width="${W - 16}" height="18" rx="4" style="stroke-width:1.2"/>
       <rect class="screen" x="${X0 + W - 56}" y="${top + H - 22}" width="40" height="10" rx="2"/>
