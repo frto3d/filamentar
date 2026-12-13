@@ -200,6 +200,19 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.ok(received.some(m => m.print && m.print.command === 'pause' && m.print.param === ''));
     assert.ok(received.some(m => m.system && m.system.command === 'ledctrl' && m.system.led_mode === 'on'));
     assert.ok(received.some(m => m.print && m.print.command === 'print_speed' && m.print.param === '3'));
+    // odpovede: na príkaz Bambu Studia/Handy (iné sequence_id) nereagovať, na vlastný áno
+    const results = [];
+    conn.on('commandResult', r => results.push(r));
+    pub({ system: { command: 'ledctrl', led_node: 'column_light', sequence_id: '20015', result: 'fail', reason: 'did not find the valid led: column_light' } });
+    pub({ print: { command: 'gcode_line', sequence_id: '20016', result: 'fail', reason: 'x' } });
+    pub({ system: { command: 'ledctrl', result: 'fail' } });
+    const own = received.filter(m => m.system && m.system.command === 'ledctrl').pop().system.sequence_id;
+    pub({ system: { command: 'ledctrl', led_node: 'chamber_light', sequence_id: own, result: 'fail', reason: 'denied' } });
+    await new Promise(r => setTimeout(r, 200));
+    assert.deepStrictEqual(results.map(r => r.reason), ['denied']);
+    pub({ system: { command: 'ledctrl', sequence_id: own, result: 'fail' } }); // tá istá odpoveď druhý raz
+    await new Promise(r => setTimeout(r, 150));
+    assert.strictEqual(results.length, 1);
     conn.disconnect();
   });
 

@@ -219,7 +219,9 @@ class PrinterConnection extends EventEmitter {
     this.raw = { print: {} };
     this.status = 'disconnected';
     this.error = '';
-    this.seq = 1;
+    // vlastné čísla žiadostí – odpovede na príkazy Bambu Studia či Handy sa nás netýkajú
+    this.seq = 7000000 + Math.floor(Math.random() * 1000000);
+    this.sent = new Map();
     this.client = null;
     this.lastMessageAt = 0;
     this._pushTimer = null;
@@ -300,7 +302,7 @@ class PrinterConnection extends EventEmitter {
     this.lastMessageAt = Date.now();
     if (msg.print) {
       const cmd = msg.print.command;
-      if (cmd && cmd !== 'push_status' && msg.print.result !== undefined) {
+      if (cmd && cmd !== 'push_status' && msg.print.result !== undefined && this._ours(msg.print.sequence_id)) {
         this.emit('commandResult', { command: cmd, result: msg.print.result, reason: msg.print.reason || msg.print.err_code || '' });
       }
       if (!cmd || cmd === 'push_status') {
@@ -310,7 +312,8 @@ class PrinterConnection extends EventEmitter {
         this.emit('update', summarize(this.raw), this.raw);
       }
     }
-    if (msg.system && msg.system.result !== undefined) {
+    // tlačiareň rozošle odpoveď všetkým pripojeným aplikáciám – hlásiť len odpovede na vlastné príkazy
+    if (msg.system && msg.system.result !== undefined && this._ours(msg.system.sequence_id)) {
       this.emit('commandResult', { command: msg.system.command, result: msg.system.result, reason: msg.system.reason || '' });
     }
     if (msg.info && msg.info.command === 'get_version' && Array.isArray(msg.info.module)) {
@@ -322,7 +325,22 @@ class PrinterConnection extends EventEmitter {
 
   send(payload) {
     if (!this.client || !this.client.connected) return false;
+    const body = payload[Object.keys(payload)[0]] || {};
+    if (body.sequence_id !== undefined) {
+      const now = Date.now();
+      this.sent.forEach((at, id) => { if (now - at > 60000) this.sent.delete(id); });
+      this.sent.set(String(body.sequence_id), now);
+    }
     this.client.publish(`device/${this.cfg.serial}/request`, JSON.stringify(payload), { qos: 1 });
+    return true;
+  }
+
+  /** Je to odpoveď na náš príkaz? (podľa sequence_id; cudzie a bez čísla nie) */
+  _ours(seq) {
+    if (seq === undefined || seq === null) return false;
+    const key = String(seq);
+    if (!this.sent.has(key)) return false;
+    this.sent.delete(key);
     return true;
   }
 
