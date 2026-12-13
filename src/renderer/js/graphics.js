@@ -168,9 +168,11 @@
     const trays = [];
     const ams = (st.ams || [])[0];
     if (ams) ams.trays.forEach(t => trays.push(Object.assign({ global: Number(ams.id) * 4 + Number(t.id) }, t)));
-    const hasAms = opts.ams !== false && (ams || (opts.amsType && opts.amsType !== 'none'));
+    const vtLoaded = st.vt && !st.vt.empty ? st.vt : null;
+    // AMS podľa toho, čo hlási tlačiareň; keď nehlási žiadne AMS, ale externú cievku, platí cievka (aj keď je v úprave tlačiarne AMS)
+    const hasAms = opts.ams !== false && (ams || (opts.amsType && opts.amsType !== 'none' && !vtLoaded));
     // tlačiareň bez AMS s externou cievkou na držiaku (napr. A1 mini): cievka vo farbe filamentu nad tlačiarňou
-    const ext = !hasAms && opts.ams !== false && st.vt && !st.vt.empty ? st.vt : null;
+    const ext = !hasAms && opts.ams !== false ? vtLoaded : null;
     const extActive = !!ext && (running || paused);
     const top = hasAms ? 44 : ext ? 34 : 4;
     const id = 'c' + Math.random().toString(36).slice(2, 8);
