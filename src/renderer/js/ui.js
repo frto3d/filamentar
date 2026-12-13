@@ -76,6 +76,12 @@
     snap = snap || ui.liveFor(p.id);
     const st = Object.assign({}, snap.state || {});
     st.ams = ui.withManual(p.id, st.ams);
+    // externá cievka: ručne nastavená (alebo tlačiareň farbu nehlási) – farba cievky zo skladu
+    if (st.vt && !st.vt.empty) {
+      const man = ui.manualFor(p.id, 'ext', '254');
+      const linked = man || FM.store.spools().find(s => s.status !== 'archived' && s.ams && s.ams.printerId === p.id && String(s.ams.unit) === 'ext');
+      if (man || (linked && !st.vt.color)) st.vt = Object.assign({}, st.vt, { color: linked.colorHex, type: linked.material, remain: st.vt.remain >= 0 ? st.vt.remain : Math.round(100 * linked.remaining / (linked.netWeight || 1000)) });
+    }
     if (snap.status !== 'connected') { st.gcodeState = 'IDLE'; }
     st.color = ui.activeColor(st) || (opts && opts.color) || '#2FA84F';
     st.bands = ui.bandsFor(p, st);
@@ -88,7 +94,8 @@
       (st.ams || []).map(u => u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType,
       st.vt && !st.vt.empty ? (st.vt.color || '') + (st.vt.remain || '') : '',
       (ui.bandsFor(p, st) || []).map(b => b.color + b.from).join(','),
-      ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(',')].join(';');
+      ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(','),
+      FM.store.spools().filter(s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === 'ext').map(s => s.colorHex + Math.round(s.remaining)).join(',')].join(';');
   };
 
   ui.printerCard = (p, opts) => {

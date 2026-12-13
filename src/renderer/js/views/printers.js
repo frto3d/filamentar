@@ -255,7 +255,7 @@
       const trayHtml = (unit, t, label) => {
         const global = unit === 'ext' ? '254' : String(Number(unit) * 4 + Number(t.id));
         const active = String(st.trayNow) === global && ['RUNNING', 'PAUSE'].includes(st.gcodeState);
-        const man = unit === 'ext' ? null : ui.manualFor(p.id, unit, t.id);
+        const man = unit === 'ext' ? ui.manualFor(p.id, 'ext', '254') : ui.manualFor(p.id, unit, t.id);
         const sp = man || spools.find(s => s.status !== 'archived' && ((t.uid && s.rfid === t.uid) || (s.ams && s.ams.printerId === p.id && String(s.ams.unit) === String(unit) && String(s.ams.tray) === String(t.id))));
         if (t.empty) return `<div class="tray"><div style="width:46px;height:46px">${FM.spoolSvg(null, 0)}</div><div class="t1">${label}</div><div class="t2">prázdny</div></div>`;
         if (t.unknown && !sp) return `<div class="tray" title="Tlačiareň o tejto cievke nič nevie – nastav filament na displeji tlačiarne alebo v Bambu Studiu, potom sa tu ukáže farba aj materiál."><div style="width:46px;height:46px">${FM.spoolSvg(null, 0)}</div><div class="t1">Neznámy filament</div><div class="t2">${label} · nastav v tlačiarni</div>
@@ -269,7 +269,8 @@
             <button class="badge accent tray-spool" data-link="${unit}|${t.id}" title="${U.esc(FM.store.spoolLabel(man))} – klikni a zmeň alebo zruš priradenie">${U.esc(man.code)} · ${U.grams(man.remaining)}${FM.icons.edit}</button></div>`;
         }
         const frac = t.remain >= 0 ? t.remain / 100 : (sp ? sp.remaining / (sp.netWeight || 1000) : 0.8);
-        return `<div class="tray ${active ? 'active' : ''}"><div style="width:46px;height:46px">${FM.spoolSvg(t.color, frac, { rfid: !!t.uid })}</div>
+        // tlačiareň farbu nehlási (nenastavená) – farba priradenej cievky zo skladu
+        return `<div class="tray ${active ? 'active' : ''}"><div style="width:46px;height:46px">${FM.spoolSvg(t.color || (sp && sp.colorHex) || null, frac, { rfid: !!t.uid })}</div>
           <div class="t1">${t.unknown ? 'Neznámy filament' : `${U.esc(t.type)} ${U.esc((t.sub || '').replace(t.type, '').trim())}`}</div>
           <div class="t2">${label}${t.remain >= 0 ? ' · ' + t.remain + ' %' : ''}</div>
           ${(() => {
@@ -547,7 +548,7 @@
       if (!t) return;
       const sub = (t.sub || '').replace(t.type, '').trim();
       const inSlot = s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === unit && String(s.ams.tray) === String(trayKey);
-      const cur = (unit !== 'ext' && ui.manualFor(p.id, unit, trayKey)) || FM.store.spools().find(s => s.status !== 'archived' && ((t.uid && s.rfid === t.uid) || inSlot(s))) || null;
+      const cur = ui.manualFor(p.id, unit, trayKey) || FM.store.spools().find(s => s.status !== 'archived' && ((t.uid && s.rfid === t.uid) || inSlot(s))) || null;
       const pend = (p.amsPending || {})[key];
       const sug = pend && pend.candidates ? pend.candidates.filter(id => FM.store.spool(id)) : [];
       U.modal({
@@ -584,7 +585,7 @@
             if (!id) return false;
             if (cur && id === cur.id) return;
             // cievka nesedí s tým, čo hlási tlačiareň (iná farba, materiál alebo RFID inej cievky) – opýtať sa
-            if (unit !== 'ext' && !t.empty && !M.slotMatchesSpool(t, FM.store.spool(id))) { setTimeout(() => this.confirmManual(p, t, unit, trayKey, cur, id), 80); return; }
+            if (!t.empty && !M.slotMatchesSpool(t, FM.store.spool(id))) { setTimeout(() => this.confirmManual(p, t, unit, trayKey, cur, id), 80); return; }
             await this.assignTray(p, t, unit, trayKey, cur, id);
             U.toast(cur ? 'Cievka zmenená' : 'Cievka priradená', 'Spotreba z tohto slotu sa bude odpočítavať z nej.', 'good');
             if (cur) setTimeout(() => this.offerMove(p, cur, FM.store.spool(id)), 80);

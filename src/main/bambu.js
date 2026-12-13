@@ -117,6 +117,7 @@ function normalizeTrayColor(c) {
   if (!c || typeof c !== 'string') return null;
   const h = c.replace('#', '');
   if (h.length < 6) return null;
+  if (/^0{8}$/.test(h.slice(0, 8))) return null; // 00000000 = farba nenastavená
   return '#' + h.slice(0, 6).toUpperCase();
 }
 
@@ -153,7 +154,8 @@ function summarize(raw) {
       sub: t.tray_sub_brands || '',
       color: normalizeTrayColor(t.tray_color),
       colors: Array.isArray(t.cols) ? t.cols.map(normalizeTrayColor).filter(Boolean) : [],
-      remain: num(t.remain),
+      // zostatok v % vie AMS len pri originálnych cievkach s RFID; inak 0 znamená „nevie“
+      remain: (t.tray_uuid && !/^0+$/.test(t.tray_uuid)) || (t.tag_uid && !/^0+$/.test(t.tag_uid)) ? num(t.remain) : (num(t.remain) > 0 ? num(t.remain) : -1),
       uid: t.tray_uuid && !/^0+$/.test(t.tray_uuid) ? t.tray_uuid : (t.tag_uid && !/^0+$/.test(t.tag_uid) ? t.tag_uid : ''),
       weight: num(t.tray_weight),
       diameter: num(t.tray_diameter),
@@ -170,7 +172,7 @@ function summarize(raw) {
   } else if (isObj(p.vt_tray)) ext = p.vt_tray;
   const vt = ext ? {
     id: '254', empty: !ext.tray_type, type: ext.tray_type || '', sub: ext.tray_sub_brands || '',
-    color: normalizeTrayColor(ext.tray_color), remain: num(ext.remain), uid: '', weight: num(ext.tray_weight)
+    color: normalizeTrayColor(ext.tray_color), remain: num(ext.remain) > 0 ? num(ext.remain) : -1, uid: '', weight: num(ext.tray_weight)
   } : null;
 
   const lights = Array.isArray(p.lights_report) ? p.lights_report : [];

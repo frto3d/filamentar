@@ -455,6 +455,30 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     m = at('H2D', 100); assert.strictEqual(m.belts.due, 5000); assert.strictEqual(m.motion.due, 8000);
   });
 
+  await test('externá cievka bez RFID: 0 % = nevie, nenastavená farba, ručne nastavená cievka má prednosť', () => {
+    const { summarize } = require('../src/main/bambu');
+    let vt = summarize({ print: { vt_tray: { id: '254', tray_type: 'PLA', tray_color: 'F7ADA6FF', remain: 0 } } }).vt;
+    assert.strictEqual(vt.remain, -1); assert.strictEqual(vt.color, '#F7ADA6');
+    vt = summarize({ print: { vt_tray: { id: '254', tray_type: 'PLA', tray_color: '00000000', remain: 0 } } }).vt;
+    assert.strictEqual(vt.color, null, '00000000 = farba nenastavená');
+    const ams = summarize({ print: { ams: { ams: [{ id: '0', tray: [{ id: '0', tray_type: 'PLA', tray_color: 'FFFFFFFF', remain: 0, tray_uuid: '0'.repeat(32) }, { id: '1', tray_type: 'PLA', tray_color: 'FFFFFFFF', remain: 0, tray_uuid: 'A'.repeat(32) }] }] } } }).ams[0].trays;
+    assert.strictEqual(ams[0].remain, -1, 'bez RFID'); assert.strictEqual(ams[1].remain, 0, 'RFID: naozaj 0 %');
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('A1 mini'), { name: 'Malá' }));
+    const sig = models.slotSig({ type: 'PLA', color: '#FFFFFF' });
+    const pink = store.upsert('spools', { code: 'F-066', brand: 'Gembird', material: 'PLA', colorHex: '#F7ADA6', remaining: 800, status: 'active', ams: { printerId: printer.id, unit: 'ext', tray: '254', sig, manual: true, printerSig: sig } });
+    const notes = [];
+    const tr = new JobTracker({ store, notify: (t, b) => { if (/^AMS/.test(t)) notes.push(b); }, log: () => {}, readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    const st = { gcodeState: 'IDLE', ams: [], vt: { id: '254', empty: false, type: 'PLA', color: '#FFFFFF', remain: -1, uid: '' } };
+    tr.syncAms(printer, st); tr.slotSeen.forEach(v => { v.since -= 60000; }); tr.syncAms(printer, st);
+    assert.ok(store.get('spools', pink.id).ams && store.get('spools', pink.id).ams.manual);
+    assert.strictEqual(tr.matchSpoolForTray(printer.id, { unit: 'ext', tray: '254' }).id, pink.id);
+    assert.strictEqual(notes.length, 0);
+    clearTimeout(tr.slotTimers.get(printer.id));
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');
