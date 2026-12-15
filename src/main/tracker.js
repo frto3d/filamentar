@@ -130,9 +130,10 @@ class JobTracker {
       try {
         const info = await this.fetchCloudInfo(printer, act);
         if (info && info.filaments.length) {
-          act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud', taskId: info.taskId, layerHeight: info.layerHeight || null, firstLayerHeight: info.firstLayerHeight || null };
+          act.slice = { v: 2, timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud', taskId: info.taskId, layerHeight: info.layerHeight || null, firstLayerHeight: info.firstLayerHeight || null };
           act.sliceState = 'ok';
-          const slots = info.filaments.map(f => f.unit !== null && f.tray !== null ? models.slotLabel(f.unit, f.tray) : 'externá cievka').join(', ');
+          // do denníka aj surové čísla slotov z cloudu – pri nesúlade sa podľa nich dá zistiť príčina
+          const slots = info.filaments.map(f => `${f.unit !== null && f.tray !== null ? models.slotLabel(f.unit, f.tray) : 'externá cievka'}${f.raw ? ` [ams ${f.raw.ams}, amsId ${f.raw.amsId}, slotId ${f.raw.slotId}]` : ''}`).join(', ');
           const lh = info.layerHeight ? `výška vrstvy ${String(info.layerHeight).replace('.', ',')} mm` : 'výšku vrstvy cloud neposlal';
           this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g (${slots}), ${lh}.`);
         } else {
@@ -183,6 +184,13 @@ class JobTracker {
 
   tick(act, state, printer) {
     const now = Date.now();
+    // tabuľka filament projektu → slot od tlačiarne (novší firmvér)
+    if (Array.isArray(state.mapping) && state.mapping.some(Boolean)) act.printerMapping = state.mapping;
+    // spotreba z cloudu zo staršej verzie (mohla mať zlé sloty) – načítať znova
+    if (act.slice && act.slice.source === 'cloud' && act.slice.v !== 2 && !act.sliceRefreshing && printer) {
+      act.sliceRefreshing = true; const old = act.slice; act.slice = null; act.sliceTried = false;
+      this.loadSlice(printer, act).then(() => { if (!act.slice) act.slice = old; act.sliceRefreshing = false; }).catch(() => { act.slice = old; act.sliceRefreshing = false; });
+    }
     const dt = Math.min(120, Math.max(0, (now - (act.lastTick || now)) / 1000));
     act.lastTick = now;
     if (state.gcodeState === 'RUNNING' && state.trayNow && state.trayNow !== '255') {
@@ -300,7 +308,7 @@ class JobTracker {
         // farba v Histórii: skutočná cievka (zo skladu, inak čo hlásil slot), nie farba z projektu
         return { spoolId: spool ? spool.id : null, material: spool ? spool.material : (info && info.type) || f.type, colorHex: spool ? spool.colorHex : (info && info.color) || f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
       };
-      filaments = act.slice.filaments.map(f => {
+      filaments = calc.resolveSlots(act.slice.filaments, act.printerMapping).map(f => {
         // jeden filament a tlačiareň tlačila len z jedného slotu: ten platí
         if (single) { taken.add(onlyKey); return entry(f, onlyKey, act.trayInfo[onlyKey] || trays[onlyKey]); }
         // cloud uvádza slot AMS – platí, ak sa z neho naozaj tlačilo (alebo nevieme, z ktorých sa tlačilo)

@@ -724,3 +724,6 @@ table.list td.num, table.list th.num { text-align: right; }
 /* údržba podľa hodín */
 .maint-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--line); }
 .t-bad { color: var(--bad); }
+
+/* živý panel: filament, z ktorého sa práve tlačí */
+.lc-row.active { background: var(--accent-soft); border-radius: 8px; }

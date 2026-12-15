@@ -501,6 +501,31 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(await c.layerHeightOf({ profileId: 1 }), null, 'bez nastavení – nič');
   });
 
+  await test('sloty filamentov: plošné číslo z cloudu, tabuľka z tlačiarne (mapping), P2S s nulovými amsId/slotId', async () => {
+    const { BambuCloud } = require('../src/main/cloud');
+    const c = Object.create(BambuCloud.prototype);
+    c.layerHeightOf = async () => null;
+    c.tasks = async () => [{ id: 77, title: 'Test farieb_plate_2', deviceId: 'P2', startTime: new Date().toISOString(), weight: 22, costTime: 5640,
+      amsDetailMapping: [
+        { ams: 3, amsId: 0, slotId: 0, targetColor: '000000FF', targetFilamentType: 'PLA', weight: 18 },
+        { ams: 0, amsId: 0, slotId: 0, targetColor: 'C12E1FFF', targetFilamentType: 'PLA', weight: 3.5 },
+        { ams: 16, targetColor: 'FFFFFFFF', targetFilamentType: 'PETG', weight: 0.5 },
+        { ams: 255, targetColor: 'FF0000FF', targetFilamentType: 'PLA', weight: 0 }] }];
+    const info = await c.printInfo({ serial: 'P2' }, { name: 'Test farieb_plate_2', startedAt: Date.now(), taskIds: ['77'] });
+    assert.deepStrictEqual(info.filaments.map(f => [f.id, f.unit, f.tray]), [[1, '0', '3'], [2, '0', '0'], [3, '128', '0']]);
+    const { summarize } = require('../src/main/bambu');
+    assert.deepStrictEqual(summarize({ print: { mapping: [65535, 259, 3, 65280] } }).mapping, [null, { unit: '1', tray: '3' }, { unit: '0', tray: '3' }, { unit: 'ext', tray: '254' }]);
+    // tlačiareň: filament 1 zo slotu 4, filament 2 zo slotu 2 (cloud tvrdí slot 1)
+    const fils = [{ id: 1, of: 2, unit: '0', tray: '3' }, { id: 2, of: 2, unit: '0', tray: '0' }];
+    const r = calc.resolveSlots(fils, [{ unit: '0', tray: '3' }, { unit: '0', tray: '1' }]);
+    assert.deepStrictEqual(r.map(f => f.unit + '|' + f.tray), ['0|3', '0|1']);
+    // iný počet položiek: slot z cloudu ostáva, ak ho tlačiareň používa
+    assert.deepStrictEqual(calc.resolveSlots([{ id: 1, of: 4, unit: '0', tray: '3' }], [null, { unit: '0', tray: '3' }]).map(f => f.tray), ['3']);
+    // jeden filament, tlačiareň jediný slot
+    assert.deepStrictEqual(calc.resolveSlots([{ id: 1, of: 3, unit: '0', tray: '0' }], [null, null, { unit: '0', tray: '2' }]).map(f => f.tray), ['2']);
+    assert.strictEqual(calc.resolveSlots(fils, null), fils);
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

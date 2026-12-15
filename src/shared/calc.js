@@ -332,5 +332,25 @@
     }).sort((a, b) => a.left - b.left);
   }
 
-  return { computeJob, printerHours, maintenancePlan, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  /**
+   * Sloty filamentov spresnené podľa tlačiarne. Tlačiareň (novší firmvér) hlási pre každý filament projektu,
+   * z ktorého slotu ho tlačí (mapping). Keď má zoznam z cloudu rovnaký počet položiek, páruje sa podľa poradia;
+   * inak sa slot z cloudu nechá, ak ho tlačiareň používa, a pri jedinom filamente platí jediný slot tlačiarne.
+   */
+  function resolveSlots(filaments, printerMapping) {
+    const pm = Array.isArray(printerMapping) ? printerMapping : null;
+    if (!pm || !pm.some(Boolean)) return filaments;
+    const key = x => (x && x.unit !== null && x.unit !== undefined ? `${x.unit}|${x.tray}` : null);
+    const used = pm.filter(Boolean);
+    const usedKeys = new Set(used.map(key));
+    return filaments.map(f => {
+      const byIdx = f.id && f.of === pm.length ? pm[f.id - 1] : null;
+      if (byIdx) return key(byIdx) === key(f) ? f : Object.assign({}, f, { unit: byIdx.unit === 'ext' ? null : byIdx.unit, tray: byIdx.unit === 'ext' ? null : byIdx.tray, fromPrinter: true });
+      if (key(f) && usedKeys.has(key(f))) return f;
+      if (filaments.length === 1 && used.length === 1) return Object.assign({}, f, { unit: used[0].unit === 'ext' ? null : used[0].unit, tray: used[0].unit === 'ext' ? null : used[0].tray, fromPrinter: true });
+      return f;
+    });
+  }
+
+  return { computeJob, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

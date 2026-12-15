@@ -192,6 +192,14 @@ function summarize(raw) {
     speedMag: num(p.spd_mag),
     subtaskName: p.subtask_name || '',
     gcodeFile: p.gcode_file || '',
+    // ktorý slot tlačiareň použila pre ktorý filament projektu (novší firmvér, v celom stave):
+    // hodnota = jednotka << 8 | slot, 65535 = filament sa nepoužíva, jednotka 254/255 = externá cievka
+    mapping: Array.isArray(p.mapping) ? p.mapping.map(v => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n === 65535) return null;
+      const unit = n >> 8, tray = n & 255;
+      return unit >= 254 ? { unit: 'ext', tray: '254' } : { unit: String(unit), tray: String(tray) };
+    }) : null,
     taskId: p.task_id !== undefined && p.task_id !== null ? String(p.task_id) : '',
     subtaskId: p.subtask_id !== undefined && p.subtask_id !== null ? String(p.subtask_id) : '',
     startTime: num(p.gcode_start_time),

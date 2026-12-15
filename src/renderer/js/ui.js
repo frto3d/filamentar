@@ -175,7 +175,14 @@
     const printing = snap.status === 'connected' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
     if (!act && !printing) return null;
     const slice = act && act.slice;
-    const filaments = slice ? slice.filaments.map(f => Object.assign({}, f, { spool: ui.matchSliceSpool(p, f, st, slice.filaments.length === 1) })) : [];
+    // sloty podľa tlačiarne (ak ich hlási), aktívny filament = ten v slote, z ktorého sa práve tlačí
+    const trayNow = String(st.trayNow || '');
+    const nowKey = trayNow && trayNow !== '255' ? (trayNow === '254' ? 'ext' : Number(trayNow) >= 128 ? `${trayNow}|0` : `${Math.floor(Number(trayNow) / 4)}|${Number(trayNow) % 4}`) : null;
+    const filaments = slice ? FM.calc.resolveSlots(slice.filaments, (act && act.printerMapping) || st.mapping).map(f => {
+      const spool = ui.matchSliceSpool(p, f, st, slice.filaments.length === 1);
+      const key = f.unit !== null && f.unit !== undefined ? `${f.unit}|${f.tray}` : 'ext';
+      return Object.assign({}, f, { spool, active: printing && slice.filaments.length > 1 && !!nowKey && key === nowKey });
+    }) : [];
     let cost = null;
     if (slice) {
       const elapsedMin = act.startedAt ? (Date.now() - act.startedAt) / 60000 : 0;
@@ -225,7 +232,8 @@
         const ln = j.now.lines[i], la = j.all.lines[i];
         const fr = pr.filaments[i] ? pr.filaments[i].frac : 0;
         const est = !f.spool ? ' <span class="muted small" title="Cena za kg podľa materiálu z Nastavení">(odhad)</span>' : '';
-        return `<div class="lc-row"><span class="lc-name"><span class="dot" style="background:${U.esc(f.spool ? f.spool.colorHex : f.color)}"></span><span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}${f.spool ? ` <span class="muted small">${U.esc(f.spool.code)}</span>` : ''}</span></span>
+        const where = f.unit !== null && f.unit !== undefined ? M.slotLabel(f.unit, f.tray) : 'Externá';
+        return `<div class="lc-row ${f.active ? 'active' : ''}"><span class="lc-name"><span class="dot" style="background:${U.esc(f.spool ? f.spool.colorHex : f.color)}"></span><span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}${f.spool ? ` <span class="muted small">${U.esc(f.spool.code)}</span>` : ''} <span class="muted small">· ${U.esc(where)}</span>${f.active ? ' <span class="badge accent">tlačí sa</span>' : ''}</span></span>
           <span class="lc-now"><b>${U.grams(ln.grams)}</b> · ${U.money(ln.cost)}${est}<span class="lc-bar"><i style="width:${Math.round(Math.min(1, fr) * 100)}%"></i></span></span>
           <span class="lc-all">${U.grams(la.grams)} · ${U.money(la.cost)}</span></div>`;
       }).join('');

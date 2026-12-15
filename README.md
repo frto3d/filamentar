@@ -94,7 +94,7 @@ Sú dva spôsoby a pri každej tlačiarni si vyberieš jeden.
 **Cez Bambu účet (odporúčané)** – tak, ako sa pripája Bambu Studio cez Wi-Fi:
 1. Tlačiarne → **Bambu účet** → prihlás sa rovnakým e-mailom a heslom ako v Bambu Studiu. Ak príde overovací kód na e-mail (alebo ho máš v autentifikátore), zadáš ho v aplikácii.
 2. Zobrazia sa tlačiarne z účtu. Pri každej klikni na **Pridať**.
-3. Na tlačiarni nič neprepínaš a Bambu Handy funguje ďalej. Uvidíš stav tlače, teploty a AMS. Každá tlač sa zapíše do histórie aj so spotrebou filamentu z cloudu. Úloha v cloude sa hľadá podľa čísla, ktoré hlási tlačiareň (nikdy sa nevezme staršia tlač toho istého súboru), a spotreba sa pripíše cievke v slote, z ktorého sa naozaj tlačilo.
+3. Na tlačiarni nič neprepínaš a Bambu Handy funguje ďalej. Uvidíš stav tlače, teploty a AMS. Každá tlač sa zapíše do histórie aj so spotrebou filamentu z cloudu. Úloha v cloude sa hľadá podľa čísla, ktoré hlási tlačiareň (nikdy sa nevezme staršia tlač toho istého súboru), a spotreba sa pripíše cievke v slote, z ktorého sa naozaj tlačilo. Slot filamentu sa berie z plošného čísla slotu z cloudu (amsId/slotId len náhradne) a spresní sa podľa tabuľky slotov, ktorú hlási tlačiareň (novší firmvér).
 4. Bambu Lab cez cloud iným aplikáciám nepovoľuje ovládanie ani kameru. Tie ostanú v Bambu Studiu a Handy. Filamentár tlačiareň cez cloud len sleduje: nič na ňu neposiela, iba si občas vypýta aktuálny stav. Odpovede tlačiarne na príkazy z Bambu Studia či Handy (napr. svetlo) ignoruje.
 5. Ak si sa registroval cez Google alebo Apple, použi „Iné spôsoby prihlásenia → Prihlásiť sa cez web Bambu Lab“. Druhá možnosť je nastaviť si heslo v Bambu Handy (profil → Zabezpečenie účtu → Zmeniť heslo).
 

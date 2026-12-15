@@ -79,6 +79,7 @@ function activeSummary(act, state) {
     sliceState: act.sliceState || (act.sliceTried ? 'missing' : 'pending'),
     slice: sl ? { timeS: sl.timeS, weightG: sl.weightG, filaments: sl.filaments, source: sl.source || 'file' } : null,
     hasThumb: !!(sl && sl.thumbnail),
+    printerMapping: act.printerMapping || null,
     layerHeight: sl && sl.layerHeight ? sl.layerHeight : null,
     firstLayerHeight: sl && sl.firstLayerHeight ? sl.firstLayerHeight : null,
     // farby výtlačku po vrstvách (ilustrácia)

@@ -251,17 +251,28 @@ class BambuCloud {
       t = best ? best.x : null;
     }
     if (!t) return null;
-    const filaments = (t.amsDetailMapping || []).filter(m => Number(m.weight) > 0).map(m => {
-      const amsId = m.amsId !== undefined && m.amsId !== null ? Number(m.amsId) : (Number(m.ams) >= 0 && Number(m.ams) < 254 ? (Number(m.ams) >= 128 ? Number(m.ams) : Math.floor(Number(m.ams) / 4)) : null);
-      const slotId = m.slotId !== undefined && m.slotId !== null ? Number(m.slotId) : (Number(m.ams) >= 0 && Number(m.ams) < 254 ? (Number(m.ams) >= 128 ? 0 : Number(m.ams) % 4) : null);
-      return {
-        type: m.targetFilamentType || m.filamentType || 'PLA',
-        color: hex6(m.targetColor || m.sourceColor),
-        usedG: Number(m.weight) || 0,
-        unit: amsId !== null && amsId < 254 ? String(amsId) : null,
-        tray: slotId !== null ? String(slotId) : null
-      };
-    });
+    // slot filamentu: rozhoduje plošné číslo 'ams' (0–15 = AMS 1–4 po 4 slotoch, 16–23 = AMS HT, 254/255 = externá);
+    // amsId/slotId len keď 'ams' chýba – pri novších tlačiarňach (napr. P2S) bývajú len nulové
+    const slotOf = m => {
+      const a = m.ams !== undefined && m.ams !== null && m.ams !== '' ? Number(m.ams) : NaN;
+      if (Number.isFinite(a)) {
+        if (a >= 0 && a < 16) return { unit: String(Math.floor(a / 4)), tray: String(a % 4) };
+        if (a >= 16 && a < 24) return { unit: String(128 + a - 16), tray: '0' };
+        if (a === 254 || a === 255) return { unit: null, tray: null };
+      }
+      const u = m.amsId !== undefined && m.amsId !== null ? Number(m.amsId) : NaN;
+      const sl = m.slotId !== undefined && m.slotId !== null ? Number(m.slotId) : NaN;
+      if (Number.isFinite(u) && u < 254 && Number.isFinite(sl)) return { unit: String(u), tray: String(sl) };
+      return { unit: null, tray: null };
+    };
+    const filaments = (t.amsDetailMapping || []).map((m, i) => Object.assign({ idx: i, m }, slotOf(m))).filter(x => Number(x.m.weight) > 0).map(x => ({
+      id: x.idx + 1,
+      type: x.m.targetFilamentType || x.m.filamentType || 'PLA',
+      color: hex6(x.m.targetColor || x.m.sourceColor),
+      usedG: Number(x.m.weight) || 0,
+      unit: x.unit, tray: x.tray, of: (t.amsDetailMapping || []).length,
+      raw: { ams: x.m.ams, amsId: x.m.amsId, slotId: x.m.slotId }
+    }));
     const lh = await this.layerHeightOf(t).catch(() => null);
     return { taskId: t.id, title: t.title || t.designTitle, weightG: Number(t.weight) || filaments.reduce((a, f) => a + f.usedG, 0), timeS: Number(t.costTime) || 0, filaments, cover: t.cover || null,
       layerHeight: lh ? lh.layerHeight : null, firstLayerHeight: lh ? lh.firstLayerHeight : null };
