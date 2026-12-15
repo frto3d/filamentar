@@ -727,3 +727,8 @@ table.list td.num, table.list th.num { text-align: right; }
 
 /* živý panel: filament, z ktorého sa práve tlačí */
 .lc-row.active { background: var(--accent-soft); border-radius: 8px; }
+
+/* Živý odpočet počas tlače: koľko sa z cievky minulo (do skladu sa zapíše po skončení) */
+.live-use { font-size: 12px; color: var(--accent); font-weight: 600; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.tray .live-use { margin-top: 4px; }
+td .live-use { font-weight: 500; margin-top: 1px; }

@@ -45,6 +45,33 @@
     return null;
   };
 
+  /**
+   * Živý odpočet: koľko gramov sa z ktorej cievky minulo v práve bežiacich tlačiach ({ id cievky: g }).
+   * Počíta hlavný proces rovnako ako záznam na konci tlače; do skladu sa zapíše až po skončení.
+   * Cievky, ktorých zostatok počíta samo AMS, tu nie sú.
+   */
+  ui.liveUse = () => {
+    const out = {};
+    Object.keys(FM.state.active || {}).forEach(pid => {
+      const a = FM.state.active[pid];
+      (a && Array.isArray(a.use) ? a.use : []).forEach(u => { if (u && u.deduct && u.spoolId && u.grams > 0) out[u.spoolId] = Math.round(((out[u.spoolId] || 0) + u.grams) * 10) / 10; });
+    });
+    return out;
+  };
+  /** Zostatok cievky teraz: v sklade mínus to, čo sa z nej minulo v bežiacej tlači. */
+  ui.remainingNow = (s, use) => Math.max(0, Number(s.remaining || 0) - ((use || ui.liveUse())[s.id] || 0));
+  /** Riadok pod zostatkom počas tlače: „−18 g počas tlače“. */
+  ui.liveUseHtml = (s, use, cls) => {
+    const g = (use || ui.liveUse())[s.id] || 0;
+    return g > 0 ? `<div class="live-use ${cls || ''}" title="Počas bežiacej tlače sa z cievky minulo ${U.grams(g)}. Do skladu sa zapíše po skončení tlače (pri zrušenej tlači len to, čo sa naozaj minulo).">−${U.grams(g)} počas tlače</div>` : '';
+  };
+  /** Cievka v slote tlačiarne: ručne nastavená, podľa RFID, inak priradená k slotu. */
+  ui.traySpool = (pid, unit, t) => {
+    const man = unit === 'ext' ? ui.manualFor(pid, 'ext', '254') : ui.manualFor(pid, unit, t.id);
+    if (man) return man;
+    return FM.store.spools().find(s => s.status !== 'archived' && ((t.uid && s.rfid === t.uid) || (s.ams && s.ams.printerId === pid && String(s.ams.unit) === String(unit) && String(s.ams.tray) === String(t.id)))) || null;
+  };
+
   /** Ručne nastavené sloty AMS tlačiarne (cievka má prednosť pred tým, čo hlási tlačiareň). */
   ui.manualSlots = pid => FM.store.spools().filter(s => s.status !== 'archived' && s.ams && s.ams.manual && s.ams.printerId === pid);
   ui.manualFor = (pid, unit, tray) => ui.manualSlots(pid).find(s => String(s.ams.unit) === String(unit) && String(s.ams.tray) === String(tray)) || null;
@@ -72,16 +99,30 @@
     return bands && bands.length ? bands : null;
   };
 
+  /** Koľko je na cievkach v slotoch (pre ilustráciu): percentá z AMS, inak zostatok zo skladu so živým odpočtom. */
+  ui.stockFill = (p, st, use) => {
+    use = use || ui.liveUse();
+    const pct = sp => Math.round(100 * ui.remainingNow(sp, use) / (Number(sp.netWeight) || 1000));
+    const ams = (ui.withManual(p.id, st.ams) || []).map(u => Object.assign({}, u, { trays: (u.trays || []).map(t => {
+      if (t.empty || (t.remain >= 0 && !t.manual)) return t;
+      const sp = ui.traySpool(p.id, u.id, t);
+      return sp ? Object.assign({}, t, { remain: pct(sp) }) : t;
+    }) }));
+    let vt = st.vt;
+    // externá cievka: ručne nastavená (alebo tlačiareň farbu nehlási) – farba cievky zo skladu
+    if (vt && !vt.empty) {
+      const man = ui.manualFor(p.id, 'ext', '254');
+      const linked = man || FM.store.spools().find(s => s.status !== 'archived' && s.ams && s.ams.printerId === p.id && String(s.ams.unit) === 'ext');
+      if (man || (linked && !vt.color)) vt = Object.assign({}, vt, { color: linked.colorHex, type: linked.material });
+      if (linked && (man || !(vt.remain >= 0))) vt = Object.assign({}, vt, { remain: pct(linked) });
+    }
+    return { ams, vt };
+  };
+
   ui.svgFor = (p, snap, opts) => {
     snap = snap || ui.liveFor(p.id);
     const st = Object.assign({}, snap.state || {});
-    st.ams = ui.withManual(p.id, st.ams);
-    // externá cievka: ručne nastavená (alebo tlačiareň farbu nehlási) – farba cievky zo skladu
-    if (st.vt && !st.vt.empty) {
-      const man = ui.manualFor(p.id, 'ext', '254');
-      const linked = man || FM.store.spools().find(s => s.status !== 'archived' && s.ams && s.ams.printerId === p.id && String(s.ams.unit) === 'ext');
-      if (man || (linked && !st.vt.color)) st.vt = Object.assign({}, st.vt, { color: linked.colorHex, type: linked.material, remain: st.vt.remain >= 0 ? st.vt.remain : Math.round(100 * linked.remaining / (linked.netWeight || 1000)) });
-    }
+    Object.assign(st, ui.stockFill(p, st));
     if (snap.status !== 'connected') { st.gcodeState = 'IDLE'; }
     st.color = ui.activeColor(st) || (opts && opts.color) || '#2FA84F';
     st.bands = ui.bandsFor(p, st);
@@ -95,7 +136,7 @@
       st.vt && !st.vt.empty ? (st.vt.color || '') + (st.vt.remain || '') : '',
       (ui.bandsFor(p, st) || []).map(b => b.color + b.from).join(','),
       ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(','),
-      FM.store.spools().filter(s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === 'ext').map(s => s.colorHex + Math.round(s.remaining)).join(',')].join(';');
+      (() => { const f = ui.stockFill(p, st); return f.ams.map(u => u.trays.map(t => t.remain).join(',')).join('|') + (f.vt ? f.vt.color + f.vt.remain : ''); })()].join(';');
   };
 
   ui.printerCard = (p, opts) => {
@@ -178,8 +219,9 @@
     // sloty podľa tlačiarne (ak ich hlási), aktívny filament = ten v slote, z ktorého sa práve tlačí
     const trayNow = String(st.trayNow || '');
     const nowKey = trayNow && trayNow !== '255' ? (trayNow === '254' ? 'ext' : Number(trayNow) >= 128 ? `${trayNow}|0` : `${Math.floor(Number(trayNow) / 4)}|${Number(trayNow) % 4}`) : null;
-    const filaments = slice ? FM.calc.resolveSlots(slice.filaments, (act && act.printerMapping) || st.mapping).map(f => {
-      const spool = ui.matchSliceSpool(p, f, st, slice.filaments.length === 1);
+    const filaments = slice ? FM.calc.resolveSlots(slice.filaments, (act && act.printerMapping) || st.mapping).map((f, i) => {
+      const u = act && Array.isArray(act.use) && act.use.length === slice.filaments.length ? act.use[i] : null;
+      const spool = (u && u.spoolId && FM.store.spool(u.spoolId)) || ui.matchSliceSpool(p, f, st, slice.filaments.length === 1);
       const key = f.unit !== null && f.unit !== undefined ? `${f.unit}|${f.tray}` : 'ext';
       return Object.assign({}, f, { spool, active: printing && slice.filaments.length > 1 && !!nowKey && key === nowKey });
     }) : [];

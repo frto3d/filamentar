@@ -73,8 +73,15 @@ function log(printer, text) {
 function activeSummary(act, state) {
   if (!act) return null;
   const sl = act.slice;
+  const pid = Object.keys(store.data.runtime.active).find(k => store.data.runtime.active[k] === act);
+  const printer = pid ? store.get('printers', pid) : null;
+  const progress = sl && state ? calc.sliceProgress(sl, state, sl.layers) : null;
+  // keď tlačiareň chvíľu nehlási stav, živý odpočet ostane podľa posledného známeho priebehu
+  const useProg = progress || (sl ? calc.sliceProgress(sl, { percent: act.maxPercent || 0, layer: act.maxLayer || 0 }, sl.layers) : null);
   return {
-    progress: sl && state ? calc.sliceProgress(sl, state, sl.layers) : null,
+    progress,
+    // živý odpočet: koľko sa doteraz minulo z ktorej cievky (do skladu sa zapíše na konci tlače)
+    use: tracker && printer ? tracker.liveUse(printer, act, state, useProg) : [],
     key: act.key, name: act.name, startedAt: act.startedAt, joinedMidPrint: !!act.joinedMidPrint,
     sliceState: act.sliceState || (act.sliceTried ? 'missing' : 'pending'),
     slice: sl ? { timeS: sl.timeS, weightG: sl.weightG, filaments: sl.filaments, source: sl.source || 'file' } : null,
@@ -83,7 +90,7 @@ function activeSummary(act, state) {
     layerHeight: sl && sl.layerHeight ? sl.layerHeight : null,
     firstLayerHeight: sl && sl.firstLayerHeight ? sl.firstLayerHeight : null,
     // farby výtlačku po vrstvách (ilustrácia)
-    bands: tracker ? tracker.colorBands(act, state, store.get('printers', Object.keys(store.data.runtime.active).find(k => store.data.runtime.active[k] === act))) : []
+    bands: tracker ? tracker.colorBands(act, state, printer) : []
   };
 }
 

@@ -74,6 +74,22 @@
     },
     onData() { FM.rerender(); },
 
+    /** Živý odpočet: počas tlače prepíše len zostatky cievok, z ktorých sa tlačí (bez prekreslenia celého skladu). */
+    onPrinter() {
+      if (!this.root) return;
+      const use = ui.liveUse();
+      const sig = JSON.stringify(Object.keys(use).sort().map(k => [k, Math.round(use[k])]));
+      if (sig === this.liveSig) return;
+      const ids = new Set(Object.keys(use).concat(Object.keys(this.liveIds || {})));
+      this.liveSig = sig; this.liveIds = use;
+      ids.forEach(id => {
+        const s = FM.store.spool(id);
+        if (!s) return;
+        this.root.querySelectorAll(`[data-live-w="${id}"]`).forEach(el => ui.setHtml(el, cardWeight(s, !!el.dataset.low, use)));
+        this.root.querySelectorAll(`[data-live-t="${id}"]`).forEach(el => ui.setHtml(el, tableWeight(s, use)));
+      });
+    },
+
     render(root) {
       this.root = root;
       const spools = FM.store.spools();
@@ -93,6 +109,9 @@
     },
 
     renderSpools(body, spools) {
+      const use = ui.liveUse();
+      this.liveIds = use;
+      this.liveSig = JSON.stringify(Object.keys(use).sort().map(k => [k, Math.round(use[k])]));
       if (!spools.length) {
         body.innerHTML = ui.empty('Sklad je prázdny', 'Zapíš cievky, ktoré máš doma – cenu, farbu a zostatok. Originálne Bambu cievky s RFID sa po pripojení tlačiarne doplnia samé z AMS.', `<button class="btn primary" data-new>${FM.icons.plus}Pridať prvú cievku</button>`);
         body.querySelector('[data-new]').addEventListener('click', () => this.edit(null));
@@ -133,7 +152,7 @@
           <select class="input" data-sort style="width:170px" aria-label="Zoradiť">${[['color', 'Podľa farby'], ['material', 'Podľa materiálu'], ['brand', 'Podľa výrobcu'], ['remaining', 'Podľa zostatku'], ['recent', 'Najnovšie'], ['code', 'Podľa kódu']].map(([k, l]) => `<option value="${k}" ${this.sort === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
           <div class="btn-group"><button class="btn icon ${this.view === 'grid' ? 'on' : ''}" data-view="grid" aria-label="Mriežka">${FM.icons.dashboard}</button><button class="btn icon ${this.view === 'list' ? 'on' : ''}" data-view="list" aria-label="Zoznam">${FM.icons.list}</button></div>
         </div>
-        ${list.length ? (this.view === 'grid' ? `<div class="spool-grid">${list.map(s => spoolCard(s, isLow(s), rates)).join('')}</div>` : spoolTable(list, isLow, rates)) : '<p class="muted">Tomuto filtru nezodpovedá žiadna cievka.</p>'}`;
+        ${list.length ? (this.view === 'grid' ? `<div class="spool-grid">${list.map(s => spoolCard(s, isLow(s), rates, use)).join('')}</div>` : spoolTable(list, isLow, rates, use)) : '<p class="muted">Tomuto filtru nezodpovedá žiadna cievka.</p>'}`;
 
       body.querySelector('[data-q]').addEventListener('input', U.debounce(e => { this.q = e.target.value; this.renderSpools(body, spools); const i = body.querySelector('[data-q]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200));
       body.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => { this.filter = b.dataset.filter; this.renderSpools(body, spools); }));
@@ -169,7 +188,7 @@
       }
       const tareKey = M.tareTypeOf(s);
       const printers = FM.store.printers();
-      const loc = s.ams ? `${FM.store.printerName(s.ams.printerId)} · AMS ${Number(s.ams.unit) + 1}, slot ${Number(s.ams.tray) + 1}` : '';
+      const loc = s.ams ? `${FM.store.printerName(s.ams.printerId)} · ${String(s.ams.unit) === 'ext' ? 'Externá cievka' : M.slotLabel(s.ams.unit, s.ams.tray).replace('·', ', slot ')}` : '';
       U.modal({
         title: plan ? (opts.item ? 'Upraviť plán nákupu' : 'Naplánovať nákup') : buy ? 'Kúpené – pridať do skladu' : isNew ? 'Nová cievka' : `Cievka ${s.code}`, wide: true,
         body: `<div class="grid3">
@@ -552,18 +571,27 @@
   }
   V.suggestions = suggestions;
 
-  function spoolCard(s, low, rates) {
-    const frac = s.netWeight ? Math.min(1, s.remaining / s.netWeight) : 0;
-    const days = ui.forecast(s, rates);
-    const ams = s.ams ? `AMS ${Number(s.ams.unit) + 1}·${Number(s.ams.tray) + 1}` : '';
+  /** Zostatok na karte cievky (so živým odpočtom bežiacej tlače). */
+  function cardWeight(s, low, use) {
+    const left = ui.remainingNow(s, use);
+    const frac = s.netWeight ? Math.min(1, left / s.netWeight) : 0;
     const ppk = FM.calc.spoolPricePerKg(s, FM.store.settings());
+    return `<div class="spool-weight"><span class="g">${U.grams(left)}</span><span class="muted small">z ${U.grams(s.netWeight)} · ${U.money(ppk)}/kg</span></div>
+        <div class="progress ${low ? 'warn' : ''}" style="height:5px;margin-top:4px"><i style="width:${(frac * 100).toFixed(1)}%;background:${low ? '' : U.esc(s.colorHex)};${U.luma(s.colorHex) > .85 && !low ? 'box-shadow:inset 0 0 0 1px var(--line-strong)' : ''}"></i></div>${ui.liveUseHtml(s, use)}`;
+  }
+  const tableWeight = (s, use) => `<b>${U.grams(ui.remainingNow(s, use))}</b>${ui.liveUseHtml(s, use)}`;
+  const slotOf = s => (s.ams ? M.slotLabel(s.ams.unit, s.ams.tray) : '');
+
+  function spoolCard(s, low, rates, use) {
+    const frac = s.netWeight ? Math.min(1, ui.remainingNow(s, use) / s.netWeight) : 0;
+    const days = ui.forecast(s, rates);
+    const ams = slotOf(s);
     return `<div class="spool-card ${low ? 'low' : ''} ${s.status === 'empty' || s.status === 'archived' ? 'empty-spool' : ''}">
       <div class="spool-top">${FM.spoolSvg(s.colorHex, frac, { rfid: !!s.rfid, colors: s.colors })}
         <div class="grow"><div class="spool-code">${U.esc(s.code || 'nová')}${s.brand ? ' · ' + U.esc(s.brand) : ''}</div>
           <div class="spool-name">${U.esc(s.colorName || U.colorName(s.colorHex))}</div>
           <div class="spool-sub">${U.esc(M.productName(s.material, s.subtype))}${s.colorCode ? ` · <span title="Kód farby">${U.esc(s.colorCode)}</span>` : ''}${s.diameter && Number(s.diameter) !== 1.75 ? ' · ' + s.diameter + ' mm' : ''}</div></div></div>
-      <div><div class="spool-weight"><span class="g">${U.grams(s.remaining)}</span><span class="muted small">z ${U.grams(s.netWeight)} · ${U.money(ppk)}/kg</span></div>
-        <div class="progress ${low ? 'warn' : ''}" style="height:5px;margin-top:4px"><i style="width:${(frac * 100).toFixed(1)}%;background:${low ? '' : U.esc(s.colorHex)};${U.luma(s.colorHex) > .85 && !low ? 'box-shadow:inset 0 0 0 1px var(--line-strong)' : ''}"></i></div></div>
+      <div data-live-w="${s.id}" data-low="${low ? 1 : ''}">${cardWeight(s, low, use)}</div>
       <div class="spool-badges">
         ${s.status === 'empty' ? '<span class="badge">Prázdna</span>' : ''}${s.status === 'archived' ? '<span class="badge">Archív</span>' : ''}
         ${low ? `<span class="badge warn">${FM.icons.warn}Dochádza</span>` : ''}${s.noRebuy && s.status !== 'archived' ? '<span class="badge" title="Pri tejto cievke sa neupozorňuje na dokúpenie">Nekupujem znova</span>' : ''}
@@ -580,12 +608,12 @@
     </div>`;
   }
 
-  function spoolTable(list, isLow, rates) {
+  function spoolTable(list, isLow, rates, use) {
     return `<div class="panel flush"><table class="list"><thead><tr><th></th><th>Kód</th><th>Cievka</th><th>Umiestnenie</th><th class="num">Zostáva</th><th class="num">Cena/kg</th><th class="num">Vydrží</th><th></th></tr></thead><tbody>
-      ${list.map(s => { const d = ui.forecast(s, rates); return `<tr class="${isLow(s) ? 'review' : ''}"><td style="width:44px"><div style="width:32px;height:32px">${FM.spoolSvg(s.colorHex, s.netWeight ? s.remaining / s.netWeight : 0)}</div></td>
+      ${list.map(s => { const d = ui.forecast(s, rates); return `<tr class="${isLow(s) ? 'review' : ''}"><td style="width:44px"><div style="width:32px;height:32px">${FM.spoolSvg(s.colorHex, s.netWeight ? ui.remainingNow(s, use) / s.netWeight : 0)}</div></td>
         <td>${U.esc(s.code)}</td><td><b>${U.esc(s.colorName)}</b>${s.colorCode ? ` <span class="muted small">${U.esc(s.colorCode)}</span>` : ''} <span class="muted">${U.esc([s.brand, M.productName(s.material, s.subtype)].filter(Boolean).join(' '))}</span></td>
-        <td>${s.ams ? `AMS ${Number(s.ams.unit) + 1}·${Number(s.ams.tray) + 1}` : U.esc(s.location || '')}</td>
-        <td class="num"><b>${U.grams(s.remaining)}</b></td><td class="num">${U.money(FM.calc.spoolPricePerKg(s, FM.store.settings()))}</td>
+        <td>${s.ams ? slotOf(s) : U.esc(s.location || '')}</td>
+        <td class="num" data-live-t="${s.id}">${tableWeight(s, use)}</td><td class="num">${U.money(FM.calc.spoolPricePerKg(s, FM.store.settings()))}</td>
         <td class="num">${d !== null ? d + ' dní' : '–'}</td>
         <td class="right nowrap"><button class="btn sm ghost" data-spool-act="weigh" data-id="${s.id}" aria-label="Odvážiť">${FM.icons.scale}</button><button class="btn sm ghost" data-spool-act="edit" data-id="${s.id}" aria-label="Upraviť">${FM.icons.edit}</button></td></tr>`; }).join('')}
     </tbody></table></div>`;

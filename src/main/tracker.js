@@ -31,6 +31,14 @@ function slotKey(unit, tray) {
   return u >= 128 ? String(u) : String(u * 4 + Number(tray));
 }
 
+/**
+ * Zostatok cievky počíta samo AMS: originálna cievka s RFID, zostatok sa preberá z AMS a tlačiareň má
+ * zapnuté „Update remaining capacity“ (inak AMS hlási stále rovnaké percentá a gramy odpočítava Filamentár).
+ */
+function amsCounts(sp, state) {
+  return !!(sp && sp.rfid && sp.syncRemain !== false && !(state && state.remainTracking === false));
+}
+
 function trayIndex(state) {
   const map = {};
   (state.ams || []).forEach(u => u.trays.forEach(t => {
@@ -274,6 +282,62 @@ class JobTracker {
     return null;
   }
 
+  /**
+   * Filamenty tlače → cievky (rovnako počas tlače pre živý odpočet aj na konci pre záznam).
+   * fracOf(f) = aká časť spotreby filamentu sa už minula. live: slot, ktorý udáva cloud alebo tlačiareň,
+   * platí aj keď sa z neho ešte netlačilo (ďalšia farba príde na rad neskôr).
+   */
+  mapFilaments(printer, act, state, fracOf, live) {
+    const trayTime = act.trayTime || {}, trayInfo = act.trayInfo || {};
+    const usedTrays = Object.keys(trayTime).filter(k => trayTime[k] > 5);
+    const trays = trayIndex(state || {});
+    const seen = Object.keys(trayTime);
+    const candidates = (usedTrays.length ? usedTrays : Object.keys(trayInfo)).map(k => ({ key: k, info: trayInfo[k] || trays[k] })).filter(c => c.info);
+    const taken = new Set();
+    // jeden filament a tlačilo sa z jedného slotu – alebo tlačiareň iný ani nemá (napr. len externá cievka bez AMS)
+    const known = Object.keys(trayInfo);
+    const onlyKey = usedTrays.length === 1 ? usedTrays[0] : (!usedTrays.length && known.length === 1 ? known[0] : null);
+    const single = act.slice.filaments.length === 1 && !!onlyKey;
+    const entry = (f, key, info) => {
+      const spool = info ? this.matchSpoolForTray(printer.id, info) : null;
+      // farba v Histórii: skutočná cievka (zo skladu, inak čo hlásil slot), nie farba z projektu
+      return { id: f.id, key, spoolId: spool ? spool.id : null, material: spool ? spool.material : (info && info.type) || f.type, colorHex: spool ? spool.colorHex : (info && info.color) || f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
+    };
+    return calc.resolveSlots(act.slice.filaments, act.printerMapping).map(f => {
+      // jeden filament a tlačiareň tlačila len z jedného slotu: ten platí
+      if (single) { taken.add(onlyKey); return entry(f, onlyKey, trayInfo[onlyKey] || trays[onlyKey]); }
+      // cloud uvádza slot AMS – platí, ak sa z neho naozaj tlačilo (alebo nevieme, z ktorých sa tlačilo)
+      const key = f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null ? slotKey(f.unit, f.tray) : null;
+      if (key && (!seen.length || seen.includes(key) || (live && (trayInfo[key] || trays[key])))) {
+        const info = trayInfo[key] || trays[key];
+        if (info) { taken.add(key); return entry(f, key, Object.assign({}, info, { unit: info.unit !== undefined ? info.unit : String(f.unit), tray: info.tray !== undefined ? info.tray : String(f.tray) })); }
+      }
+      let best = null;
+      candidates.forEach(c => {
+        const typeOk = models.materialBase(c.info.type) === models.materialBase(f.type) ? 0 : 120;
+        const d = colorDist(c.info.color, f.color) + typeOk + (taken.has(c.key) ? 60 : 0);
+        if (!best || d < best.d) best = { c, d };
+      });
+      if (best && best.d < 200) { taken.add(best.c.key); return entry(f, best.c.key, best.c.info); }
+      return { id: f.id, key: null, spoolId: null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
+    });
+  }
+
+  /**
+   * Živý odpočet: koľko sa doteraz minulo z ktorej cievky (v poradí filamentov tlače).
+   * deduct = po skončení sa odpočíta zo skladu (nie pri cievke, ktorej zostatok počíta samo AMS).
+   * Do skladu sa nezapisuje nič – to až na konci tlače.
+   */
+  liveUse(printer, act, state, prog) {
+    if (!printer || !act || !act.slice || !Array.isArray(act.slice.filaments) || !act.slice.filaments.length || !prog) return [];
+    const settings = this.store.data.settings || {};
+    const fracOf = f => { const x = prog.filaments.find(y => String(y.id) === String(f.id)); return x ? x.frac : 0; };
+    return this.mapFilaments(printer, act, state, fracOf, true).map(f => {
+      const sp = f.spoolId ? this.store.data.spools.find(s => s.id === f.spoolId) : null;
+      return { spoolId: f.spoolId, grams: f.grams, deduct: !!(sp && settings.autoDeduct && !amsCounts(sp, state)) };
+    });
+  }
+
   async finish(printer, state, status) {
     const act = this.active(printer.id);
     if (!act) return null;
@@ -287,7 +351,6 @@ class JobTracker {
     const ratio = status === 'done' ? 1 : Math.min(1, Math.max(0.02, (act.maxPercent || 0) / 100));
 
     // Filament
-    const usedTrays = Object.keys(act.trayTime).filter(k => act.trayTime[k] > 5);
     const trays = trayIndex(state);
     let filaments = [];
     let filamentSource = 'none';
@@ -296,36 +359,7 @@ class JobTracker {
       // nedokončená tlač: koľko sa minulo do poslednej vrstvy (podľa súboru), inak podľa percent
       const prog = status === 'done' ? null : calc.sliceProgress(act.slice, { percent: act.maxPercent || 0, layer: act.maxLayer || 0 }, act.slice.layers);
       const fracOf = f => { if (!prog) return 1; const x = prog.filaments.find(y => String(y.id) === String(f.id)); return prog.method === 'layers' && x ? x.frac : ratio; };
-      const seen = Object.keys(act.trayTime || {});
-      const candidates = (usedTrays.length ? usedTrays : Object.keys(act.trayInfo)).map(k => ({ key: k, info: act.trayInfo[k] || trays[k] })).filter(c => c.info);
-      const taken = new Set();
-      // jeden filament a tlačilo sa z jedného slotu – alebo tlačiareň iný ani nemá (napr. len externá cievka bez AMS)
-      const known = Object.keys(act.trayInfo);
-      const onlyKey = usedTrays.length === 1 ? usedTrays[0] : (!usedTrays.length && known.length === 1 ? known[0] : null);
-      const single = act.slice.filaments.length === 1 && !!onlyKey;
-      const entry = (f, key, info) => {
-        const spool = info ? this.matchSpoolForTray(printer.id, info) : null;
-        // farba v Histórii: skutočná cievka (zo skladu, inak čo hlásil slot), nie farba z projektu
-        return { spoolId: spool ? spool.id : null, material: spool ? spool.material : (info && info.type) || f.type, colorHex: spool ? spool.colorHex : (info && info.color) || f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
-      };
-      filaments = calc.resolveSlots(act.slice.filaments, act.printerMapping).map(f => {
-        // jeden filament a tlačiareň tlačila len z jedného slotu: ten platí
-        if (single) { taken.add(onlyKey); return entry(f, onlyKey, act.trayInfo[onlyKey] || trays[onlyKey]); }
-        // cloud uvádza slot AMS – platí, ak sa z neho naozaj tlačilo (alebo nevieme, z ktorých sa tlačilo)
-        const key = f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null ? slotKey(f.unit, f.tray) : null;
-        if (key && (!seen.length || seen.includes(key))) {
-          const info = act.trayInfo[key] || trays[key];
-          if (info) { taken.add(key); return entry(f, key, Object.assign({}, info, { unit: info.unit !== undefined ? info.unit : String(f.unit), tray: info.tray !== undefined ? info.tray : String(f.tray) })); }
-        }
-        let best = null;
-        candidates.forEach(c => {
-          const typeOk = models.materialBase(c.info.type) === models.materialBase(f.type) ? 0 : 120;
-          const d = colorDist(c.info.color, f.color) + typeOk + (taken.has(c.key) ? 60 : 0);
-          if (!best || d < best.d) best = { c, d };
-        });
-        if (best && best.d < 200) { taken.add(best.c.key); return entry(f, best.c.key, best.c.info); }
-        return { spoolId: null, material: f.type, colorHex: f.color, grams: Math.round(f.usedG * fracOf(f) * 10) / 10 };
-      });
+      filaments = this.mapFilaments(printer, act, state, fracOf).map(f => ({ spoolId: f.spoolId, material: f.material, colorHex: f.colorHex, grams: f.grams }));
     } else {
       // Odhad podľa poklesu % v AMS (len originálne Bambu cievky s RFID)
       Object.keys(act.remainStart).forEach(k => {
@@ -373,7 +407,7 @@ class JobTracker {
       filaments.forEach(f => {
         const sp = spools.find(s => s.id === f.spoolId);
         if (!sp || f.grams <= 0) return;
-        if (sp.rfid && sp.syncRemain !== false) return; // zostatok berieme z AMS
+        if (amsCounts(sp, state)) return; // zostatok počíta AMS (originálna cievka, zapnuté „Update remaining capacity“)
         sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - f.grams) * 10) / 10);
         sp.updated = new Date().toISOString();
         job.deducted.push({ spoolId: sp.id, grams: f.grams });
@@ -631,4 +665,4 @@ class JobTracker {
   }
 }
 
-module.exports = { JobTracker, trayIndex, colorDist, slotKey };
+module.exports = { JobTracker, trayIndex, colorDist, slotKey, amsCounts };

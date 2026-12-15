@@ -526,6 +526,78 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(calc.resolveSlots(fils, null), fils);
   });
 
+  await test('živý odpočet: cievka, z ktorej sa tlačí; originálna cievka bez „Update remaining capacity“ sa odpočíta', async () => {
+    const { summarize } = require('../src/main/bambu');
+    const tray = { id: 0, tray_type: 'PLA', tray_uuid: 'ABCD0000000000000000000000000001', remain: 100, tray_color: '000000FF' };
+    const on = summarize({ print: { home_flag: 0x80 | 0x1, ams: { ams: [{ id: 0, tray: [tray] }] } } });
+    assert.strictEqual(on.remainTracking, true); assert.strictEqual(on.ams[0].trays[0].remain, 100);
+    const off = summarize({ print: { home_flag: -1066934785 & ~0x80, ams: { ams: [{ id: 0, tray: [tray] }] } } });
+    assert.strictEqual(off.remainTracking, false); assert.strictEqual(off.ams[0].trays[0].remain, -1, 'bez „Update remaining capacity“ percentá AMS neplatia');
+    const none = summarize({ print: { ams: { ams: [{ id: 0, tray: [tray] }] } } });
+    assert.strictEqual(none.remainTracking, null); assert.strictEqual(none.ams[0].trays[0].remain, 100);
+
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('P2S'), { name: 'P2S', connection: 'lan', ip: '1.2.3.4', serial: 'P2', accessCode: 'x' }));
+    const black = store.upsert('spools', { code: 'F-036', brand: 'Bambu Lab', material: 'PLA', subtype: 'Matte', colorHex: '#1B1B1D', netWeight: 1000, remaining: 1000, price: 20, rfid: 'ABCD0000000000000000000000000036', status: 'active', ams: { printerId: printer.id, unit: '0', tray: '3' } });
+    const red = store.upsert('spools', { code: 'F-021', brand: 'Bambu Lab', material: 'PLA', subtype: 'Matte', colorHex: '#C12E1F', netWeight: 1000, remaining: 600, price: 20, status: 'active', ams: { printerId: printer.id, unit: '0', tray: '0' } });
+    const tracker = new JobTracker({ store, notify: () => {}, log: () => {}, readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    const st = (gs, extra) => Object.assign({ gcodeState: gs, percent: 0, subtaskName: 'Test farieb_plate_2', startTime: null, gcodeFile: '', trayNow: '3', remainTracking: false,
+      ams: [{ id: '0', trays: [
+        { id: '0', empty: false, type: 'PLA', color: '#C12E1F', remain: -1, uid: '', weight: 1000 },
+        { id: '1', empty: true }, { id: '2', empty: true },
+        { id: '3', empty: false, type: 'PLA', color: '#1B1B1D', remain: -1, uid: 'ABCD0000000000000000000000000036', weight: 1000 }] }], vt: null }, extra || {});
+    tracker.syncAms(printer, st('IDLE'));
+    assert.strictEqual(store.get('spools', black.id).remaining, 1000);
+    await tracker.handleUpdate(printer, st('RUNNING'));
+    const act = store.data.runtime.active[printer.id];
+    act.slice = { v: 2, source: 'cloud', timeS: 5640, weightG: 21.5, filaments: [
+      { id: 1, of: 2, type: 'PLA', color: '#000000', usedG: 18, unit: '0', tray: '3' },
+      { id: 2, of: 2, type: 'PLA', color: '#C12E1F', usedG: 3.5, unit: '0', tray: '0' }] };
+    act.sliceTried = true;
+    act.lastTick = Date.now() - 60000;
+    const run = st('RUNNING', { percent: 24 });
+    await tracker.handleUpdate(printer, run);
+    // počas tlače: z čiernej (slot 4) 24 % z 18 g, z červenej (na rad príde neskôr, slot z cloudu) 24 % z 3,5 g
+    const use = tracker.liveUse(printer, act, run, calc.sliceProgress(act.slice, run, null));
+    assert.deepStrictEqual(use.map(u => [u.spoolId, u.grams, u.deduct]), [[black.id, 4.3, true], [red.id, 0.8, true]]);
+    assert.strictEqual(store.get('spools', black.id).remaining, 1000, 'počas tlače sa do skladu nezapisuje');
+    // AMS zostatok počíta samo (zapnuté „Update remaining capacity“): originálna cievka sa neodpočítava
+    const tracked = tracker.liveUse(printer, act, Object.assign({}, run, { remainTracking: true }), calc.sliceProgress(act.slice, run, null));
+    assert.deepStrictEqual(tracked.map(u => u.deduct), [false, true]);
+    // vypnutý odpočet zo skladu: nič sa neodpočíta ani naživo
+    store.data.settings.autoDeduct = false;
+    assert.deepStrictEqual(tracker.liveUse(printer, act, run, calc.sliceProgress(act.slice, run, null)).map(u => u.deduct), [false, false]);
+    store.data.settings.autoDeduct = true;
+    // neskôr sa tlačí aj červenou zo slotu 1
+    act.lastTick = Date.now() - 30000;
+    await tracker.handleUpdate(printer, st('RUNNING', { percent: 90, trayNow: '0' }));
+    // koniec: obe cievky po gramoch (AMS percentá nepočíta)
+    await tracker.handleUpdate(printer, st('FINISH', { percent: 100 }));
+    assert.strictEqual(store.get('spools', black.id).remaining, 982);
+    assert.strictEqual(store.get('spools', red.id).remaining, 596.5);
+    assert.strictEqual(store.data.jobs[0].filaments[0].spoolId, black.id);
+    // ďalšia správa z AMS (stále 100 % / –1) zostatok neprepíše späť na 1 000 g
+    tracker.syncAms(printer, st('IDLE'));
+    assert.strictEqual(store.get('spools', black.id).remaining, 982);
+
+    // A1 mini bez AMS: cievka na držiaku (externá), ručne nastavená
+    const mini = store.upsert('printers', Object.assign(models.defaultPrinter('A1 mini'), { name: 'A1 mini', connection: 'lan', ip: '1.2.3.5', serial: 'M1', accessCode: 'x', amsType: 'none' }));
+    const pink = store.upsert('spools', { code: 'F-066', brand: 'Gembird', material: 'PLA', subtype: 'Basic', colorHex: '#F4A6C6', netWeight: 1000, remaining: 700, price: 15, status: 'active', ams: { printerId: mini.id, unit: 'ext', tray: '254', manual: true } });
+    const ms = (gs, extra) => Object.assign({ gcodeState: gs, percent: 0, subtaskName: 'Klip', startTime: null, gcodeFile: '', trayNow: '254', ams: [],
+      vt: { id: '254', empty: false, type: 'PLA', color: null, remain: -1, uid: '' } }, extra || {});
+    await tracker.handleUpdate(mini, ms('RUNNING'));
+    const a2 = store.data.runtime.active[mini.id];
+    a2.slice = { v: 2, source: 'cloud', timeS: 1800, weightG: 10, filaments: [{ id: 1, of: 1, type: 'PLA', color: '#FF8FB1', usedG: 10, unit: null, tray: null }] };
+    a2.sliceTried = true; a2.lastTick = Date.now() - 60000;
+    const mrun = ms('RUNNING', { percent: 50 });
+    await tracker.handleUpdate(mini, mrun);
+    assert.deepStrictEqual(tracker.liveUse(mini, a2, mrun, calc.sliceProgress(a2.slice, mrun, null)).map(u => [u.spoolId, u.grams, u.deduct]), [[pink.id, 5, true]]);
+    await tracker.handleUpdate(mini, ms('FINISH', { percent: 100 }));
+    assert.strictEqual(store.get('spools', pink.id).remaining, 690);
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');

@@ -106,9 +106,15 @@
   }, 2500);
 
   const simStart = Date.now() - 95 * 60000;
+  const simFil = [{ id: 1, type: 'PLA', color: '#F4F4F1', usedG: 41.2, unit: '0', tray: '1' }, { id: 2, type: 'PLA', color: '#1B1B1D', usedG: 17.2, unit: '0', tray: '0' }];
   const simActive = pid => (pid === 'p_demo1' && sim[pid] && ['RUNNING', 'PAUSE'].includes(sim[pid].state) ? {
     key: 'demo-1', name: sim[pid].name, startedAt: simStart, sliceState: 'ok', hasThumb: false,
-    slice: { timeS: 4 * 3600 + 1200, weightG: 58.4, source: 'cloud', filaments: [{ type: 'PLA', color: '#F4F4F1', usedG: 41.2, unit: '0', tray: '1' }, { type: 'PLA', color: '#1B1B1D', usedG: 17.2, unit: '0', tray: '0' }] }
+    slice: { timeS: 4 * 3600 + 1200, weightG: 58.4, source: 'cloud', filaments: simFil },
+    // živý odpočet ako v aplikácii: cievka v slote, gramy podľa priebehu
+    use: simFil.map(f => {
+      const sp = data.spools.find(s => s.status !== 'archived' && s.ams && s.ams.printerId === pid && String(s.ams.unit) === f.unit && String(s.ams.tray) === f.tray);
+      return { spoolId: sp ? sp.id : null, grams: Math.round(f.usedG * sim[pid].percent / 100 * 10) / 10, deduct: !!(sp && data.settings.autoDeduct && !(sp.rfid && sp.syncRemain !== false)) };
+    })
   } : null);
 
   const upsert = (col, item) => {

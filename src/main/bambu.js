@@ -136,6 +136,11 @@ function summarize(raw) {
   let chamber = num(p.chamber_temper);
   if (chamber === null && dev.ctc && dev.ctc.info) chamber = unpackTemp(dev.ctc.info.temp).cur;
 
+  // AMS počíta zostatok originálnych cievok len pri zapnutom „Update remaining capacity“ (home_flag, bit 0x80).
+  // Keď je vypnuté, percentá neplatia (ostávajú napr. na 100 %) – zostatok potom počíta Filamentár po gramoch.
+  const homeFlag = num(p.home_flag);
+  const remainTracking = homeFlag === null ? null : ((homeFlag >>> 0) & 0x80) !== 0;
+
   const amsRoot = p.ams || {};
   const ams = (Array.isArray(amsRoot.ams) ? amsRoot.ams : []).map(u => ({
     id: String(u.id),
@@ -155,7 +160,7 @@ function summarize(raw) {
       color: normalizeTrayColor(t.tray_color),
       colors: Array.isArray(t.cols) ? t.cols.map(normalizeTrayColor).filter(Boolean) : [],
       // zostatok v % vie AMS len pri originálnych cievkach s RFID; inak 0 znamená „nevie“
-      remain: (t.tray_uuid && !/^0+$/.test(t.tray_uuid)) || (t.tag_uid && !/^0+$/.test(t.tag_uid)) ? num(t.remain) : (num(t.remain) > 0 ? num(t.remain) : -1),
+      remain: remainTracking === false ? -1 : (t.tray_uuid && !/^0+$/.test(t.tray_uuid)) || (t.tag_uid && !/^0+$/.test(t.tag_uid)) ? num(t.remain) : (num(t.remain) > 0 ? num(t.remain) : -1),
       uid: t.tray_uuid && !/^0+$/.test(t.tray_uuid) ? t.tray_uuid : (t.tag_uid && !/^0+$/.test(t.tag_uid) ? t.tag_uid : ''),
       weight: num(t.tray_weight),
       diameter: num(t.tray_diameter),
@@ -209,6 +214,7 @@ function summarize(raw) {
     light: chamberLight ? chamberLight.mode : null,
     nozzleDiameter: p.nozzle_diameter || '',
     trayNow: amsRoot.tray_now !== undefined ? String(amsRoot.tray_now) : null,
+    remainTracking,
     ams, vt,
     sdcard: p.sdcard
   };
