@@ -233,7 +233,15 @@
           <div class="stat"><div class="l">Zostáva</div><div class="v">${printing && st.remainingMin ? U.duration(st.remainingMin) : '–'}</div></div>
           <div class="stat"><div class="l">Hotovo o</div><div class="v">${eta ? U.time(eta) : '–'}${eta && eta.toDateString() !== new Date().toDateString() ? ` <small>${U.dateShort(eta)}</small>` : ''}</div></div>
           <div class="stat"><div class="l">Vrstva</div><div class="v">${st.layer || 0}<small> / ${st.totalLayers || '–'}</small></div></div>
-          <div class="stat"><div class="l">Rýchlosť</div><div class="v">${U.esc(M.SPEED_LEVELS[st.speedLevel] || '–')}</div></div>
+          ${(() => {
+            // výška vrstvy z nastavení tlače (Bambu Studio); prvá vrstva býva iná
+            const a = FM.state.active[p.id] || {};
+            const mm = v => String(Math.round(Number(v) * 1000) / 1000).replace('.', ',') + ' mm';
+            const first = a.firstLayerHeight && Number(st.layer) === 1 && a.firstLayerHeight !== a.layerHeight;
+            const val = a.layerHeight ? (first ? mm(a.firstLayerHeight) : mm(a.layerHeight)) : '–';
+            const tip = a.layerHeight ? `Výška vrstvy ${mm(a.layerHeight)}${a.firstLayerHeight ? `, prvá vrstva ${mm(a.firstLayerHeight)}` : ''}` : 'Výška vrstvy sa zistí z nastavení tlače chvíľu po štarte.';
+            return `<div class="stat" title="${U.esc(tip)}"><div class="l">Výška vrstvy</div><div class="v">${val}${first ? ' <span class="muted small">1. vrstva</span>' : ''}</div></div>`;
+          })()}
           <div class="stat"><div class="l">Tryska</div><div class="v" style="${st.nozzle && st.nozzle.cur > 60 ? 'color:var(--heat)' : ''}">${t(st.nozzle && st.nozzle.cur)} °C<small> / ${t(st.nozzle && st.nozzle.target)}</small></div></div>
           <div class="stat"><div class="l">Podložka</div><div class="v">${t(st.bed && st.bed.cur)} °C<small> / ${t(st.bed && st.bed.target)}</small></div></div>
           <div class="stat"><div class="l">${st.chamber !== null && st.chamber !== undefined ? 'Komora' : 'Ventilátor'}</div><div class="v">${st.chamber !== null && st.chamber !== undefined ? t(st.chamber) + ' °C' : (st.fanPart !== null && st.fanPart !== undefined ? t(st.fanPart / 15 * 100) + ' %' : '–')}</div></div>

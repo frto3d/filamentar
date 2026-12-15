@@ -262,7 +262,39 @@ class BambuCloud {
         tray: slotId !== null ? String(slotId) : null
       };
     });
-    return { taskId: t.id, title: t.title || t.designTitle, weightG: Number(t.weight) || filaments.reduce((a, f) => a + f.usedG, 0), timeS: Number(t.costTime) || 0, filaments, cover: t.cover || null };
+    const lh = await this.layerHeightOf(t).catch(() => null);
+    return { taskId: t.id, title: t.title || t.designTitle, weightG: Number(t.weight) || filaments.reduce((a, f) => a + f.usedG, 0), timeS: Number(t.costTime) || 0, filaments, cover: t.cover || null,
+      layerHeight: lh ? lh.layerHeight : null, firstLayerHeight: lh ? lh.firstLayerHeight : null };
+  }
+
+  /**
+   * Výška vrstvy tlače z nastavení, s ktorými sa v Bambu Studiu narezalo. Úloha ju priamo nemá:
+   * skúsi pole sliceCfg úlohy, potom nastavenia profilu úlohy v cloude (project_settings.config).
+   */
+  async layerHeightOf(t) {
+    const pick = cfg => {
+      const lh = Number(cfg && cfg.layer_height);
+      return lh > 0 && lh < 2 ? { layerHeight: lh, firstLayerHeight: Number(cfg.initial_layer_print_height) || null } : null;
+    };
+    const fromText = txt => {
+      const m = /"?layer_height"?\s*[:=]\s*"?([\d.]+)/.exec(String(txt || ''));
+      const f = /"?initial_layer_print_height"?\s*[:=]\s*"?([\d.]+)/.exec(String(txt || ''));
+      return m ? pick({ layer_height: m[1], initial_layer_print_height: f ? f[1] : null }) : null;
+    };
+    if (t.sliceCfg) {
+      const r = typeof t.sliceCfg === 'object' ? (pick(t.sliceCfg) || fromText(JSON.stringify(t.sliceCfg))) : fromText(t.sliceCfg);
+      if (r) return r;
+    }
+    if (!t.profileId) return null;
+    const q = t.modelId ? '?model_id=' + encodeURIComponent(t.modelId) : '';
+    const { json } = await this.request('GET', `/v1/iot-service/api/user/profile/${encodeURIComponent(t.profileId)}${q}`, null, { allowError: true });
+    const ctx = (json && (json.context || (json.profile && json.profile.context))) || {};
+    const conf = (ctx.configs || []).find(c => /project_settings/i.test(String(c.name || ''))) || null;
+    if (!conf || !conf.url) return null;
+    const res = await this.fetch(conf.url, { method: 'GET' });
+    if (!res.ok) return null;
+    const text = await res.text();
+    try { return pick(JSON.parse(text)); } catch (e) { return fromText(text); }
   }
 }
 

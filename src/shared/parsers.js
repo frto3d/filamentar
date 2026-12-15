@@ -87,6 +87,16 @@
       out.projectName = title ? title[1] : '';
     }
 
+    // výška vrstvy z nastavení tlače v Bambu Studiu (project_settings.config)
+    const psFile = find('Metadata/project_settings.config');
+    if (psFile) {
+      try {
+        const cfg = JSON.parse(await zip.file(psFile).async('string'));
+        out.layerHeight = toNum(cfg.layer_height) || 0;
+        out.firstLayerHeight = toNum(cfg.initial_layer_print_height) || 0;
+      } catch (e) { /* nevadí */ }
+    }
+
     const sliceFile = find('Metadata/slice_info.config');
     if (sliceFile) {
       const info = parseSliceInfo(await zip.file(sliceFile).async('string'));
@@ -103,6 +113,7 @@
         if (g.timeS || g.weightG) {
           out.plates.push({ index: toNum(gf.match(/plate_(\d+)/i)[1]), timeS: g.timeS, weightG: g.weightG, filaments: g.filaments, objects: [], warnings: [] });
         }
+        if (!out.layerHeight && g.layerHeight) { out.layerHeight = g.layerHeight; out.firstLayerHeight = g.firstLayerHeight; }
       }
     }
 
@@ -216,6 +227,8 @@
     else if (usedG) grams = splitList(usedG).map(toNum);
     else if (totalG) grams = [toNum(totalG)];
 
+    const layerHeight = toNum(get(/^;\s*layer_height\s*[=:]\s*([\d.]+)/m)) || 0;
+    const firstLayerHeight = toNum(get(/^;\s*(?:initial_layer_print_height|first_layer_height)\s*[=:]\s*([\d.]+)/m)) || 0;
     const types = splitList(get(/^;\s*filament_type\s*=\s*([^\n]+)/m));
     const colors = splitList(get(/^;\s*(?:filament_colou?r|extruder_colou?r)\s*=\s*([^\n]+)/m));
     const densities = splitList(get(/^;\s*filament_density\s*[=:]\s*([^\n]+)/m)).map(toNum);
@@ -244,7 +257,7 @@
     else if (/PrusaSlicer/i.test(head)) slicer = 'PrusaSlicer';
     else if (/Cura/i.test(head)) slicer = 'Cura';
     else if (gen) slicer = gen;
-    return { kind: 'gcode', timeS, weightG, filaments, slicer };
+    return { kind: 'gcode', timeS, weightG, filaments, slicer, layerHeight, firstLayerHeight };
   }
 
   return { parse3mf, parseGcodeText, layerProfile, parseSliceInfo, parseDuration, normColor };

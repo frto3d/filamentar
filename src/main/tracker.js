@@ -130,10 +130,11 @@ class JobTracker {
       try {
         const info = await this.fetchCloudInfo(printer, act);
         if (info && info.filaments.length) {
-          act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud', taskId: info.taskId };
+          act.slice = { timeS: info.timeS, weightG: info.weightG, filaments: info.filaments, thumbnail: info.cover ? await this.fetchImage(info.cover) : null, source: 'cloud', taskId: info.taskId, layerHeight: info.layerHeight || null, firstLayerHeight: info.firstLayerHeight || null };
           act.sliceState = 'ok';
           const slots = info.filaments.map(f => f.unit !== null && f.tray !== null ? models.slotLabel(f.unit, f.tray) : 'externá cievka').join(', ');
-          this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g (${slots}).`);
+          const lh = info.layerHeight ? `výška vrstvy ${String(info.layerHeight).replace('.', ',')} mm` : 'výšku vrstvy cloud neposlal';
+          this.log(printer, `Spotreba z Bambu cloudu: ${Math.round(info.weightG)} g (${slots}), ${lh}.`);
         } else {
           // úloha v cloude ešte nemusí byť – skúsiť znova o 2, 5 a 15 minút a na konci tlače
           act.sliceRetries = (act.sliceRetries || 0) + 1;
@@ -159,10 +160,11 @@ class JobTracker {
           timeS: plate.timeS, weightG: plate.weightG,
           filaments: plate.filaments.map(f => ({ id: f.id, type: f.type, color: f.color, usedG: f.usedG })),
           thumbnail: plate.thumbnail ? this.makeThumb(plate.thumbnail) : null,
-          layers: plate.layers || null
+          layers: plate.layers || null,
+          layerHeight: parsed.layerHeight || null, firstLayerHeight: parsed.firstLayerHeight || null
         };
         act.sliceState = 'ok';
-        this.log(printer, `Načítaná spotreba z tlačiarne: ${Math.round(plate.weightG)} g.`);
+        this.log(printer, `Načítaná spotreba z tlačiarne: ${Math.round(plate.weightG)} g${parsed.layerHeight ? `, výška vrstvy ${String(parsed.layerHeight).replace('.', ',')} mm` : ''}.`);
       } else act.sliceState = 'missing';
     } catch (e) { act.sliceState = 'error'; this.log(printer, 'Súbor z tlačiarne sa nepodarilo prečítať.'); }
     this.store.save();

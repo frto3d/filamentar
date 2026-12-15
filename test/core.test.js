@@ -479,6 +479,28 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     clearTimeout(tr.slotTimers.get(printer.id));
   });
 
+  await test('výška vrstvy: z nastavení v 3MF, z hlavičky G-kódu, z Bambu cloudu (sliceCfg aj profil)', async () => {
+    const z = new JSZip();
+    z.file('Metadata/slice_info.config', sliceInfo);
+    z.file('Metadata/project_settings.config', JSON.stringify({ layer_height: '0.16', initial_layer_print_height: '0.2', filament_type: ['PLA'] }));
+    let r = await parsers.parse3mf(await z.generateAsync({ type: 'nodebuffer' }));
+    assert.strictEqual(r.layerHeight, 0.16); assert.strictEqual(r.firstLayerHeight, 0.2);
+    const z2 = new JSZip();
+    z2.file('Metadata/plate_1.gcode', ['; HEADER_BLOCK_START', '; total estimated time: 1h 2m', '; total filament weight [g] : 12.5', '; HEADER_BLOCK_END', 'G1 X1 E1', '; CONFIG_BLOCK_START', '; layer_height = 0.12', '; initial_layer_print_height = 0.2', '; filament_type = PLA', '; CONFIG_BLOCK_END', ''].join('\n'));
+    r = await parsers.parse3mf(await z2.generateAsync({ type: 'nodebuffer' }));
+    assert.strictEqual(r.layerHeight, 0.12);
+    const { BambuCloud } = require('../src/main/cloud');
+    const c = Object.create(BambuCloud.prototype);
+    assert.deepStrictEqual(await c.layerHeightOf({ sliceCfg: '{"layer_height":"0.2","initial_layer_print_height":"0.2"}' }), { layerHeight: 0.2, firstLayerHeight: 0.2 });
+    const asked = [];
+    c.request = async (m, pth) => { asked.push(pth); return { json: { context: { configs: [{ name: 'project_settings.config', url: 'https://s3.example/ps.config' }] } } }; };
+    c.fetch = async url => ({ ok: true, text: async () => JSON.stringify({ layer_height: '0.08', initial_layer_print_height: '0.2' }) });
+    assert.deepStrictEqual(await c.layerHeightOf({ profileId: 351, modelId: 'US48e' }), { layerHeight: 0.08, firstLayerHeight: 0.2 });
+    assert.strictEqual(asked[0], '/v1/iot-service/api/user/profile/351?model_id=US48e');
+    c.request = async () => ({ json: { code: 1, message: 'not found' } });
+    assert.strictEqual(await c.layerHeightOf({ profileId: 1 }), null, 'bez nastavení – nič');
+  });
+
   // ---------- Kamera ----------
   await test('kamera P1/A1 – prihlásenie a skladanie JPEG snímok', async () => {
     const { JpegStream } = require('../src/main/camera');
