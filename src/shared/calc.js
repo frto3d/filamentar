@@ -204,6 +204,74 @@
     };
   }
 
+  /**
+   * Vec nacenenia, ako sa počíta: bez vlastnej ceny dostane cenu celého nacenenia (spoločná prirážka alebo €/g),
+   * rezerva na zlyhanie je spoločná pre všetky veci.
+   */
+  function quoteItemJob(q, item) {
+    const has = v => v !== undefined && v !== null && v !== '';
+    const job = Object.assign({}, item);
+    const ov = Object.assign({}, item.overrides || {});
+    const qov = (q && q.overrides) || {};
+    if (!item.ownPricing) {
+      job.pricing = Object.assign({ mode: 'markup' }, (q && q.pricing) || {});
+      if (has(qov.markupPct)) ov.markupPct = qov.markupPct; else delete ov.markupPct;
+    }
+    if (has(qov.failurePct)) ov.failurePct = qov.failurePct;
+    job.overrides = ov;
+    return job;
+  }
+
+  const BREAKDOWN_LABELS = { material: 'Filament', energy: 'Elektrina', machine: 'Opotrebenie tlačiarne', labor: 'Práca', extras: 'Doplnky a balenie', failure: 'Rezerva na zlyhanie' };
+
+  /**
+   * Nacenenie viacerých vecí pre jedného človeka. Každá vec sa počíta ako samostatná zákazka (vlastné kusy,
+   * dosky, filament, čas a práca); doplnky za celé nacenenie (napr. balenie) sa pripočítajú raz, bez prirážky.
+   * ctxFor(job) → { settings, printer, spools } pre danú vec.
+   */
+  function computeQuote(q, ctxFor) {
+    const items = ((q && q.items) || []).map((item, i) => {
+      const job = quoteItemJob(q, item);
+      return { i, item, job, r: computeJob(job, ctxFor(job)) };
+    });
+    const shared = ((q && q.sharedExtras) || []).filter(e => num(e.cost) > 0).map(e => ({ name: String(e.name || '').trim() || 'Doplnok', cost: round2(num(e.cost)) }));
+    const sharedCost = shared.reduce((a, e) => a + e.cost, 0);
+    const sum = k => items.reduce((a, x) => a + num(x.r[k]), 0);
+    const cost = sum('cost') + sharedCost;
+    const priceGross = sum('priceGross') + sharedCost;
+    const grams = sum('grams');
+    const multi = items.length > 1;
+    const breakdown = Object.keys(BREAKDOWN_LABELS).map(key => ({
+      key, label: BREAKDOWN_LABELS[key],
+      value: round2(items.reduce((a, x) => a + ((x.r.breakdown.find(b => b.key === key) || {}).value || 0), 0) + (key === 'extras' ? sharedCost : 0))
+    }));
+    const warnings = [];
+    items.forEach(x => x.r.warnings.forEach(w => warnings.push(Object.assign({}, w, { item: x.i, text: multi ? `${x.item.name || 'Vec ' + (x.i + 1)}: ${w.text}` : w.text }))));
+    const one = items.length === 1 ? items[0].r : null;
+    return {
+      quote: true, count: items.length, items, shared, sharedCost: round2(sharedCost),
+      cost: round2(cost), priceGross: round2(priceGross), priceNet: round2(sum('priceNet') + sharedCost),
+      vat: round2(sum('vat')), vatRate: items[0] ? items[0].r.vatRate : 0, platformFee: round2(sum('platformFee')),
+      profit: round2(sum('profit')), markup: one ? one.markup : null, piecePrice: one ? one.piecePrice : 0,
+      grams, hours: sum('hours'), totalPieces: sum('totalPieces'), plates: sum('plates'), runs: sum('runs'),
+      energyKWh: sum('energyKWh'), energyMeasured: items.length > 0 && items.every(x => x.r.energyMeasured), laborMin: sum('laborMin'),
+      material: round2(sum('material')), energy: round2(sum('energy')), machine: round2(sum('machine')),
+      labor: round2(sum('labor')), extras: round2(sum('extras') + sharedCost), failure: round2(sum('failure')),
+      costPerGram: grams > 0 ? cost / grams : 0, pricePerGram: grams > 0 ? priceGross / grams : 0,
+      breakdown, warnings
+    };
+  }
+
+  /** Súhrn nacenenia na uloženie do záznamu – výsledky vecí bez kópií vecí a obrázkov. */
+  function quoteSummary(res) {
+    const o = Object.assign({}, res);
+    o.items = (res.items || []).map(x => x.r);
+    return o;
+  }
+
+  /** Záznam je nacenenie s viacerými vecami. */
+  const isQuote = job => !!(job && Array.isArray(job.items) && job.items.length);
+
   /** Spotreba energie a cena sušenia filamentu. */
   function dryingCost(watts, hours, settings, startAt) {
     const kWh = num(watts) * num(hours) / 1000;
@@ -372,5 +440,5 @@
     });
   }
 
-  return { computeJob, jobScale, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  return { computeJob, computeQuote, quoteItemJob, quoteSummary, isQuote, jobScale, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

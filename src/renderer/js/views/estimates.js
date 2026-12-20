@@ -1,7 +1,15 @@
-/* Zoznam 3D návrhov – uložené odhady ceny tlače */
+/* Zoznam 3D návrhov – uložené odhady ceny tlače (aj nacenenia s viacerými vecami v jednom riadku) */
 (function () {
   const FM = window.FM;
   const U = FM.util;
+  const isQ = j => FM.calc.isQuote(j);
+  const words = j => [j.name, j.title, j.forWhom, j.notes].concat(isQ(j) ? j.items.map(it => it.name) : []);
+  const itemImg = it => { const m = (it.images || []).find(i => i.id === it.mainImage); return it.thumbnail || (m && m.src) || null; };
+  /** Náhľad v riadku: pri nacenení mriežka zo 4 vecí. */
+  const thumbCell = j => {
+    if (!isQ(j) || j.items.length < 2) return `<span class="est-th">${j.thumbnail ? `<img src="${j.thumbnail}" alt="">` : FM.icons.box}</span>`;
+    return `<span class="est-th grid">${j.items.slice(0, 4).map(it => { const src = itemImg(it); return `<span>${src ? `<img src="${src}" alt="">` : FM.icons.box}</span>`; }).join('')}</span>`;
+  };
 
   const V = FM.views.estimates = {
     title: 'Zoznam 3D návrhov',
@@ -13,7 +21,7 @@
       const q = this.q.trim().toLowerCase();
       const out = FM.store.jobs().filter(j => j.status === 'quote')
         .filter(j => !from || new Date(j.date) >= from)
-        .filter(j => !q || [j.name, j.forWhom, j.notes].some(x => (x || '').toLowerCase().includes(q)))
+        .filter(j => !q || words(j).some(x => (x || '').toLowerCase().includes(q)))
         .map(j => ({ j, r: j.cost || FM.store.compute(j) }));
       if (this.sort === 'price') out.sort((a, b) => (b.r.priceGross || 0) - (a.r.priceGross || 0));
       else if (this.sort === 'who') out.sort((a, b) => (a.j.forWhom || '~').localeCompare(b.j.forWhom || '~', 'sk') || new Date(b.j.date) - new Date(a.j.date));
@@ -27,7 +35,7 @@
     },
     actions() { return `<button class="btn primary" data-act="new">${FM.icons.plus}Nová kalkulácia</button>`; },
     onAction(act) {
-      if (act === 'new') { const c = FM.views.calculator; c.editing = null; c.job = null; c.step = 1; c.plates = null; FM.go('calculator'); }
+      if (act === 'new') { const c = FM.views.calculator; c.editing = null; c.job = null; c.step = 1; FM.go('calculator'); }
     },
 
     render(root) {
@@ -52,7 +60,7 @@
           <div class="panel flush">${rows.length ? `<table class="list est-table-list">
             <thead><tr><th style="width:52%">Model a pre koho</th><th style="width:18%">Dátum</th><th class="num" style="width:12%">Kusov</th><th class="num" style="width:18%">Spolu</th></tr></thead>
             <tbody>${rows.map(({ j, r }) => `<tr class="click ${j.id === this.sel ? 'sel' : ''}" data-id="${j.id}" tabindex="0" aria-selected="${j.id === this.sel}">
-              <td><span class="est-row"><span class="est-th">${j.thumbnail ? `<img src="${j.thumbnail}" alt="">` : FM.icons.box}</span><span><b>${U.esc(j.name || 'Bez názvu')}</b><span class="muted small">${j.forWhom ? U.esc(j.forWhom) : 'bez mena'}</span></span></span></td>
+              <td><span class="est-row">${thumbCell(j)}<span><b>${U.esc(j.name || 'Bez názvu')}</b><span class="muted small">${j.forWhom ? U.esc(j.forWhom) : 'bez mena'}${isQ(j) && j.items.length > 1 ? ` · ${j.items.length} ${U.plural(j.items.length, 'vec', 'veci', 'vecí')}` : ''}</span></span></span></td>
               <td>${U.date(j.date)}</td><td class="num">${U.fmt(r.totalPieces || 1)}</td><td class="num"><b>${U.money(r.priceGross)}</b></td></tr>`).join('')}</tbody>
             <tfoot><tr><td class="muted">${rows.length} ${U.plural(rows.length, 'odhad', 'odhady', 'odhadov')}${this.period === 'year' ? ` v roku ${year}` : this.period === 'month' ? ' tento mesiac' : ''}</td><td></td><td></td><td class="num"><b>${U.money(sum)}</b></td></tr></tfoot>
           </table>` : `<p class="muted" style="padding:20px">Tomuto hľadaniu nezodpovedá žiadny odhad.</p>`}</div>
@@ -66,13 +74,23 @@
       const j = FM.store.jobs().find(x => x.id === this.sel);
       if (!j) return '<p class="muted">Vyber odhad zo zoznamu.</p>';
       const job = FM.estimate.normalize(JSON.parse(JSON.stringify(j)));
-      const r = j.cost || FM.store.compute(job);
-      const mode = job.pricing && job.pricing.mode === 'perGram' ? `${U.fmt(job.pricing.perGram, 3).replace(/0$/, '')} €/g` : `prirážka ${Math.round((r.markup || 0) * 100)} %`;
+      const r = isQ(job) ? FM.store.compute(job) : (j.cost || FM.store.compute(job));
+      const g = v => `${U.fmt(v, 3).replace(/0$/, '').replace(/,$/, '')} €/g`;
+      let mode;
+      if (isQ(job)) {
+        const set = FM.store.settings();
+        const ov = job.overrides || {};
+        const pct = ov.markupPct !== undefined && ov.markupPct !== null && ov.markupPct !== '' ? Number(ov.markupPct) : Number(set.markupPct);
+        const common = job.pricing && job.pricing.mode === 'perGram' ? g(job.pricing.perGram) : `prirážka ${U.fmt(pct)} %`;
+        const own = r.items.filter(x => x.item.ownPricing).map(x => `${U.esc(x.item.name || 'vec')} ${x.job.pricing.mode === 'perGram' ? g(x.job.pricing.perGram) : U.fmt(Math.round((x.r.markup || 0) * 100)) + ' %'}`);
+        mode = [common].concat(own).join(' · ');
+      } else mode = job.pricing && job.pricing.mode === 'perGram' ? g(job.pricing.perGram) : `prirážka ${Math.round((r.markup || 0) * 100)} %`;
+      const printers = [...new Set((isQ(job) ? job.items.map(it => it.printerId) : [j.printerId]))].map(id => FM.store.printerName(id));
       return `${FM.estimate.mini(job, r)}
         <dl class="kv">
           <dt class="k">Spôsob ceny</dt><dd class="v">${mode}</dd>
           <dt class="k">Náklady</dt><dd class="v">${U.money(r.cost)} · navyše ${U.money(r.profit)}</dd>
-          <dt class="k">Tlačiareň</dt><dd class="v">${U.esc(FM.store.printerName(j.printerId))}</dd>
+          <dt class="k">${printers.length > 1 ? 'Tlačiarne' : 'Tlačiareň'}</dt><dd class="v">${U.esc(printers.join(', '))}</dd>
           ${j.notes ? `<dt class="k">Poznámka</dt><dd class="v">${U.esc(j.notes)}</dd>` : ''}
         </dl>
         <button type="button" class="btn primary lg" data-d="view">Zobraziť odhad</button>
@@ -107,7 +125,7 @@
         else if (b.dataset.d === 'delete') {
           U.modal({
             title: 'Zmazať odhad?',
-            body: `<p>Odhad <b>${U.esc(j.name || 'Bez názvu')}</b> z ${U.date(j.date)} sa natrvalo odstráni.</p>`,
+            body: `<p>${isQ(j) && j.items.length > 1 ? `Nacenenie <b>${U.esc(j.name || 'Bez názvu')}</b> (${j.items.length} ${U.plural(j.items.length, 'vec', 'veci', 'vecí')})` : `Odhad <b>${U.esc(j.name || 'Bez názvu')}</b>`} z ${U.date(j.date)} sa natrvalo odstráni.</p>`,
             actions: [{ label: 'Nechať' }, { label: 'Zmazať', kind: 'danger solid', onClick: async () => {
               await FM.store.removeJob(j.id, { restore: true });
               this.sel = null;

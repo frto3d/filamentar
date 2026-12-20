@@ -31,6 +31,16 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   await call('job:remove', j.id, { restore: true });
   sp = (await call('data:get')).data.spools[0];
   assert.strictEqual(sp.remaining, 500);
+  // nacenenie viacerých vecí: jeden záznam so stavom Odhad, náklady a cena spolu, sklad sa nemení
+  const nq = await call('job:save', { status: 'quote', name: 'Držiak a 1 ďalšia', forWhom: 'Zuzana', filaments: [], timeMin: 0, overrides: { markupPct: 40 }, pricing: { mode: 'markup' },
+    sharedExtras: [{ name: 'Balenie', cost: 2.5 }],
+    items: [{ name: 'Držiak', printerId: p.id, timeMin: 60, filaments: [{ spoolId: sp.id, grams: 50 }], pieces: 2, quantity: 1 }, { name: 'Háčik', printerId: p.id, timeMin: 30, filaments: [{ spoolId: sp.id, grams: 10 }], pieces: 4, quantity: 4 }] }, { deduct: false });
+  assert.ok(nq.id && nq.cost && nq.cost.quote, 'nacenenie má súhrn');
+  assert.strictEqual(nq.cost.items.length, 2);
+  assert.strictEqual(nq.cost.totalPieces, 6);
+  assert.ok(nq.cost.priceGross > nq.cost.cost && nq.cost.sharedCost === 2.5);
+  assert.strictEqual((await call('data:get')).data.spools[0].remaining, 500, 'odhad neodpočíta filament');
+  await call('job:remove', nq.id, { restore: true });
   const qr = await call('qr:svg', 'F-001 test');
   assert.ok(qr.startsWith('<svg'));
   const plug = await call('plug:read', { type: 'none' });

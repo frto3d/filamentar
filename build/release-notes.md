@@ -1,9 +1,10 @@
-## Novinky vo verzii 1.18.0
+## Novinky vo verzii 1.19.0
 
-- **Nová kalkulačka v troch krokoch:** Model → Materiál a čas → Cena. Vpravo stále vidíš súhrn a cenu za kus. Medzi krokmi sa dá preklikávať, nič sa nestratí.
-- **Obrázky k modelu.** Náhľad zo súboru zo slicera sa pridá sám. Vlastné fotky pridáš tlačidlom Fotka, pretiahnutím do kalkulačky alebo cez Ctrl+V. Hlavný obrázok uvidíš v Histórii aj na odhade.
-- **Kusy a dosky.** Zadáš, koľko kusov chceš a koľko sa zmestí na jednu dosku. Kalkulačka vypočíta počet dosiek, čas aj spotrebu.
-- **Cena za 1 gram.** Okrem prirážky v % (aj 0 % = len náklady) môžeš dať cenu za gram výtlačku. Vidíš, koľko ťa 1 g stojí, a upozorní ťa, keď je cena pod nákladmi.
-- **Náhľad odhadu.** „Odhad ceny 3D tlače“ pre známych: pre koho, kto pripravil, obrázok, kusy, suma a poznámka. Na konci je veta, že ide o približný odhad. Skopíruješ ho do správy, vytlačíš alebo uložíš do PDF.
-- **Zoznam 3D návrhov** v ľavom menu: všetky uložené odhady s obrázkom, hľadaním a filtrom. Odhad z neho znova zobrazíš, upravíš alebo použiješ ako nový.
-- Odpad pri výmene farieb sa pri viacerých doskách počíta a odpočíta za každú dosku.
+- **Viac vecí v jednom nacenení.** Naceňuješ napríklad 4 rôzne veci pre jedného človeka? Pretiahni do kalkulačky viac súborov zo slicera naraz alebo pridaj vec tlačidlom „Pridať vec“. Každá vec má vlastné obrázky, kusy, materiál, čas a prácu.
+- Pri súbore s viacerými doskami pridáš ďalšiu dosku jedným klikom ako samostatnú vec.
+- V kroku Materiál a čas prepínaš medzi vecami hore, tlačidlo „Ďalšia vec“ ťa posunie na ďalšiu. Vpravo vidíš všetky veci a cenu spolu.
+- **Spoločná cena:** prirážka alebo cena za 1 g platí pre všetky veci. Pri jednej veci ju zmeníš v tabuľke vecí („Zmeniť“) – napríklad logo za 0,25 €/g, ostatné so 40 %.
+- **Za celé nacenenie:** doplnok ako balenie sa pripočíta raz, bez prirážky.
+- Odhad má riadok na každú vec s malým obrázkom a materiálom a dole súčet. V Zozname 3D návrhov je celé nacenenie jeden riadok s náhľadmi vecí.
+- Nacenenie uložené ako Plánovaná tlač, Vytlačené alebo Zlyhalo sa zapíše do Histórie po veciach, aj s odpočtom filamentu zo skladu.
+- Odhady s jednou vecou fungujú rovnako ako doteraz.

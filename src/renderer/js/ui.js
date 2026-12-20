@@ -333,7 +333,7 @@
   };
 
   ui.swatches = (job) => {
-    const fil = job.filaments || [];
+    const fil = Array.isArray(job.items) && job.items.length ? job.items.flatMap(it => it.filaments || []) : (job.filaments || []);
     return `<span class="swatches">${fil.slice(0, 5).map(f => { const s = FM.store.spool(f.spoolId); return `<span class="dot" style="background:${U.esc((s && s.colorHex) || f.colorHex || '#999')}" title="${U.esc(s ? FM.store.spoolLabel(s) : f.material || '')}"></span>`; }).join('')}</span>`;
   };
 

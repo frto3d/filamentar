@@ -74,6 +74,48 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     close(zero.priceGross, zero.cost, 0.011);
   });
 
+  await test('nacenenie viacerých vecí: spoločná cena, vlastná cena pri veci, balenie raz', () => {
+    const settings = Object.assign({}, models.DEFAULT_SETTINGS, { markupPct: 10, failurePct: 0, laborRate: 0, platformFeePct: 0, vatEnabled: false, roundPriceTo: 0.01 });
+    const ctxFor = () => ({ settings });
+    const item = (name, grams, pieces, quantity, extra) => Object.assign({ name, timeMin: 0, filaments: [{ material: 'PLA', grams, pricePerKg: 20 }], pieces, quantity }, extra || {});
+    const q = {
+      pricing: { mode: 'markup' }, overrides: { markupPct: 40, failurePct: 0 },
+      sharedExtras: [{ name: 'Obálka a balenie', cost: 2.5 }, { name: '', cost: 0 }],
+      items: [item('Držiak', 50, 2, 1), item('Háčik', 10, 4, 4), item('Logo', 40, 1, 1, { ownPricing: true, pricing: { mode: 'perGram', perGram: 0.1 } })]
+    };
+    const R = calc.computeQuote(q, ctxFor);
+    assert.strictEqual(R.count, 3); assert.ok(calc.isQuote(q)); assert.ok(!calc.isQuote(item('x', 1, 1, 1)));
+    // Držiak: 2 dosky × 50 g × 0,02 €/g = 2,00 € náklady, spoločných 40 % → 2,80 €
+    close(R.items[0].r.cost, 2); close(R.items[0].r.priceGross, 2.8, 0.011); assert.strictEqual(R.items[0].r.plates, 2);
+    // Háčik: 4 ks na 1 doske, 10 g → 0,20 € → 0,28 €
+    close(R.items[1].r.cost, 0.2); close(R.items[1].r.priceGross, 0.28, 0.011); assert.strictEqual(R.items[1].r.plates, 1);
+    // Logo: vlastná cena 0,10 €/g × 40 g = 4,00 € (spoločná prirážka sa ho netýka)
+    close(R.items[2].r.priceGross, 4, 0.011); assert.strictEqual(R.items[2].r.pricingMode, 'perGram');
+    // balenie raz, bez prirážky; prázdny doplnok sa ignoruje
+    assert.strictEqual(R.shared.length, 1); close(R.sharedCost, 2.5);
+    close(R.priceGross, 2.8 + 0.28 + 4 + 2.5, 0.02);
+    close(R.cost, 2 + 0.2 + 0.8 + 2.5, 0.011);
+    close(R.profit, 0.8 + 0.08 + 3.2, 0.03, 'balenie nie je navyše');
+    assert.strictEqual(R.totalPieces, 7); close(R.grams, 100 + 10 + 40);
+    close(R.breakdown.find(b => b.key === 'extras').value, 2.5);
+    // spoločná cena za gram platí pre všetky veci bez vlastnej ceny
+    const g = calc.computeQuote(Object.assign({}, q, { pricing: { mode: 'perGram', perGram: 0.05 } }), ctxFor);
+    close(g.items[0].r.priceGross, 5, 0.011); close(g.items[1].r.priceGross, 0.52, 0.001, 'zaokrúhlené nahor za kus: 0,13 × 4'); close(g.items[2].r.priceGross, 4, 0.011);
+    // spoločná rezerva na zlyhanie sa prenesie na každú vec, vlastná sadzba práce ostane
+    const qi = calc.quoteItemJob({ overrides: { markupPct: 40, failurePct: 5 } }, { overrides: { laborRate: 12, markupPct: 99 } });
+    assert.deepStrictEqual(qi.overrides, { laborRate: 12, markupPct: 40, failurePct: 5 });
+    const qo = calc.quoteItemJob({ overrides: { markupPct: 40 } }, { ownPricing: true, pricing: { mode: 'markup' }, overrides: { markupPct: 99 } });
+    assert.strictEqual(qo.overrides.markupPct, 99);
+    // jedna vec = rovnaký výsledok ako obyčajný záznam
+    const one = calc.computeQuote({ overrides: { markupPct: 40 }, items: [item('A', 30, 3, 2)] }, ctxFor);
+    const plain = calc.computeJob(Object.assign(item('A', 30, 3, 2), { overrides: { markupPct: 40 } }), { settings });
+    close(one.priceGross, plain.priceGross); close(one.piecePrice, plain.piecePrice); close(one.cost, plain.cost);
+    // súhrn na uloženie bez kópií vecí
+    const sum = calc.quoteSummary(R);
+    assert.ok(!sum.items[0].item && sum.items[0].priceGross > 0);
+    assert.doesNotThrow(() => JSON.stringify(sum));
+  });
+
   await test('dvojtarifa – podiel nízkej tarify', () => {
     const f = calc.lowTariffFraction('2026-01-10T20:00:00', 4, '22:00-06:00');
     close(f, 0.5, 0.01);

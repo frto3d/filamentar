@@ -11,11 +11,14 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Cena dvoma spôsobmi: prirážka k nákladom v % (0 % znamená len náklady) alebo cena za 1 gram výtlačku. Pri cene za gram vidíš, koľko ťa 1 g stojí (filament, elektrina, stroj, práca aj doplnky), a kalkulačka upozorní, keď je tvoja cena pod nákladmi.
 - Náhľad odhadu: „Odhad ceny 3D tlače“ pre známych – dátum, pre koho, kto pripravil, obrázok, model, kusy a suma. Vyberieš, či sa ukáže obrázok, materiál, čas tlače a doplnky, a pridáš poznámku. Na konci je vždy veta, že ide o približný odhad. Odhad skopíruješ ako text do správy, vytlačíš alebo uložíš do PDF.
 - **Zoznam 3D návrhov**: uložené odhady s obrázkom, menom, dátumom, kusmi a sumou. Hľadanie, filter podľa obdobia a zoradenie. Odhad z neho znova zobrazíš, upravíš, vytlačíš, použiješ ako nový alebo zmažeš.
-- Kalkuláciu uložíš ako Odhad, Plánovanú tlač, Vytlačenú alebo Zlyhanú. Odhady sú v Zozname 3D návrhov, ostatné v Histórii.
+- **Viac vecí v jednom nacenení** (napr. 4 rôzne modely pre jedného človeka): pretiahni viac súborov zo slicera naraz alebo pridaj vec tlačidlom „Pridať vec“ – každá vec má vlastné obrázky, súbor, kusy, materiál, čas a prácu. Pri súbore s viacerými doskami pridáš ďalšiu dosku ako samostatnú vec. V kroku Materiál a čas prepínaš medzi vecami hore.
+- Cena nacenenia je spoločná (prirážka v % alebo cena za 1 g) a pri jednej veci ju môžeš zmeniť („Zmeniť“ v tabuľke vecí). Doplnok za celé nacenenie (napr. balenie) sa pripočíta raz, bez prirážky. Rezerva na zlyhanie platí pre všetky veci.
+- Odhad s viacerými vecami má riadok na každú vec (s malým obrázkom a materiálom), riadok balenia a súčet. V Zozname 3D návrhov je celé nacenenie jeden riadok s náhľadmi vecí; dá sa nájsť aj podľa veci vo vnútri.
+- Kalkuláciu uložíš ako Odhad, Plánovanú tlač, Vytlačenú alebo Zlyhanú. Odhady sú v Zozname 3D návrhov, ostatné v Histórii. Nacenenie s viacerými vecami sa ako Odhad uloží spolu; ako Plánovaná tlač, Vytlačená alebo Zlyhaná sa každá vec zapíše do Histórie samostatne (aj s odpočtom zo skladu).
 - Načíta narezaný `.gcode.3mf` z Bambu Studia / Orca Slicera alebo `.gcode` (aj PrusaSlicer a Cura): čas, gramy pre každý filament, náhľad a výber dosky pri viacerých doskách.
 - Filamenty sa samé spárujú s cievkami zo skladu podľa materiálu a farby.
 - Prehľadný výber cievky: farebný krúžok, výrobca, typ a farba, na konci zostatok a kód. Dá sa hľadať a ovládať klávesnicou. Rovnaký výber je aj pri priradení cievky k slotu AMS.
-- Súbor zo slicera pretiahneš do prvého kroku alebo ho vyberieš tlačidlom. Je nepovinný – všetko sa dá zadať aj ručne.
+- Súbor zo slicera pretiahneš do prvého kroku alebo ho vyberieš tlačidlom (aj viac naraz). Je nepovinný – všetko sa dá zadať aj ručne.
 - Počíta filament, odpad pri výmene farieb, elektrinu, opotrebenie tlačiarne, údržbu, prácu (príprava na zákazku, dokončovanie na kus), doplnky (magnety, krabica…) a rezervu na zlyhané tlače.
 - Odpad pri výmene farieb sa počíta za každú dosku.
 - Upozorní, keď na cievke nezostáva dosť filamentu na zákazku.
@@ -130,6 +133,7 @@ cena           = náklady × (1 + prirážka)            – pri prirážke v %
                = cena za 1 g × gramy všetkých dosiek  – pri cene za gram
                potom / (1 − poplatok platformy) × (1 + DPH), ak ich máš v Nastaveniach zapnuté, zaokrúhlené nahor za kus
 náklad na 1 g  = náklady / gramy všetkých dosiek
+nacenenie      = súčet cien vecí (každá vec ako samostatná zákazka) + doplnky za celé nacenenie (raz, bez prirážky)
 ```
 
 Príkon tlačiarní pri tlači je podľa [Bambu Lab Wiki – Power consumption](https://wiki.bambulab.com/en/general/power-consumption). Pre A2L, P2S, P3C, X2D, H2S, H2C a H3C ho výrobca na tej stránke nezverejnil, preto sú to odhady. Pri tlačiarni ich prepíšeš vlastnými číslami, napríklad zo smart zásuvky.

@@ -89,7 +89,7 @@
           ${list.map(j => { const c = cost(j); return `<tr class="click ${j.needsReview ? 'review' : ''}" data-job="${j.id}">
             <td class="nowrap">${U.date(j.date)}<div class="muted tiny">${U.time(j.date)}</div></td>
             <td style="width:52px">${j.thumbnail ? `<img class="thumb-sm" src="${j.thumbnail}" alt="">` : ''}</td>
-            <td><b>${U.esc(j.name)}</b>${c.totalPieces > 1 ? ` <span class="muted">· ${c.totalPieces} ks</span>` : ''}<div class="muted tiny">${j.source === 'printer' ? 'z tlačiarne' : j.source === '3mf' ? 'zo súboru .3mf' : j.source === 'gcode' ? 'z G-kódu' : 'ručne'}${j.needsReview ? ' · <span style="color:var(--warn)">skontrolovať</span>' : ''}${j.notes ? ' · ' + U.esc(j.notes) : ''}</div></td>
+            <td><b>${U.esc(j.name)}</b>${c.totalPieces > 1 ? ` <span class="muted">· ${c.totalPieces} ks</span>` : ''}${FM.calc.isQuote(j) && j.items.length > 1 ? ` <span class="muted">· ${j.items.length} ${U.plural(j.items.length, 'vec', 'veci', 'vecí')}</span>` : ''}<div class="muted tiny">${j.source === 'printer' ? 'z tlačiarne' : j.source === '3mf' ? 'zo súboru .3mf' : j.source === 'gcode' ? 'z G-kódu' : 'ručne'}${j.needsReview ? ' · <span style="color:var(--warn)">skontrolovať</span>' : ''}${j.notes ? ' · ' + U.esc(j.notes) : ''}</div></td>
             <td>${U.esc(FM.store.printerName(j.printerId))}</td>
             <td class="num nowrap">${U.duration(c.hours * 60)}</td>
             <td><div class="row" style="gap:6px">${ui.swatches(j)}<span>${U.grams(c.grams)}</span></div></td>

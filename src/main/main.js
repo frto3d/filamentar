@@ -529,8 +529,8 @@ function registerIpc() {
           job.deducted.push({ spoolId: sp.id, grams: g });
         });
       }
-      const printer = d.printers.find(p => p.id === job.printerId) || null;
-      job.cost = calc.computeJob(job, { settings, printer, spools: d.spools });
+      const ctxFor = jb => ({ settings, printer: d.printers.find(p => p.id === jb.printerId) || null, spools: d.spools });
+      job.cost = calc.isQuote(job) ? calc.quoteSummary(calc.computeQuote(job, ctxFor)) : calc.computeJob(job, ctxFor(job));
     }, 'spools');
     const saved = store.upsert('jobs', job);
     tracker.checkLowStock();
@@ -670,13 +670,16 @@ function registerIpc() {
     fs.writeFileSync(filePath, encoding === 'base64' ? Buffer.from(content, 'base64') : content);
     return { ok: true, path: filePath };
   });
-  handle('file:open', async (e, { filters, title }) => {
-    const { canceled, filePaths } = await dialog.showOpenDialog(win, { title, filters, properties: ['openFile'] });
+  handle('file:open', async (e, { filters, title, multi }) => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, { title, filters, properties: multi ? ['openFile', 'multiSelections'] : ['openFile'] });
     if (canceled || !filePaths.length) return null;
-    const p = filePaths[0];
-    const stat = fs.statSync(p);
-    if (stat.size > 300 * 1024 * 1024) throw new Error('Súbor je príliš veľký.');
-    return { name: path.basename(p), data: new Uint8Array(fs.readFileSync(p)) };
+    const read = p => {
+      const stat = fs.statSync(p);
+      if (stat.size > 300 * 1024 * 1024) throw new Error('Súbor je príliš veľký.');
+      return { name: path.basename(p), data: new Uint8Array(fs.readFileSync(p)) };
+    };
+    // viac súborov naraz (kalkulačka: každý súbor = samostatná vec), najviac 20
+    return multi ? filePaths.slice(0, 20).map(read) : read(filePaths[0]);
   });
   handle('backup:export', () => exportBackup());
   handle('shell:open', (e, url) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return true; });

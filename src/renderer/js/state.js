@@ -90,7 +90,12 @@
 
     /** Výpočet zákazky s aktuálnymi nastaveniami. */
     compute(job) {
+      if (FM.calc.isQuote(job)) return FM.store.computeQuote(job);
       return FM.calc.computeJob(job, { settings: S.data.settings, printer: FM.store.printer(job.printerId), spools: S.data.spools });
+    },
+    /** Nacenenie viacerých vecí (každá vec so svojou tlačiarňou). */
+    computeQuote(q) {
+      return FM.calc.computeQuote(q, jb => ({ settings: S.data.settings, printer: FM.store.printer(jb.printerId), spools: S.data.spools }));
     },
 
     /** Zhrnutie histórie za obdobie. */

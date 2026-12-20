@@ -111,10 +111,11 @@
       else download(defaultName, content);
       return { ok: true };
     },
-    openFile: ({ filters }) => new Promise(resolve => {
-      const inp = document.createElement('input'); inp.type = 'file';
+    openFile: ({ filters, multi }) => new Promise(resolve => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = !!multi;
       inp.accept = (filters || []).flatMap(f => f.extensions.map(e => '.' + e)).join(',');
-      inp.onchange = async () => { const f = inp.files[0]; if (!f) return resolve(null); resolve({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }); };
+      const read = async f => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+      inp.onchange = async () => { const fs = [...inp.files].slice(0, 20); if (!fs.length) return resolve(null); resolve(multi ? await Promise.all(fs.map(read)) : await read(fs[0])); };
       inp.click();
     }),
     exportBackup: async () => ({ ok: false }),

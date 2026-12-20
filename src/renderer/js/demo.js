@@ -51,6 +51,13 @@
     }
     jobs.push({ id: id('j'), name: 'Logo na stôl, 20 ks', date: new Date(now - day).toISOString(), printerId: printers[0].id, status: 'quote', source: 'manual', timeMin: 260, filaments: [{ spoolId: spools[0].id, grams: 180 }, { spoolId: spools[1].id, grams: 64 }], purgeG: 40, quantity: 20, runs: 1, prepMin: 30, postMin: 3, extras: [{ name: 'Obálka a balenie', cost: 2.5, per: 'job' }], demo: true });
     const q = jobs[jobs.length - 1]; q.cost = FM.calc.computeJob(q, { settings: M.DEFAULT_SETTINGS, printer: printers[0], spools });
+    // nacenenie viacerých vecí pre jedného človeka (spoločná prirážka, jedna vec s vlastnou cenou za gram, balenie raz)
+    const it = (name, sp, grams, timeMin, pieces, quantity, extra) => Object.assign({ key: id('i'), name, printerId: printers[0].id, source: 'manual', timeMin, filaments: [{ spoolId: spools[sp].id, grams }], purgeG: 0, pieces, quantity, runs: Math.ceil(pieces / quantity), prepMin: 10, postMin: 2, extras: [], overrides: {}, images: [] }, extra || {});
+    jobs.push({ id: id('j'), name: 'Držiak na slúchadlá a 3 ďalšie', date: new Date(now - 2 * day).toISOString(), printerId: printers[0].id, status: 'quote', source: 'manual', forWhom: 'Zuzana', title: '', filaments: [], timeMin: 0,
+      pricing: { mode: 'markup' }, overrides: { markupPct: 40 }, sharedExtras: [{ name: 'Obálka a balenie', cost: 2.5 }], estimate: { showImage: true, showMaterials: true, showTime: true, showExtras: false }, notes: '',
+      items: [it('Držiak na slúchadlá', 0, 54.3, 154, 2, 1), it('Háčik na kľúče', 1, 32.8, 48, 4, 4, { extras: [{ name: 'Krúžok na kľúče', cost: 0.14, per: 'piece' }] }),
+        it('Logo na stôl', 2, 38, 110, 1, 1, { ownPricing: true, pricing: { mode: 'perGram', perGram: 0.25 } }), it('Stojan na mobil', 3, 41, 72, 1, 1)], demo: true });
+    const mq = jobs[jobs.length - 1]; mq.cost = FM.calc.quoteSummary(FM.calc.computeQuote(mq, () => ({ settings: M.DEFAULT_SETTINGS, printer: printers[0], spools })));
     const shopping = [{ id: id('b'), text: 'Bambu Lab PLA Basic – Čierna (2 ks)', done: false, demo: true }];
     return { printers, spools, jobs, shopping };
   };
@@ -144,7 +151,8 @@
       if (old && old.deducted) old.deducted.forEach(x => { const s = data.spools.find(y => y.id === x.spoolId); if (s) s.remaining += x.grams; });
       job.deducted = [];
       if (opts && opts.deduct) (job.filaments || []).forEach((f, i) => { const s = data.spools.find(y => y.id === f.spoolId); const g = Math.round((f.grams * FM.calc.jobScale(job) + (i === 0 ? (job.purgeG || 0) * FM.calc.jobScale(job) : 0)) * 10) / 10; if (s && g > 0) { s.remaining = Math.max(0, Math.round((s.remaining - g) * 10) / 10); job.deducted.push({ spoolId: s.id, grams: g }); } });
-      job.cost = FM.calc.computeJob(job, { settings: data.settings, printer: data.printers.find(p => p.id === job.printerId), spools: data.spools });
+      const ctxFor = jb => ({ settings: data.settings, printer: data.printers.find(p => p.id === jb.printerId), spools: data.spools });
+      job.cost = FM.calc.isQuote(job) ? FM.calc.quoteSummary(FM.calc.computeQuote(job, ctxFor)) : FM.calc.computeJob(job, ctxFor(job));
       const s = upsert('jobs', job); changed('jobs'); return clone(s);
     },
     removeJob: async (jid, opts) => {
@@ -210,10 +218,11 @@
       const blob = encoding === 'base64' ? new Blob([Uint8Array.from(atob(content), c => c.charCodeAt(0))]) : new Blob([content], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = defaultName; a.click(); return { ok: true };
     },
-    openFile: ({ filters }) => new Promise(resolve => {
-      const inp = document.createElement('input'); inp.type = 'file';
+    openFile: ({ filters, multi }) => new Promise(resolve => {
+      const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = !!multi;
       inp.accept = (filters || []).flatMap(f => f.extensions.map(e => '.' + e)).join(',');
-      inp.onchange = async () => { const f = inp.files[0]; if (!f) return resolve(null); resolve({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }); };
+      const read = async f => ({ name: f.name, data: new Uint8Array(await f.arrayBuffer()) });
+      inp.onchange = async () => { const fs = [...inp.files].slice(0, 20); if (!fs.length) return resolve(null); resolve(multi ? await Promise.all(fs.map(read)) : await read(fs[0])); };
       inp.click();
     }),
     exportBackup: async () => { await window.api.saveFile({ defaultName: 'filamentar-zaloha.json', content: JSON.stringify(data, null, 1) }); return { ok: true }; },
