@@ -226,6 +226,7 @@
     vatPct: 23,
     platformFeePct: 0,
     roundPriceTo: 0.10,
+    estimateAuthor: '',   // meno pod „Pripravil“ na odhade ceny (nepovinné)
     lowStockDefault: 200,
     autoDeduct: true,
     autoJobPrepMin: 0,

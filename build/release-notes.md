@@ -1,6 +1,9 @@
-## Novinky vo verzii 1.17.0
+## Novinky vo verzii 1.18.0
 
-- **Živý odpočet filamentu.** Počas tlače sa pri cievke, z ktorej sa tlačí, ukazuje zostatok znížený o to, čo sa už minulo (napr. 982 g a pod tým „−18 g počas tlače“). Platí pre cievky v slotoch AMS aj pre cievku na držiaku mimo AMS, ktorá je priradená k tlačiarni. Vidno to v detaile tlačiarne pri AMS, na ilustrácii tlačiarne aj v Sklade. Do skladu sa zapíše raz, po skončení tlače – pri zrušenej tlači len to, čo sa naozaj minulo.
-- **Originálne Bambu cievky už neostávajú na 1 kg.** Zostatok z AMS sa preberá len vtedy, keď ho AMS naozaj počíta (v nastaveniach AMS zapnuté „Update remaining capacity“). Keď je vypnuté, AMS hlási stále 100 % – aplikácia tieto percentá teraz ignoruje a gramy odpočíta sama, rovnako ako pri ostatných cievkach.
-- Panel „Práve sa tlačí“ ukazuje tú istú cievku, z ktorej sa odpočítava a ktorá sa zapíše do Histórie.
-- V Sklade sa pri cievke na držiaku mimo AMS ukazuje „Externá“ namiesto nezmyselného čísla slotu.
+- **Nová kalkulačka v troch krokoch:** Model → Materiál a čas → Cena. Vpravo stále vidíš súhrn a cenu za kus. Medzi krokmi sa dá preklikávať, nič sa nestratí.
+- **Obrázky k modelu.** Náhľad zo súboru zo slicera sa pridá sám. Vlastné fotky pridáš tlačidlom Fotka, pretiahnutím do kalkulačky alebo cez Ctrl+V. Hlavný obrázok uvidíš v Histórii aj na odhade.
+- **Kusy a dosky.** Zadáš, koľko kusov chceš a koľko sa zmestí na jednu dosku. Kalkulačka vypočíta počet dosiek, čas aj spotrebu.
+- **Cena za 1 gram.** Okrem prirážky v % (aj 0 % = len náklady) môžeš dať cenu za gram výtlačku. Vidíš, koľko ťa 1 g stojí, a upozorní ťa, keď je cena pod nákladmi.
+- **Náhľad odhadu.** „Odhad ceny 3D tlače“ pre známych: pre koho, kto pripravil, obrázok, kusy, suma a poznámka. Na konci je veta, že ide o približný odhad. Skopíruješ ho do správy, vytlačíš alebo uložíš do PDF.
+- **Zoznam 3D návrhov** v ľavom menu: všetky uložené odhady s obrázkom, hľadaním a filtrom. Odhad z neho znova zobrazíš, upravíš alebo použiješ ako nový.
+- Odpad pri výmene farieb sa pri viacerých doskách počíta a odpočíta za každú dosku.

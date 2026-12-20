@@ -489,7 +489,7 @@
       const since = from.ams && from.ams.since ? new Date(from.ams.since).getTime() : null;
       const from14 = Date.now() - 14 * 86400000;
       const when = j => new Date(j.finishedAt || j.date).getTime();
-      const grams = j => (j.filaments || []).filter(f => f.spoolId === from.id).reduce((a, f) => a + Number(f.grams || 0) * Math.max(1, Number(j.runs) || 1), 0);
+      const grams = j => (j.filaments || []).filter(f => f.spoolId === from.id).reduce((a, f) => a + Number(f.grams || 0) * FM.calc.jobScale(j), 0);
       const jobs = FM.store.jobs().filter(j => j.printerId === p.id && j.status !== 'quote' && j.status !== 'planned' && (j.filaments || []).some(f => f.spoolId === from.id) && when(j) >= (since ? since - 60000 : from14))
         .sort((a, b) => when(b) - when(a));
       if (!jobs.length) return;

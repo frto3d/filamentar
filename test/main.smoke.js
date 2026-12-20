@@ -18,11 +18,16 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   assert.strictEqual(s.code, 'F-001');
   let j = await call('job:save', { name: 'J', printerId: p.id, status: 'done', timeMin: 60, filaments: [{ spoolId: s.id, grams: 100 }], purgeG: 10, runs: 2, quantity: 1 }, { deduct: true });
   let sp = (await call('data:get')).data.spools[0];
-  assert.strictEqual(sp.remaining, 290, 'odpočet 2×100 + 10 g');
+  assert.strictEqual(sp.remaining, 280, 'odpočet 2 dosky × (100 + 10 g odpadu)');
   assert.ok(j.cost.cost > 0 && j.deducted.length === 1);
   j = await call('job:save', Object.assign({}, j, { runs: 1 }), { deduct: true });
   sp = (await call('data:get')).data.spools[0];
   assert.strictEqual(sp.remaining, 390, 'pri úprave sa starý odpočet vráti');
+  // nová kalkulačka: 3 kusy, na dosku sa zmestia 2 → 1,5 dosky × (100 + 10 g)
+  j = await call('job:save', Object.assign({}, j, { pieces: 3, quantity: 2, runs: 2 }), { deduct: true });
+  sp = (await call('data:get')).data.spools[0];
+  assert.strictEqual(sp.remaining, 335, 'odpočet podľa počtu kusov');
+  assert.strictEqual(j.cost.totalPieces, 3);
   await call('job:remove', j.id, { restore: true });
   sp = (await call('data:get')).data.spools[0];
   assert.strictEqual(sp.remaining, 500);

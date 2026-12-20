@@ -327,7 +327,7 @@
   };
 
   ui.jobStatus = j => {
-    const map = { done: ['Hotovo', 'good'], failed: ['Zlyhalo', 'bad'], cancelled: ['Zrušené', 'warn'], planned: ['Plánované', 'accent'], quote: ['Cenová ponuka', 'accent'] };
+    const map = { done: ['Hotovo', 'good'], failed: ['Zlyhalo', 'bad'], cancelled: ['Zrušené', 'warn'], planned: ['Plánované', 'accent'], quote: ['Odhad', 'accent'] };
     const [t, c] = map[j.status] || [j.status, ''];
     return `<span class="badge ${c}">${t}</span>`;
   };

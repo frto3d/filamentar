@@ -70,7 +70,7 @@
         <div class="toolbar">
           <div class="chips">${[['month', 'Tento mesiac'], ['prev', 'Minulý mesiac'], ['90', '90 dní'], ['year', 'Tento rok'], ['all', 'Všetko']].map(([k, l]) => `<button class="chip ${this.period === k ? 'on' : ''}" data-period="${k}">${l}</button>`).join('')}</div>
           <select class="input" data-printer style="width:170px" aria-label="Tlačiareň"><option value="">Všetky tlačiarne</option>${FM.store.printers().map(p => `<option value="${p.id}" ${this.printer === p.id ? 'selected' : ''}>${U.esc(p.name || p.model)}</option>`).join('')}</select>
-          <select class="input" data-status style="width:180px" aria-label="Stav"><option value="">Všetky stavy</option><option value="done" ${this.status === 'done' ? 'selected' : ''}>Vytlačené</option><option value="failed" ${this.status === 'failed' ? 'selected' : ''}>Zlyhané a zrušené</option><option value="plan" ${this.status === 'plan' ? 'selected' : ''}>Plánované a ponuky</option><option value="review" ${this.status === 'review' ? 'selected' : ''}>Na kontrolu${review ? ' (' + review + ')' : ''}</option></select>
+          <select class="input" data-status style="width:180px" aria-label="Stav"><option value="">Všetky stavy</option><option value="done" ${this.status === 'done' ? 'selected' : ''}>Vytlačené</option><option value="failed" ${this.status === 'failed' ? 'selected' : ''}>Zlyhané a zrušené</option><option value="plan" ${this.status === 'plan' ? 'selected' : ''}>Plánované a odhady</option><option value="review" ${this.status === 'review' ? 'selected' : ''}>Na kontrolu${review ? ' (' + review + ')' : ''}</option></select>
           <div class="search">${FM.icons.search}<input class="input" data-q placeholder="Hľadať podľa názvu" value="${U.esc(this.q)}"></div>
         </div>
         ${review && this.status !== 'review' ? `<div class="note warn row" style="margin-bottom:14px">${FM.icons.warn}<span class="grow"><b>${review} ${U.plural(review, 'záznam čaká', 'záznamy čakajú', 'záznamov čaká')} na kontrolu.</b> Pri automatickom zázname chýbala spotreba filamentu alebo priradenie cievky.</span><button class="btn sm" data-show-review>Zobraziť</button></div>` : ''}
@@ -99,7 +99,7 @@
             <td>${ui.jobStatus(j)}</td>
             <td class="right nowrap"><button class="btn sm ghost icon" data-del="${j.id}" aria-label="Vymazať">${FM.icons.trash}</button></td></tr>`; }).join('')}
           </tbody></table>` : '<div class="empty">Tomuto filtru nezodpovedá žiadna tlač.</div>'}</div>
-        <p class="muted small" style="margin-top:8px">* odhad spotreby podľa príkonu tlačiarne. Bez hviezdičky = namerané smart zásuvkou alebo zadané ručne. Plánované tlače a ponuky sa do súčtov nezapočítavajú.</p>`;
+        <p class="muted small" style="margin-top:8px">* odhad spotreby podľa príkonu tlačiarne. Bez hviezdičky = namerané smart zásuvkou alebo zadané ručne. Plánované tlače a odhady sa do súčtov nezapočítavajú.</p>`;
 
       root.querySelectorAll('[data-period]').forEach(b => b.addEventListener('click', () => { this.period = b.dataset.period; this.render(root); }));
       root.querySelector('[data-printer]').addEventListener('change', e => { this.printer = e.target.value; this.render(root); });
@@ -128,7 +128,7 @@
       this.list().forEach(j => {
         const c = j.cost || FM.store.compute(j);
         const bd = Object.fromEntries(c.breakdown.map(b => [b.key, b.value]));
-        rows.push([U.dateTime(j.date), j.name, FM.store.printerName(j.printerId), { done: 'Hotovo', failed: 'Zlyhalo', cancelled: 'Zrušené', planned: 'Plánované', quote: 'Ponuka' }[j.status] || j.status, c.totalPieces, Math.round(c.hours * 60), num(c.grams), num(c.energyKWh), num(bd.material), num(bd.energy), num(bd.machine), num(bd.labor), num(bd.extras), num(bd.failure), num(c.cost), num(c.priceGross), j.notes || '']);
+        rows.push([U.dateTime(j.date), j.name, FM.store.printerName(j.printerId), { done: 'Hotovo', failed: 'Zlyhalo', cancelled: 'Zrušené', planned: 'Plánované', quote: 'Odhad' }[j.status] || j.status, c.totalPieces, Math.round(c.hours * 60), num(c.grams), num(c.energyKWh), num(bd.material), num(bd.energy), num(bd.machine), num(bd.labor), num(bd.extras), num(bd.failure), num(c.cost), num(c.priceGross), j.notes || '']);
       });
       const r = await window.api.saveFile({ defaultName: `filamentar-historia-${U.today()}.csv`, content: '﻿' + U.csv(rows), filters: [{ name: 'CSV (Excel)', extensions: ['csv'] }] });
       if (r && r.ok) U.toast('Export hotový', r.path || 'CSV súbor je uložený.', 'good');

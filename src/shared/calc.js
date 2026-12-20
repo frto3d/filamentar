@@ -73,6 +73,17 @@
    * @param job  údaje zákazky (pozri README)
    * @param ctx  { settings, printer, spools }  spools = pole alebo mapa id → cievka
    */
+  /**
+   * Koľko dosiek sa tlačí (aj necelých): „Koľko kusov chceš“ ÷ „Zmestí sa na jednu dosku“.
+   * Staršie záznamy bez počtu kusov: počet tlačí (dosiek). Čas aj filament jednej dosky sa násobia týmto číslom.
+   */
+  function jobScale(job) {
+    const perPlate = Math.max(1, Math.round(num(job && job.quantity, 1)));
+    const pieces = Math.round(num(job && job.pieces, 0));
+    if (pieces > 0) return pieces / perPlate;
+    return Math.max(1, Math.round(num(job && job.runs, 1)));
+  }
+
   function computeJob(job, ctx) {
     ctx = ctx || {};
     const settings = Object.assign({}, models.DEFAULT_SETTINGS, ctx.settings || {});
@@ -81,9 +92,11 @@
     const printer = ctx.printer || null;
     const spoolMap = Array.isArray(ctx.spools) ? Object.fromEntries(ctx.spools.map(s => [s.id, s])) : (ctx.spools || {});
 
-    const runs = Math.max(1, Math.round(num(job.runs, 1)));
+    // runs = násobok jednej dosky (pri počte kusov aj necelý, napr. 3 ks po 2 na dosku = 1,5), plates = koľko dosiek naozaj
     const pieces = Math.max(1, Math.round(num(job.quantity, 1)));
-    const totalPieces = runs * pieces;
+    const runs = jobScale(job);
+    const plates = Math.ceil(runs - 1e-9);
+    const totalPieces = Math.round(num(job.pieces, 0)) > 0 ? Math.round(num(job.pieces)) : runs * pieces;
     const hours = Math.max(0, num(job.timeMin) / 60);
     const warnings = [];
 
@@ -141,11 +154,15 @@
     const failure = failureRun * runs;
     const cost = material + energy + machine + failure + labor + extras;
 
-    const markup = num(pick('markupPct')) / 100;
+    // Cena: prirážka k nákladom v %, alebo cena za 1 g filamentu (€/g × gramy)
+    const gramsAll = (grams + purgeG) * runs;
+    const perGramMode = job.pricing && job.pricing.mode === 'perGram';
+    const perGram = perGramMode ? Math.max(0, num(job.pricing.perGram)) : 0;
+    const markup = perGramMode ? (cost > 0 ? perGram * gramsAll / cost - 1 : 0) : num(pick('markupPct')) / 100;
     const fee = Math.min(0.9, Math.max(0, num(pick('platformFeePct')) / 100));
     const vatOn = !!pick('vatEnabled');
     const vatRate = vatOn ? num(pick('vatPct')) / 100 : 0;
-    const priceNetRaw = cost * (1 + markup);
+    const priceNetRaw = perGramMode ? perGram * gramsAll : cost * (1 + markup);
     const beforeVatRaw = priceNetRaw / (1 - fee);
     const grossRaw = beforeVatRaw * (1 + vatRate);
     const piecePrice = ceilTo(grossRaw / totalPieces, num(settings.roundPriceTo));
@@ -155,6 +172,7 @@
     const platformFee = beforeVat * fee;
     const profit = beforeVat - platformFee - cost;
 
+    if (perGramMode && gramsAll > 0 && perGram < cost / gramsAll) warnings.push({ type: 'perGram', text: `Cena ${String(perGram).replace('.', ',')} €/g nepokryje ani náklady (${(cost / gramsAll).toFixed(3).replace('.', ',')} €/g).` });
     if (!(hours > 0) && !measured) warnings.push({ type: 'time', text: 'Chýba čas tlače – elektrina a opotrebenie sa nezapočítajú.' });
     if (!(grams > 0)) warnings.push({ type: 'grams', text: 'Chýba množstvo filamentu.' });
     if (!printer) warnings.push({ type: 'printer', text: 'Nie je vybraná tlačiareň – použije sa príkon 110 W a bez opotrebenia.' });
@@ -169,7 +187,9 @@
     ];
 
     return {
-      runs, pieces, totalPieces, hours: hours * runs, hoursPerRun: hours,
+      runs, plates, pieces, perPlate: pieces, totalPieces, hours: hours * runs, hoursPerRun: hours,
+      pricingMode: perGramMode ? 'perGram' : 'markup', perGram,
+      costPerGram: gramsAll > 0 ? cost / gramsAll : 0, pricePerGram: gramsAll > 0 ? priceGross / gramsAll : 0,
       grams: (grams + purgeG) * runs, gramsModel: grams * runs, purgeG: purgeG * runs,
       lines: lines.map(l => Object.assign({}, l, { grams: l.grams * runs, cost: round2(l.cost * runs) })),
       powerW, energyKWh: kWhRun * runs, energyMeasured: measured, energyPrice: ep.price, lowTariffShare: ep.lowShare,
@@ -203,7 +223,7 @@
       (j.filaments || []).forEach(fl => {
         const sp = fl.spoolId ? spoolMap[fl.spoolId] : null;
         const key = spoolKey(sp || fl);
-        out[key] = (out[key] || 0) + num(fl.grams) * Math.max(1, num(j.runs, 1));
+        out[key] = (out[key] || 0) + num(fl.grams) * jobScale(j);
       });
     });
     Object.keys(out).forEach(k => { out[k] = out[k] / days; });
@@ -352,5 +372,5 @@
     });
   }
 
-  return { computeJob, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  return { computeJob, jobScale, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

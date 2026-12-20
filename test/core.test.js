@@ -46,6 +46,34 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.ok(r.warnings.some(w => w.type === 'stock' && w.spoolId === 's2'), 'chýba upozornenie na nedostatok filamentu');
   });
 
+  await test('kalkulačka: počet kusov a kusov na dosku, cena za gram, náklad na 1 g', () => {
+    const settings = Object.assign({}, models.DEFAULT_SETTINGS, { markupPct: 40, failurePct: 0, laborRate: 0, platformFeePct: 0, vatEnabled: false, roundPriceTo: 0.01 });
+    const base = { timeMin: 60, filaments: [{ material: 'PLA', grams: 50, pricePerKg: 20 }], quantity: 2 };
+    // staré záznamy: kusov na doske × počet tlačí
+    const old = calc.computeJob(Object.assign({ runs: 3 }, base), { settings });
+    assert.strictEqual(old.totalPieces, 6); assert.strictEqual(old.runs, 3); assert.strictEqual(old.plates, 3);
+    close(old.grams, 150);
+    assert.strictEqual(calc.jobScale({ quantity: 2, runs: 3 }), 3);
+    // nové: 3 kusy, na dosku sa zmestia 2 → 1,5 dosky (2 tlače), filament a čas úmerne
+    const nw = calc.computeJob(Object.assign({ pieces: 3, runs: 9 }, base), { settings });
+    assert.strictEqual(nw.totalPieces, 3); close(nw.runs, 1.5); assert.strictEqual(nw.plates, 2);
+    close(nw.grams, 75); close(nw.hours, 1.5); close(nw.material, 1.5);
+    assert.strictEqual(calc.jobScale({ quantity: 2, pieces: 3 }), 1.5);
+    close(nw.priceGross, nw.cost * 1.4, 0.03);
+    close(nw.costPerGram, nw.cost / 75, 0.0001);
+    // cena za gram: 0,10 €/g × 75 g = 7,50 €
+    const pg = calc.computeJob(Object.assign({ pieces: 3, pricing: { mode: 'perGram', perGram: 0.1 } }, base), { settings });
+    assert.strictEqual(pg.pricingMode, 'perGram');
+    close(pg.priceGross, 7.5, 0.03); close(pg.piecePrice, 2.5); close(pg.pricePerGram, 0.1, 0.001);
+    close(pg.profit, 7.5 - pg.cost, 0.03);
+    assert.ok(!pg.warnings.some(w => w.type === 'perGram'));
+    const low = calc.computeJob(Object.assign({ pieces: 3, pricing: { mode: 'perGram', perGram: 0.01 } }, base), { settings });
+    assert.ok(low.warnings.some(w => w.type === 'perGram'), 'chýba upozornenie, že cena nepokryje náklady');
+    // prirážka 0 % = len náklady
+    const zero = calc.computeJob(Object.assign({ pieces: 1, overrides: { markupPct: 0 } }, base), { settings });
+    close(zero.priceGross, zero.cost, 0.011);
+  });
+
   await test('dvojtarifa – podiel nízkej tarify', () => {
     const f = calc.lowTariffFraction('2026-01-10T20:00:00', 4, '22:00-06:00');
     close(f, 0.5, 0.01);

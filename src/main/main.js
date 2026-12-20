@@ -520,10 +520,10 @@ function registerIpc() {
       // kedy sa spotreba odpočítala – pri úprave staršieho záznamu sa čas nemení (zlúčenie s vážením v mobile)
       job.deductedAt = (old && old.deductedAt) || (old && old.created) || new Date().toISOString();
       if (opts.deduct) {
-        const runs = Math.max(1, Number(job.runs) || 1);
+        const runs = calc.jobScale(job);
         (job.filaments || []).forEach(f => {
           const sp = d.spools.find(s => s.id === f.spoolId);
-          const g = (Number(f.grams) || 0) * runs + (f === job.filaments[0] ? Number(job.purgeG) || 0 : 0);
+          const g = Math.round(((Number(f.grams) || 0) * runs + (f === job.filaments[0] ? (Number(job.purgeG) || 0) * runs : 0)) * 10) / 10;
           if (!sp || g <= 0) return;
           sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - g) * 10) / 10);
           job.deducted.push({ spoolId: sp.id, grams: g });

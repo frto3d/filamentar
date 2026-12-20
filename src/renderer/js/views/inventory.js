@@ -455,7 +455,7 @@
       let total = 0;
       jobs.filter(j => new Date(j.date).getTime() >= since).forEach(j => (j.filaments || []).forEach(f => {
         const s = FM.store.spool(f.spoolId);
-        const g = Number(f.grams) * Math.max(1, j.runs || 1);
+        const g = Number(f.grams) * FM.calc.jobScale(j);
         const mat = M.materialBase((s && s.material) || f.material);
         byMat[mat] = (byMat[mat] || 0) + g; total += g;
         const key = s ? s.id : (f.colorHex || '?');

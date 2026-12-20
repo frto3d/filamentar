@@ -9,6 +9,7 @@
   ] : [
     ['dashboard', 'Prehľad', 'dashboard'],
     ['calculator', 'Kalkulačka', 'calc'],
+    ['estimates', 'Zoznam 3D návrhov', 'cube'],
     ['inventory', 'Sklad filamentov', 'spool'],
     ['printers', 'Tlačiarne', 'printer'],
     ['history', 'História tlačí', 'history']
@@ -41,7 +42,7 @@
   };
 
   // ---------- Späť a pamätanie posunu ----------
-  const LABELS = { dashboard: 'Prehľad', calculator: 'Kalkulačka', inventory: 'Sklad filamentov', printers: 'Tlačiarne', history: 'História tlačí', settings: 'Nastavenia' };
+  const LABELS = { dashboard: 'Prehľad', calculator: 'Kalkulačka', estimates: 'Zoznam 3D návrhov', inventory: 'Sklad filamentov', printers: 'Tlačiarne', history: 'História tlačí', settings: 'Nastavenia' };
   const scrollMem = {};   // kde bola každá obrazovka posunutá
   const backStack = [];   // odkiaľ sme prišli (len prechody z obsahu, nie z ľavého menu)
 
@@ -109,7 +110,7 @@
     if (!f) { FM.go('calculator'); return; }
     FM.state.pendingSlice = null;
     const c = FM.views.calculator;
-    c.editing = null; c.job = null; c.plates = null;
+    c.editing = null; c.job = null; c.plates = null; c.step = 1;
     FM.go('calculator');
     c.importBytes(f.name, f.data);
   }
@@ -133,6 +134,10 @@
       return `<button class="side-printer" data-go="printers" data-id="${p.id}"><span class="status-dot ${s.dot}"></span><span class="nm">${U.esc(p.name || p.model)}</span><span class="st">${printing ? (st.percent || 0) + ' %' : U.esc(s.text)}</span>${printing ? `<span></span><span class="bar"><i style="width:${st.percent || 0}%"></i></span>` : ''}</button>`;
     }).join('');
   }
+
+  // súbor pustený mimo miesta, ktoré ho prijme, nesmie otvoriť okno ako stránku
+  document.addEventListener('dragover', e => e.preventDefault());
+  document.addEventListener('drop', e => e.preventDefault());
 
   document.addEventListener('click', e => {
     const g = e.target.closest('[data-go]');

@@ -49,7 +49,7 @@
       job.cost = FM.calc.computeJob(job, { settings: M.DEFAULT_SETTINGS, printer: p, spools });
       jobs.push(job);
     }
-    jobs.push({ id: id('j'), name: 'Ponuka: 20× logo pre kaviareň', date: new Date(now - day).toISOString(), printerId: printers[0].id, status: 'quote', source: 'manual', timeMin: 260, filaments: [{ spoolId: spools[0].id, grams: 180 }, { spoolId: spools[1].id, grams: 64 }], purgeG: 40, quantity: 20, runs: 1, prepMin: 30, postMin: 3, extras: [{ name: 'Obálka a balenie', cost: 2.5, per: 'job' }], demo: true });
+    jobs.push({ id: id('j'), name: 'Logo na stôl, 20 ks', date: new Date(now - day).toISOString(), printerId: printers[0].id, status: 'quote', source: 'manual', timeMin: 260, filaments: [{ spoolId: spools[0].id, grams: 180 }, { spoolId: spools[1].id, grams: 64 }], purgeG: 40, quantity: 20, runs: 1, prepMin: 30, postMin: 3, extras: [{ name: 'Obálka a balenie', cost: 2.5, per: 'job' }], demo: true });
     const q = jobs[jobs.length - 1]; q.cost = FM.calc.computeJob(q, { settings: M.DEFAULT_SETTINGS, printer: printers[0], spools });
     const shopping = [{ id: id('b'), text: 'Bambu Lab PLA Basic – Čierna (2 ks)', done: false, demo: true }];
     return { printers, spools, jobs, shopping };
@@ -143,7 +143,7 @@
       const old = job.id ? data.jobs.find(j => j.id === job.id) : null;
       if (old && old.deducted) old.deducted.forEach(x => { const s = data.spools.find(y => y.id === x.spoolId); if (s) s.remaining += x.grams; });
       job.deducted = [];
-      if (opts && opts.deduct) (job.filaments || []).forEach((f, i) => { const s = data.spools.find(y => y.id === f.spoolId); const g = f.grams * (job.runs || 1) + (i === 0 ? (job.purgeG || 0) : 0); if (s && g > 0) { s.remaining = Math.max(0, Math.round((s.remaining - g) * 10) / 10); job.deducted.push({ spoolId: s.id, grams: g }); } });
+      if (opts && opts.deduct) (job.filaments || []).forEach((f, i) => { const s = data.spools.find(y => y.id === f.spoolId); const g = Math.round((f.grams * FM.calc.jobScale(job) + (i === 0 ? (job.purgeG || 0) * FM.calc.jobScale(job) : 0)) * 10) / 10; if (s && g > 0) { s.remaining = Math.max(0, Math.round((s.remaining - g) * 10) / 10); job.deducted.push({ spoolId: s.id, grams: g }); } });
       job.cost = FM.calc.computeJob(job, { settings: data.settings, printer: data.printers.find(p => p.id === job.printerId), spools: data.spools });
       const s = upsert('jobs', job); changed('jobs'); return clone(s);
     },

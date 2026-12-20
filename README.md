@@ -4,13 +4,20 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 
 ## Čo vie
 
-**Kalkulačka nákladov**
+**Kalkulačka v troch krokoch**
+- Krok 1 – Model: čo naceňuješ, pre koho, na ktorej tlačiarni a koľko kusov chceš. Krok 2 – Materiál a čas: cievky, gramy, čas tlače jednej dosky, koľko kusov sa zmestí na dosku, tvoja práca, elektrina a doplnky. Krok 3 – Cena. Vpravo stále vidíš súhrn a cenu za kus.
+- Obrázky: náhľad zo súboru zo slicera sa pridá sám. Vlastné fotky pridáš tlačidlom Fotka, pretiahnutím obrázka do kalkulačky alebo cez Ctrl+V. Kliknutím na náhľad vyberieš hlavný obrázok. Ten je potom v Histórii aj na odhade. Fotky sa pri vkladaní zmenšia, aby nezaberali miesto.
+- Počet kusov a dosky: zadáš, koľko kusov chceš a koľko sa ich zmestí na jednu dosku. Kalkulačka vypočíta počet dosiek, celkový čas a spotrebu (napr. 3 kusy na 2 dosky).
+- Cena dvoma spôsobmi: prirážka k nákladom v % (0 % znamená len náklady) alebo cena za 1 gram výtlačku. Pri cene za gram vidíš, koľko ťa 1 g stojí (filament, elektrina, stroj, práca aj doplnky), a kalkulačka upozorní, keď je tvoja cena pod nákladmi.
+- Náhľad odhadu: „Odhad ceny 3D tlače“ pre známych – dátum, pre koho, kto pripravil, obrázok, model, kusy a suma. Vyberieš, či sa ukáže obrázok, materiál, čas tlače a doplnky, a pridáš poznámku. Na konci je vždy veta, že ide o približný odhad. Odhad skopíruješ ako text do správy, vytlačíš alebo uložíš do PDF.
+- **Zoznam 3D návrhov**: uložené odhady s obrázkom, menom, dátumom, kusmi a sumou. Hľadanie, filter podľa obdobia a zoradenie. Odhad z neho znova zobrazíš, upravíš, vytlačíš, použiješ ako nový alebo zmažeš.
+- Kalkuláciu uložíš ako Odhad, Plánovanú tlač, Vytlačenú alebo Zlyhanú. Odhady sú v Zozname 3D návrhov, ostatné v Histórii.
 - Načíta narezaný `.gcode.3mf` z Bambu Studia / Orca Slicera alebo `.gcode` (aj PrusaSlicer a Cura): čas, gramy pre každý filament, náhľad a výber dosky pri viacerých doskách.
 - Filamenty sa samé spárujú s cievkami zo skladu podľa materiálu a farby.
 - Prehľadný výber cievky: farebný krúžok, výrobca, typ a farba, na konci zostatok a kód. Dá sa hľadať a ovládať klávesnicou. Rovnaký výber je aj pri priradení cievky k slotu AMS.
-- Načítanie zo slicera je na konci kalkulačky, je nepovinné.
+- Súbor zo slicera pretiahneš do prvého kroku alebo ho vyberieš tlačidlom. Je nepovinný – všetko sa dá zadať aj ručne.
 - Počíta filament, odpad pri výmene farieb, elektrinu, opotrebenie tlačiarne, údržbu, prácu (príprava na zákazku, dokončovanie na kus), doplnky (magnety, krabica…) a rezervu na zlyhané tlače.
-- Navrhne predajnú cenu s prirážkou, poplatkom platformy a DPH, zaokrúhlenú za kus. Ponuku skopíruješ do správy alebo vytlačíš.
+- Odpad pri výmene farieb sa počíta za každú dosku.
 - Upozorní, keď na cievke nezostáva dosť filamentu na zákazku.
 - Sledovaný priečinok (Nastavenia → Súbory zo slicera): keď doň uložíš narezaný súbor z Bambu Studia (File → Export → Export plate sliced file), Filamentár ho hneď prečíta, upozorní ťa a jedným klikom ho otvorí v kalkulačke. Cenu tak vidíš ešte pred tlačou.
 
@@ -118,7 +125,11 @@ opotrebenie    = (kúpna cena + vylepšenia) / životnosť v hodinách × hodiny
 rezerva        = (filament + odpad + elektrina + opotrebenie) × f / (1 − f)
 práca          = (príprava + dokončovanie × kusy) / 60 × hodinová sadzba
 náklady        = všetko vyššie + doplnky
-predajná cena  = náklady × (1 + prirážka) / (1 − poplatok platformy) × (1 + DPH), zaokrúhlené nahor za kus
+dosky          = kusy / kusov na doske (filament, odpad, čas a elektrina sa násobia počtom dosiek)
+cena           = náklady × (1 + prirážka)            – pri prirážke v %
+               = cena za 1 g × gramy všetkých dosiek  – pri cene za gram
+               potom / (1 − poplatok platformy) × (1 + DPH), ak ich máš v Nastaveniach zapnuté, zaokrúhlené nahor za kus
+náklad na 1 g  = náklady / gramy všetkých dosiek
 ```
 
 Príkon tlačiarní pri tlači je podľa [Bambu Lab Wiki – Power consumption](https://wiki.bambulab.com/en/general/power-consumption). Pre A2L, P2S, P3C, X2D, H2S, H2C a H3C ho výrobca na tej stránke nezverejnil, preto sú to odhady. Pri tlačiarni ich prepíšeš vlastnými číslami, napríklad zo smart zásuvky.

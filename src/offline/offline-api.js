@@ -74,7 +74,7 @@
     setSettings: async patch => { if (patch && patch.theme) st.theme = patch.theme; changed('settings'); return settings(); },
     upsert: async (col, item) => { const s = upsert(col, clone(item)); changed(col); return clone(s); },
     remove: async (col, id) => { const arr = list(col); if (!arr) throw new Error(ONLY_PC); const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); changed(col); return true; },
-    saveJob: async () => { throw new Error('V offline súbore sa história tlačí neukladá. Ponuku si skopíruj alebo vytlač.'); },
+    saveJob: async () => { throw new Error('V offline súbore sa história tlačí neukladá. Odhad si skopíruj alebo vytlač.'); },
     removeJob: async () => true,
     replaceData: async () => { throw new Error(ONLY_PC); },
 
