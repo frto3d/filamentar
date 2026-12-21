@@ -70,7 +70,7 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 **Offline súbor (sklad a kalkulačka)**
 - V Sklade filamentov tlačidlo Offline súbor → Vytvoriť offline súbor. Vznikne jeden súbor HTML s tvojím skladom, knižnicou filamentov a kalkulačkou ceny tlače.
 - Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači. Funguje úplne offline: bez internetu, bez inštalácie, bez GitHubu aj bez Claude. Nič sa z neho nikam neposiela.
-- V súbore sú cievky, vlastná knižnica, tlačiarne (len údaje pre výpočet ceny, bez IP adresy, prístupového kódu a sériového čísla) a ceny z Nastavení.
+- V súbore sú cievky, vlastná knižnica, doplnky (na výber v kalkulačke), tlačiarne (len údaje pre výpočet ceny, bez IP adresy, prístupového kódu a sériového čísla) a ceny z Nastavení.
 - V offline súbore pridávaš, vážiš, upravuješ a odoberáš cievky a počítaš cenu tlače. Zmeny sa pamätajú v prehliadači. Tlačidlom Exportovať zmeny ich uložíš do súboru JSON.
 - Vo Filamentári: Offline súbor → Importovať zmeny. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň spotrebovala po vážení. Ten istý súbor zmien sa dá importovať aj viackrát, nič sa nezdvojí.
 - Po importe si vytvor nový offline súbor, aby mal aktuálne dáta.
