@@ -517,9 +517,13 @@ function registerIpc() {
         old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; });
       }
       job.deducted = [];
+      // doplnky zo skladu (magnety, lepidlo …): vrátiť predchádzajúci odpočet, pri odpočte odpočítať znova
+      if (old) calc.restoreSupplies(d, old.deductedSupplies);
+      const canDeduct = !!opts.deduct && job.status !== 'quote' && !calc.isQuote(job); // odhad nikdy nič neodpočíta
+      job.deductedSupplies = canDeduct ? calc.deductSupplies(d, job) : [];
       // kedy sa spotreba odpočítala – pri úprave staršieho záznamu sa čas nemení (zlúčenie s vážením v mobile)
       job.deductedAt = (old && old.deductedAt) || (old && old.created) || new Date().toISOString();
-      if (opts.deduct) {
+      if (canDeduct) {
         const runs = calc.jobScale(job);
         (job.filaments || []).forEach(f => {
           const sp = d.spools.find(s => s.id === f.spoolId);
@@ -533,6 +537,7 @@ function registerIpc() {
       job.cost = calc.isQuote(job) ? calc.quoteSummary(calc.computeQuote(job, ctxFor)) : calc.computeJob(job, ctxFor(job));
     }, 'spools');
     const saved = store.upsert('jobs', job);
+    if ((old && (old.deductedSupplies || []).length) || job.deductedSupplies.length) store._emit('supplies');
     tracker.checkLowStock();
     return saved;
   });
@@ -551,6 +556,7 @@ function registerIpc() {
     if (old && opts && opts.restore && Array.isArray(old.deducted)) {
       store.mutate(d => old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; }), 'spools');
     }
+    if (old && opts && opts.restore && (old.deductedSupplies || []).length) store.mutate(d => calc.restoreSupplies(d, old.deductedSupplies), 'supplies');
     return store.remove('jobs', id);
   });
 

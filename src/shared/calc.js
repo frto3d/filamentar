@@ -84,6 +84,56 @@
     return Math.max(1, Math.round(num(job && job.runs, 1)));
   }
 
+  /**
+   * Cena doplnku za jednotku použitia (na kus alebo raz): doplnok zo skladu = množstvo × cena za jednotku
+   * (napr. 0,5 g lepidla × 0,145 €/g), ručne zadaný = jeho cena.
+   */
+  function extraCost(e) {
+    if (!e) return 0;
+    if (e.supplyId && e.qty !== undefined && e.qty !== null && e.qty !== '') return Math.max(0, num(e.qty)) * num(e.unitPrice);
+    return num(e.cost);
+  }
+
+  /** Počet kusov zákazky (ako v computeJob). */
+  function jobPieces(job) {
+    const per = Math.max(1, Math.round(num(job.quantity, 1)));
+    return Math.round(num(job.pieces, 0)) > 0 ? Math.round(num(job.pieces)) : jobScale(job) * per;
+  }
+
+  /**
+   * Doplnky zo skladu, ktoré zákazka spotrebuje: [{ supplyId, qty }] – na kus × počet kusov, inak raz.
+   * Ručne zadané doplnky (bez väzby na sklad) sa neodpočítavajú.
+   */
+  function supplyUsage(job) {
+    const pieces = jobPieces(job);
+    const out = new Map();
+    (job.extras || []).forEach(e => {
+      if (!e || !e.supplyId) return;
+      const q = num(e.qty) * (e.per === 'piece' ? pieces : 1);
+      if (q > 0) out.set(e.supplyId, (out.get(e.supplyId) || 0) + q);
+    });
+    return [...out].map(([supplyId, qty]) => ({ supplyId, qty: Math.round(qty * 1000) / 1000 }));
+  }
+
+  /** Odpočet doplnkov zo skladu pri uložení zákazky (d = dáta, vráti zoznam odpočítaných). */
+  function deductSupplies(d, job) {
+    const done = [];
+    supplyUsage(job).forEach(u => {
+      const su = (d.supplies || []).find(s => s.id === u.supplyId);
+      if (!su) return;
+      su.remaining = Math.max(0, Math.round((num(su.remaining) - u.qty) * 1000) / 1000);
+      done.push(u);
+    });
+    return done;
+  }
+  /** Vrátenie predchádzajúceho odpočtu doplnkov (úprava alebo zmazanie záznamu). */
+  function restoreSupplies(d, list) {
+    (list || []).forEach(x => {
+      const su = (d.supplies || []).find(s => s.id === x.supplyId);
+      if (su) su.remaining = Math.round((num(su.remaining) + num(x.qty)) * 1000) / 1000;
+    });
+  }
+
   function computeJob(job, ctx) {
     ctx = ctx || {};
     const settings = Object.assign({}, models.DEFAULT_SETTINGS, ctx.settings || {});
@@ -146,7 +196,7 @@
     const laborRate = num(pick('laborRate'));
     const laborMin = num(job.prepMin) + num(job.postMin) * totalPieces;
     const labor = laborMin / 60 * laborRate;
-    const extras = (job.extras || []).reduce((a, e) => a + num(e.cost) * (e.per === 'piece' ? totalPieces : 1), 0);
+    const extras = (job.extras || []).reduce((a, e) => a + extraCost(e) * (e.per === 'piece' ? totalPieces : 1), 0);
 
     const material = (filamentCost + purgeCost) * runs;
     const energy = energyCost * runs;
@@ -234,7 +284,7 @@
       const job = quoteItemJob(q, item);
       return { i, item, job, r: computeJob(job, ctxFor(job)) };
     });
-    const shared = ((q && q.sharedExtras) || []).filter(e => num(e.cost) > 0).map(e => ({ name: String(e.name || '').trim() || 'Doplnok', cost: round2(num(e.cost)) }));
+    const shared = ((q && q.sharedExtras) || []).filter(e => extraCost(e) > 0).map(e => ({ name: String(e.name || '').trim() || 'Doplnok', cost: round2(extraCost(e)), supplyId: e.supplyId || null, qty: num(e.qty), unit: e.unit || '' }));
     const sharedCost = shared.reduce((a, e) => a + e.cost, 0);
     const sum = k => items.reduce((a, x) => a + num(x.r[k]), 0);
     const cost = sum('cost') + sharedCost;
@@ -440,5 +490,5 @@
     });
   }
 
-  return { computeJob, computeQuote, quoteItemJob, quoteSummary, isQuote, jobScale, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  return { computeJob, computeQuote, quoteItemJob, quoteSummary, isQuote, jobScale, extraCost, jobPieces, supplyUsage, deductSupplies, restoreSupplies, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

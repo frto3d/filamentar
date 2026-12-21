@@ -107,7 +107,7 @@
     return {
       id: q.id, status: 'quote', date: q.date, name: quoteName(q), title: q.title.trim(), forWhom: q.forWhom, notes: q.notes,
       estimate: Object.assign({}, q.estimate), pricing: Object.assign({}, q.pricing), overrides: Object.assign({}, q.overrides),
-      sharedExtras: q.sharedExtras.filter(e => (e.name || '').trim() || U.n(e.cost) > 0).map(e => ({ name: (e.name || '').trim(), cost: U.n(e.cost) })),
+      sharedExtras: q.sharedExtras.filter(e => (e.name || '').trim() || FM.calc.extraCost(e) > 0).map(e => Object.assign({}, e, { name: (e.name || '').trim(), cost: round4(FM.calc.extraCost(e)) })),
       items, printerId: items[0].printerId, thumbnail: firstThumb, source: 'manual',
       filaments: [], timeMin: 0, quantity: 1, pieces: 1, runs: 1, extras: []
     };
@@ -139,6 +139,9 @@
   }
   const extrasText = j => (j.extras || []).filter(x => x.name && U.n(x.cost) > 0).map(x => x.name).join(', ');
 
+  /** Doplnok zo skladu ako riadok kalkulácie: množstvo × cena za jednotku (z posledného nákupu). */
+  const supplyExtra = (s, per) => ({ name: M.supplyTitle(s), supplyId: s.id, qty: 1, unit: M.supplyUnit(s), unitPrice: U.n(s.unitPrice), cost: U.n(s.unitPrice), per: per || 'piece' });
+  const round4 = v => Math.round(U.n(v) * 10000) / 10000;
   const thumbHtml = (j, cls) => { const src = imgSrc(j); return `<span class="item-th ${cls || ''}" aria-hidden="true">${src ? `<img src="${src}" alt="">` : FM.icons.box}</span>`; };
 
   // ---------- Obrázky ----------
@@ -298,7 +301,7 @@
 
   const V = FM.views.calculator = {
     title: 'Kalkulačka',
-    q: null, editing: null, step: 1, showPurge: false, showRate: false, ownOpen: null, plateMap: {},
+    q: null, editing: null, step: 1, showPurge: false, showRate: false, ownOpen: null, plateMap: {}, pick: null,
 
     /** Vec, ktorú práve upravuješ. */
     get job() { return this.q ? this.q.items[this.q.cur] || null : null; },
@@ -341,7 +344,7 @@
         if (s) this.job.filaments = [{ spoolId: s.id, material: s.material, colorHex: s.colorHex, grams: 0 }];
         this.step = 2;
       } else if (!this.q) { this.q = blankQuote(); this.step = 1; }
-      this.showPurge = false; this.showRate = false; this.ownOpen = null;
+      this.showPurge = false; this.showRate = false; this.ownOpen = null; this.pick = null;
     },
 
     destroy() {
@@ -349,7 +352,7 @@
       if (ui.closeSpoolPicker) ui.closeSpoolPicker();
     },
 
-    reset() { this.editing = null; this.q = blankQuote(); this.plateMap = {}; this.ownOpen = null; this.step = 1; },
+    reset() { this.editing = null; this.q = blankQuote(); this.plateMap = {}; this.ownOpen = null; this.pick = null; this.step = 1; },
 
     onAction(act) {
       if (act === 'reset' || act === 'cancel-edit') { this.reset(); FM.rerender(); }
@@ -364,6 +367,7 @@
 
     go(step) {
       this.step = step;
+      this.pick = null;
       if (ui.closeSpoolPicker) ui.closeSpoolPicker();
       FM.rerender();
       const v = document.getElementById('view'); if (v) v.scrollTop = 0;
@@ -422,7 +426,7 @@
     },
     selectItem(i) {
       if (!this.q.items[i]) return;
-      this.q.cur = i; this.showPurge = false; this.showRate = false;
+      this.q.cur = i; this.showPurge = false; this.showRate = false; this.pick = null;
       if (ui.closeSpoolPicker) ui.closeSpoolPicker();
       this.render(this.root);
     },
@@ -557,7 +561,7 @@
       all.forEach(e => {
         const k = (e.name || '').trim().toLowerCase();
         if (!k || have.has(k) || out.some(x => x.k === k) || out.length >= 4) return;
-        out.push({ k, name: e.name.trim(), cost: U.n(e.cost), per: e.per === 'piece' ? 'piece' : 'job' });
+        out.push({ k, name: e.name.trim(), cost: FM.calc.extraCost(e), per: e.per === 'piece' ? 'piece' : 'job', supplyId: e.supplyId && FM.store.supply(e.supplyId) ? e.supplyId : '', qty: U.n(e.qty) });
       });
       return out;
     },
@@ -616,16 +620,14 @@
         </fieldset>
         <div class="wiz-sec">
           <h3>${multi ? 'Doplnky k tejto veci' : 'Doplnky a balenie'}</h3>
-          <div class="stack tight" data-extras>${j.extras.map((e, i) => `<div class="extra-row" data-extra="${i}">
-            <input class="input" data-e="name" value="${U.esc(e.name)}" placeholder="napr. magnety, závitové vložky, krabica" aria-label="Názov doplnku">
-            <div class="input-unit"><input class="input" data-e="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku"><span>${U.currency()}</span></div>
-            <select class="input" data-e="per" aria-label="Ako sa účtuje"><option value="piece" ${e.per === 'piece' ? 'selected' : ''}>na kus</option><option value="job" ${e.per !== 'piece' ? 'selected' : ''}>${multi ? 'raz za túto vec' : 'za zákazku'}</option></select>
-            <button type="button" class="btn ghost icon" data-act="del-extra" data-i="${i}" aria-label="Odstrániť doplnok">${FM.icons.trash}</button></div>`).join('')}</div>
+          <div class="stack tight" data-extras>${j.extras.map((e, i) => this.extraRow(e, i, 'item')).join('')}</div>
           <div class="row wrap" style="gap:8px">
-            <button type="button" class="btn dashed" data-act="add-extra">${FM.icons.plus}Pridať doplnok</button>
+            <button type="button" class="btn sup-pick-btn ${this.pick && this.pick.scope === 'item' ? 'on' : ''}" data-act="pick-open" data-scope="item" aria-expanded="${!!(this.pick && this.pick.scope === 'item')}">${FM.icons.magnet}Vybrať zo skladu doplnkov</button>
+            <button type="button" class="btn dashed" data-act="add-extra">${FM.icons.plus}Pridať ručne</button>
             ${multi ? '<span class="muted small" style="margin-left:6px">Balenie pre celé nacenenie pridáš v kroku Cena.</span>' : ''}
-            ${recent.length ? `<span class="muted small" style="margin-left:6px">Naposledy použité:</span>${recent.map(x => `<button type="button" class="chip" data-act="recent-extra" data-name="${U.esc(x.name)}" data-cost="${x.cost}" data-per="${x.per}">+ ${U.esc(x.name)} · ${U.money(x.cost)}</button>`).join('')}` : ''}
+            ${recent.length ? `<span class="muted small" style="margin-left:6px">Naposledy použité:</span>${recent.map(x => `<button type="button" class="chip" data-act="recent-extra" data-name="${U.esc(x.name)}" data-cost="${x.cost}" data-per="${x.per}" data-supply="${x.supplyId}" data-qty="${x.qty}">+ ${U.esc(x.name)} · ${U.money(x.cost)}</button>`).join('')}` : ''}
           </div>
+          ${this.pickerHtml('item')}
         </div>
         <div class="wiz-foot">
           <button type="button" class="btn lg" data-act="prev">Späť</button><span class="grow"></span>
@@ -771,15 +773,84 @@
       const q = this.q;
       return `<div class="wiz-sec">
           <h3>Za celé nacenenie</h3>
-          <div class="stack tight" data-shared-list>${q.sharedExtras.map((e, i) => `<div class="extra-row shared" data-shared="${i}">
-            <input class="input" data-sx="name" value="${U.esc(e.name)}" placeholder="napr. obálka a balenie" aria-label="Názov doplnku za celé nacenenie">
-            <div class="input-unit"><input class="input" data-sx="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku za celé nacenenie"><span>${U.currency()}</span></div>
-            <button type="button" class="btn ghost icon" data-act="del-shared" data-i="${i}" aria-label="Odstrániť doplnok za celé nacenenie">${FM.icons.trash}</button></div>`).join('')}</div>
+          <div class="stack tight" data-shared-list>${q.sharedExtras.map((e, i) => this.extraRow(e, i, 'shared')).join('')}</div>
           <div class="row wrap" style="gap:12px">
-            <button type="button" class="btn dashed" data-act="add-shared">${FM.icons.plus}Pridať doplnok</button>
+            <button type="button" class="btn sup-pick-btn ${this.pick && this.pick.scope === 'shared' ? 'on' : ''}" data-act="pick-open" data-scope="shared" aria-expanded="${!!(this.pick && this.pick.scope === 'shared')}">${FM.icons.magnet}Vybrať zo skladu doplnkov</button>
+            <button type="button" class="btn dashed" data-act="add-shared">${FM.icons.plus}Pridať ručne</button>
             <span class="muted small grow">Pripočíta sa raz k súčtu, bez prirážky – napr. balenie pre všetky veci spolu.</span>
           </div>
+          ${this.pickerHtml('shared')}
         </div>`;
+    },
+
+    // ---------- Doplnky: riadok a výber zo skladu ----------
+    extraRow(e, i, scope) {
+      const shared = scope === 'shared', multi = this.multi;
+      const attr = shared ? `data-shared="${i}"` : `data-extra="${i}"`;
+      const key = shared ? 'data-sx' : 'data-e';
+      const del = `<button type="button" class="btn ghost icon" data-act="${shared ? 'del-shared' : 'del-extra'}" data-i="${i}" aria-label="Odstrániť doplnok ${U.esc(e.name || '')}">${FM.icons.trash}</button>`;
+      const per = shared ? '' : `<select class="input" data-e="per" aria-label="Ako sa účtuje"><option value="piece" ${e.per === 'piece' ? 'selected' : ''}>na kus</option><option value="job" ${e.per !== 'piece' ? 'selected' : ''}>${multi ? 'raz za túto vec' : 'za zákazku'}</option></select>`;
+      if (e.supplyId) {
+        const s = FM.store.supply(e.supplyId), unit = e.unit || (s && s.unit) || 'ks', SP = FM.supplies;
+        const stock = s ? `<span class="${M.supplyLow(s) ? 'warn-ink' : 'good-ink'}">zo skladu, ${SP.qty(s.remaining, s.unit)}${M.supplyLow(s) ? ' · dochádza' : ''}</span>` : '<span class="muted">už nie je v sklade</span>';
+        return `<div class="extra-row sup ${shared ? 'shared' : ''}" ${attr}>
+          <span class="sup-cell">${SP.icon(s ? s.category : '')}<span><b>${U.esc(e.name)}</b><small>${SP.unitMoney(e.unitPrice)}/${M.unitShort(unit)} · ${stock}</small></span></span>
+          <div class="input-unit"><input class="input" ${key}="qty" data-num inputmode="decimal" value="${nv(e.qty)}" placeholder="0" aria-label="Množstvo: ${U.esc(e.name)}"><span>${M.unitShort(unit)}</span></div>
+          ${per}
+          <b class="extra-cost" data-live="extraCost" data-arg="${scope}:${i}">${this.extraCost(null, scope + ':' + i)}</b>
+          ${del}</div>`;
+      }
+      if (shared) {
+        return `<div class="extra-row man shared" ${attr}>
+          <input class="input" data-sx="name" value="${U.esc(e.name)}" placeholder="napr. obálka a balenie" aria-label="Názov doplnku za celé nacenenie">
+          <div class="input-unit"><input class="input" data-sx="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku za celé nacenenie"><span>${U.currency()}</span></div>
+          ${del}</div>`;
+      }
+      return `<div class="extra-row man" ${attr}>
+        <input class="input" data-e="name" value="${U.esc(e.name)}" placeholder="napr. magnety, závitové vložky, krabica" aria-label="Názov doplnku">
+        <div class="input-unit"><input class="input" data-e="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku"><span>${U.currency()}</span></div>
+        ${per}
+        <b class="extra-cost" data-live="extraCost" data-arg="${scope}:${i}">${this.extraCost(null, scope + ':' + i)}</b>
+        ${del}</div>`;
+    },
+    extraCost(r, arg) {
+      const [scope, i] = String(arg).split(':');
+      const e = scope === 'shared' ? this.q.sharedExtras[Number(i)] : this.job.extras[Number(i)];
+      if (!e) return '';
+      const n = scope !== 'shared' && e.per === 'piece' ? FM.calc.jobPieces(this.job) : 1;
+      return U.money(FM.calc.extraCost(e) * n);
+    },
+    pickerHtml(scope) {
+      if (!this.pick || this.pick.scope !== scope) return '';
+      const SP = FM.supplies, cats = SP.categories().filter(c => FM.store.supplies().some(s => s.category === c));
+      return `<div class="sup-picker" role="dialog" aria-label="Vybrať zo skladu doplnkov">
+          <div class="row" style="gap:8px"><div class="search grow">${FM.icons.search}<input class="input" data-pick-q value="${U.esc(this.pick.q)}" placeholder="Hľadať doplnok, napr. magnet 6 × 3" aria-label="Hľadať v sklade doplnkov"></div><button type="button" class="btn" data-act="pick-close">Hotovo</button></div>
+          ${cats.length > 1 ? `<div class="chips" role="group" aria-label="Kategória">${[''].concat(cats).map(c => `<button type="button" class="chip ${this.pick.cat === c ? 'on' : ''}" data-act="pick-cat" data-cat="${U.esc(c)}" aria-pressed="${this.pick.cat === c}">${c ? U.esc(c) : 'Všetko'}</button>`).join('')}</div>` : ''}
+          <ul class="sup-pick-list" data-live="pickList">${this.pickList()}</ul>
+          <div class="row between wrap small muted" style="gap:8px"><span>${scope === 'shared' ? 'Pridá sa 1 kus za celé nacenenie' : 'Pridá sa 1 kus na kus'} – množstvo zmeníš v riadku.</span>${FM.OFFLINE ? '' : '<button type="button" class="link" data-act="pick-new">Nemáš ho v sklade? Nový doplnok</button>'}</div>
+        </div>`;
+    },
+    pickList() {
+      if (!this.pick) return '';
+      const SP = FM.supplies, all = FM.store.supplies(), cats = SP.categories();
+      if (!all.length) return `<li class="sup-pick-empty">${FM.OFFLINE ? 'V offline súbore nie sú žiadne doplnky.' : 'Sklad doplnkov je prázdny. Zapíš, čo si kúpil – magnety, lepidlo, svetlá… a vyberieš ich tu.'}</li>`;
+      const q = this.pick.q.trim().toLowerCase();
+      const words = q.split(/\s+/).filter(Boolean);
+      const hay = x => [x.name, x.variant, x.category].join(' ').toLowerCase();
+      const norm = t => t.replace(/\s*[×x]\s*/g, '×'); // „6x3“ aj „6 × 3“
+      const list = all.filter(x => (!this.pick.cat || x.category === this.pick.cat) && words.every(w => hay(x).includes(w) || norm(hay(x)).includes(norm(w))))
+        .sort((a, b) => (cats.indexOf(a.category) - cats.indexOf(b.category)) || String(a.name).localeCompare(String(b.name), 'sk') || String(a.variant || '').localeCompare(String(b.variant || ''), 'sk', { numeric: true }));
+      if (!list.length) return '<li class="sup-pick-empty">Nič sa nenašlo.</li>';
+      const have = new Set((this.pick.scope === 'shared' ? this.q.sharedExtras : this.job.extras).filter(e => e.supplyId).map(e => e.supplyId));
+      return list.map(s => `<li class="${have.has(s.id) ? 'added' : ''}">${SP.icon(s.category)}<span class="t"><b>${U.esc(M.supplyTitle(s))}</b><small>na sklade ${SP.qty(s.remaining, s.unit)}${M.supplyLow(s) ? ' <span class="badge warn">dochádza</span>' : ''}</small></span><span class="p">${U.n(s.unitPrice) > 0 ? SP.unitMoney(s.unitPrice) + '/' + M.unitShort(s.unit) : '<span class="muted">bez ceny</span>'}</span>${have.has(s.id) ? `<span class="badge good">${FM.icons.check}Pridané</span>` : `<button type="button" class="btn sm" data-act="pick-add" data-id="${s.id}">Pridať</button>`}</li>`).join('');
+    },
+    addSupply(s, scope) {
+      if (!s) return;
+      if (scope === 'shared') this.q.sharedExtras.push(supplyExtra(s, 'job'));
+      else this.job.extras.push(supplyExtra(s, 'piece'));
+      this.render(this.root);
+      const sel = scope === 'shared' ? '[data-shared-list] .extra-row:last-child [data-sx="qty"]' : '[data-extras] .extra-row:last-child [data-e="qty"]';
+      const inp = this.root.querySelector(sel); if (inp) { inp.focus(); inp.select(); }
     },
 
     step3() {
@@ -916,11 +987,16 @@
         } else if (ex && t.dataset.e) {
           const x = j.extras[Number(ex.dataset.extra)];
           x[t.dataset.e] = t.dataset.num !== undefined ? U.n(t.value) : t.value;
+          if (t.dataset.e === 'qty') x.cost = round4(U.n(x.qty) * U.n(x.unitPrice));
           this.refresh();
         } else if (sx && t.dataset.sx) {
           const x = q.sharedExtras[Number(sx.dataset.shared)];
           x[t.dataset.sx] = t.dataset.num !== undefined ? U.n(t.value) : t.value;
+          if (t.dataset.sx === 'qty') x.cost = round4(U.n(x.qty) * U.n(x.unitPrice));
           this.refresh();
+        } else if (t.matches('[data-pick-q]') && this.pick) {
+          this.pick.q = t.value;
+          const l = root.querySelector('[data-live="pickList"]'); if (l) l.innerHTML = this.pickList();
         }
       });
 
@@ -980,7 +1056,26 @@
         else if (act === 'del-fil') { j.filaments.splice(i, 1); this.render(root); }
         else if (act === 'add-extra') { j.extras.push({ name: '', cost: 0, per: 'piece' }); this.render(root); const last = root.querySelector('[data-extras] .extra-row:last-child input'); if (last) last.focus(); }
         else if (act === 'del-extra') { j.extras.splice(i, 1); this.render(root); }
-        else if (act === 'recent-extra') { j.extras.push({ name: b.dataset.name, cost: U.n(b.dataset.cost), per: b.dataset.per }); this.render(root); }
+        else if (act === 'recent-extra') {
+          const sup = b.dataset.supply && FM.store.supply(b.dataset.supply);
+          if (sup) j.extras.push(Object.assign(supplyExtra(sup, b.dataset.per), { qty: U.n(b.dataset.qty) || 1, cost: round4((U.n(b.dataset.qty) || 1) * U.n(sup.unitPrice)) }));
+          else j.extras.push({ name: b.dataset.name, cost: U.n(b.dataset.cost), per: b.dataset.per });
+          this.render(root);
+        }
+        else if (act === 'pick-open') {
+          const sc = b.dataset.scope;
+          this.pick = this.pick && this.pick.scope === sc ? null : { scope: sc, q: '', cat: '' };
+          this.render(root);
+          const qi = root.querySelector('[data-pick-q]'); if (qi) qi.focus();
+        }
+        else if (act === 'pick-close') { this.pick = null; this.render(root); }
+        else if (act === 'pick-cat') { this.pick.cat = b.dataset.cat; this.render(root); const qi = root.querySelector('[data-pick-q]'); if (qi) { qi.focus(); qi.setSelectionRange(qi.value.length, qi.value.length); } }
+        else if (act === 'pick-add') this.addSupply(FM.store.supply(b.dataset.id), this.pick ? this.pick.scope : 'item');
+        else if (act === 'pick-new') {
+          const scope = this.pick ? this.pick.scope : 'item', name = this.pick ? this.pick.q.trim() : '';
+          FM.views.supplies.onSaved = sup => this.addSupply(sup, scope);
+          FM.views.supplies.edit(null, { name: name ? name.charAt(0).toUpperCase() + name.slice(1) : '', category: (this.pick && this.pick.cat) || 'Iné' });
+        }
         else if (act === 'add-shared') { q.sharedExtras.push({ name: '', cost: 0 }); this.render(root); const last = root.querySelector('[data-shared-list] .extra-row:last-child input'); if (last) last.focus(); }
         else if (act === 'del-shared') { q.sharedExtras.splice(i, 1); this.render(root); }
         else if (act === 'show-purge') { this.showPurge = true; this.render(root); const p = root.querySelector('[data-j="purgeG"]'); if (p) p.focus(); }
@@ -1194,7 +1289,7 @@
     /** Záznam odhadu: jedna vec bez spoločných doplnkov = obyčajný záznam (ako doteraz), inak nacenenie s vecami. */
     quoteRecordNow() {
       const q = this.q;
-      if (q.items.length === 1 && !q.sharedExtras.some(e => U.n(e.cost) > 0)) {
+      if (q.items.length === 1 && !q.sharedExtras.some(e => FM.calc.extraCost(e) > 0)) {
         const rec = itemRecord(q, q.items[0]);
         rec.id = q.id; rec.status = q.status || 'quote'; rec.date = q.date;
         if (!rec.id) delete rec.id;
@@ -1225,11 +1320,56 @@
       this.afterSave(saved);
     },
 
+    /** Záznamy na uloženie po veciach (doplnky za celé nacenenie k prvej veci, raz). */
+    itemRecords() {
+      const q = this.q;
+      const shared = q.sharedExtras.filter(e => FM.calc.extraCost(e) > 0);
+      return q.items.map((it, k) => {
+        const rec = itemRecord(q, it);
+        if (k === 0) shared.forEach(e => rec.extras.push(Object.assign({}, e, { name: (e.name || '').trim() || 'Doplnok', cost: round4(FM.calc.extraCost(e)), per: 'job' })));
+        return rec;
+      });
+    },
+    /** Čo sa pri uložení odpočíta zo skladu a koľko zostane. */
+    deductPlan() {
+      const fil = new Map(), sup = new Map();
+      this.itemRecords().forEach(r => {
+        const runs = FM.calc.jobScale(r);
+        (r.filaments || []).forEach((f, i) => { if (!f.spoolId) return; const g = U.n(f.grams) * runs + (i === 0 ? U.n(r.purgeG) * runs : 0); if (g > 0) fil.set(f.spoolId, (fil.get(f.spoolId) || 0) + g); });
+        FM.calc.supplyUsage(r).forEach(u => sup.set(u.supplyId, (sup.get(u.supplyId) || 0) + u.qty));
+      });
+      // pri úprave záznamu sa najprv vráti predchádzajúci odpočet
+      const back = (list, key, id) => (this.editing && this.editing.status !== 'quote' ? (this.editing[list] || []).filter(x => x[key] === id).reduce((a, x) => a + U.n(x.grams !== undefined ? x.grams : x.qty), 0) : 0);
+      return {
+        fil: [...fil].map(([id, g]) => { const s = FM.store.spool(id); return s ? { s, g: Math.round(g * 10) / 10, left: Math.max(0, U.n(s.remaining) + back('deducted', 'spoolId', id) - g) } : null; }).filter(Boolean),
+        sup: [...sup].map(([id, qn]) => { const s = FM.store.supply(id); return s ? { s, q: qn, left: Math.max(0, U.n(s.remaining) + back('deductedSupplies', 'supplyId', id) - qn) } : null; }).filter(Boolean)
+      };
+    },
+    deductHtml(plan) {
+      if (!plan.fil.length && !plan.sup.length) return '';
+      const SP = FM.supplies;
+      const row = (name, minus, left, low) => `<li><span>${name}</span><span class="${low ? 'warn-ink' : ''}"><b>−${minus}</b> · zostane ${left}${low ? ' <span class="badge warn">pod hranicou</span>' : ''}</span></li>`;
+      return `<div class="deduct-box" data-deduct-box>
+          ${plan.fil.length ? `<div><span class="lbl">Filament</span><ul>${plan.fil.map(x => row(`${U.esc(FM.store.spoolLabel(x.s))} · ${U.esc(x.s.code)}`, U.grams(x.g), U.grams(x.left), false)).join('')}</ul></div>` : ''}
+          ${plan.sup.length ? `<div><span class="lbl">Doplnky</span><ul>${plan.sup.map(x => row(U.esc(M.supplyTitle(x.s)), SP.qty(x.q, x.s.unit), SP.qty(x.left, x.s.unit), U.n(x.s.minQty) > 0 && x.left < U.n(x.s.minQty))).join('')}</ul></div>` : ''}
+          ${this.q.items.some(it => (it.extras || []).some(e => !e.supplyId && FM.calc.extraCost(e) > 0)) || this.q.sharedExtras.some(e => !e.supplyId && FM.calc.extraCost(e) > 0) ? '<span class="muted small">Ručne zadané doplnky sa zo skladu neodpočítavajú.</span>' : ''}
+        </div>`;
+    },
+    lowAfterSave(before) {
+      const now = FM.store.lowSupplies().filter(s => !before.has(s.id));
+      if (now.length) U.toast(now.length === 1 ? 'Dochádza doplnok' : `Dochádzajú ${now.length} doplnky`, now.map(s => `${M.supplyTitle(s)} (${FM.supplies.qty(s.remaining, s.unit)})`).join(', '), 'bad', { label: 'Sklad doplnkov', onClick: () => FM.go('supplies', { id: now[0].id }) });
+    },
+
     saveDialog(status) {
       const q = this.q, multi = this.multi;
       this.fillNames();
-      const wasDeducted = this.editing && (this.editing.deducted || []).length > 0;
+      const wasDeducted = this.editing && ((this.editing.deducted || []).length > 0 || (this.editing.deductedSupplies || []).length > 0);
+      // ešte nevytlačené (nový výpočet, odhad, plán) → pri „Vytlačené“ sa odpočet ponúkne zaškrtnutý
+      const fresh = !this.editing || this.editing.status === 'quote' || this.editing.status === 'planned';
+      const plan = this.deductPlan();
       const hasSpools = q.items.some(it => it.filaments.some(f => f.spoolId));
+      const hasSup = plan.sup.length > 0;
+      const hasShared = q.sharedExtras.some(e => FM.calc.extraCost(e) > 0);
       const st = status || q.status || 'quote';
       U.modal({
         title: this.editing ? 'Uložiť zmeny' : 'Uložiť',
@@ -1239,12 +1379,15 @@
             <option value="planned" ${st === 'planned' ? 'selected' : ''}>Plánovaná tlač</option>
             <option value="quote" ${st === 'quote' ? 'selected' : ''}>Odhad</option></select></label>
           <label class="field">Dátum<input class="input" type="date" name="date" value="${(q.date || new Date().toISOString()).slice(0, 10)}"></label>
-          <label class="check ${hasSpools ? '' : 'hidden'}"><input type="checkbox" name="deduct" ${wasDeducted || (!this.editing && (st === 'done' || st === 'failed')) ? 'checked' : ''}> Odpočítať spotrebovaný filament zo skladu</label>
-          ${multi ? `<p class="note small" data-multi-note>Odhad sa uloží ako jedno nacenenie. Pri inom stave sa každá z ${q.items.length} vecí zapíše do Histórie samostatne${q.sharedExtras.some(e => U.n(e.cost) > 0) ? ' (doplnky za celé nacenenie k prvej veci)' : ''}${this.editing && this.editing.status === 'quote' ? ' a nacenenie sa zo Zoznamu 3D návrhov odstráni' : ''}.</p>` : ''}
+          <label class="check ${hasSpools || hasSup ? '' : 'hidden'}"><input type="checkbox" name="deduct" ${wasDeducted || (fresh && (st === 'done' || st === 'failed')) ? 'checked' : ''}> ${hasSup ? 'Odpočítať zo skladu filament a doplnky' : 'Odpočítať spotrebovaný filament zo skladu'}</label>
+          ${this.deductHtml(plan)}
+          ${multi ? `<p class="note small" data-multi-note>Odhad sa uloží ako jedno nacenenie. Pri inom stave sa každá z ${q.items.length} vecí zapíše do Histórie samostatne${hasShared ? ' (doplnky za celé nacenenie k prvej veci)' : ''}${this.editing && this.editing.status === 'quote' ? ' a nacenenie sa zo Zoznamu 3D návrhov odstráni' : ''}.</p>` : ''}
           <p class="muted small">Plánované tlače a odhady sa do štatistík nákladov nezapočítavajú.</p>`,
         onOpen: el => {
-          const s = el.querySelector('[name=status]'), d = el.querySelector('[name=deduct]');
-          s.addEventListener('change', () => { if (!wasDeducted) d.checked = s.value === 'done' || s.value === 'failed'; });
+          const s = el.querySelector('[name=status]'), d = el.querySelector('[name=deduct]'), box = el.querySelector('[data-deduct-box]');
+          const sync = () => { if (box) box.classList.toggle('hidden', !d.checked || s.value === 'quote'); };
+          s.addEventListener('change', () => { if (!wasDeducted) d.checked = s.value === 'done' || s.value === 'failed'; sync(); });
+          d.addEventListener('change', sync); sync();
         },
         actions: [{ label: 'Zrušiť' }, {
           label: 'Uložiť', kind: 'primary', onClick: async el => {
@@ -1254,31 +1397,34 @@
             d.setHours(keepTime.getHours(), keepTime.getMinutes());
             const iso = d.toISOString();
             const deduct = !!fd.deduct;
-            if (!multi || fd.status === 'quote') {
+            const lowBefore = new Set(FM.store.lowSupplies().map(x => x.id));
+            if (fd.status === 'quote' || (!multi && !hasShared)) {
               q.status = fd.status; q.date = iso;
               const rec = this.quoteRecordNow();
               rec.status = fd.status; rec.date = iso; rec.needsReview = false;
               if (!FM.calc.isQuote(rec) && !rec.startAt) rec.startAt = iso;
-              const saved = await FM.store.saveJob(rec, { deduct: deduct && hasSpools && !FM.calc.isQuote(rec) });
+              const saved = await FM.store.saveJob(rec, { deduct: deduct && (hasSpools || hasSup) && !FM.calc.isQuote(rec) && fd.status !== 'quote' });
               U.toast(this.editing ? 'Zmeny uložené' : 'Uložené', `${saved.name} · ${U.money(saved.status === 'quote' ? saved.cost.priceGross : saved.cost.cost)}`, 'good');
+              this.lowAfterSave(lowBefore);
               this.afterSave(saved);
               return;
             }
-            // viac vecí s iným stavom ako odhad: každá vec samostatne do Histórie
+            // viac vecí (alebo doplnky za celé nacenenie) s iným stavom ako odhad: každá vec samostatne do Histórie
             const quoteId = this.editing && this.editing.status === 'quote' ? this.editing.id : null;
-            const shared = q.sharedExtras.filter(e => U.n(e.cost) > 0);
+            const editId = this.editing && this.editing.status !== 'quote' ? this.editing.id : null;
             let total = 0, last = null;
-            for (let k = 0; k < q.items.length; k++) {
-              const it = q.items[k];
-              const rec = itemRecord(q, it);
+            const recs = this.itemRecords();
+            for (let k = 0; k < recs.length; k++) {
+              const rec = recs[k];
               RECORD_KEYS.forEach(x => delete rec[x]);
+              if (k === 0 && editId) rec.id = editId; // úprava záznamu z Histórie ostane tým istým záznamom
               rec.status = fd.status; rec.date = iso; rec.startAt = rec.startAt || iso; rec.needsReview = false;
-              if (k === 0) shared.forEach(e => rec.extras.push({ name: (e.name || '').trim() || 'Doplnok', cost: U.n(e.cost), per: 'job' }));
-              last = await FM.store.saveJob(rec, { deduct: deduct && it.filaments.some(f => f.spoolId) });
+              last = await FM.store.saveJob(rec, { deduct });
               total += U.n(last.cost && last.cost.cost);
             }
             if (quoteId) await FM.store.removeJob(quoteId);
-            U.toast(`Uložené: ${q.items.length} ${U.plural(q.items.length, 'záznam', 'záznamy', 'záznamov')}`, `Každá vec je v Histórii samostatne · náklady spolu ${U.money(total)}`, 'good');
+            U.toast(recs.length > 1 ? `Uložené: ${recs.length} ${U.plural(recs.length, 'záznam', 'záznamy', 'záznamov')}` : (this.editing ? 'Zmeny uložené' : 'Uložené'), recs.length > 1 ? `Každá vec je v Histórii samostatne · náklady spolu ${U.money(total)}` : `${last.name} · ${U.money(total)}`, 'good');
+            this.lowAfterSave(lowBefore);
             this.afterSave(last);
           }
         }]
@@ -1286,7 +1432,7 @@
     },
 
     onData(kind) {
-      if (!(kind === 'spools' || kind === 'printers' || kind === 'settings' || kind === 'all')) return;
+      if (!(kind === 'spools' || kind === 'printers' || kind === 'settings' || kind === 'all' || kind === 'supplies')) return;
       const ae = document.activeElement;
       if (ae && this.root && this.root.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) { this.refresh(); return; }
       FM.rerender();

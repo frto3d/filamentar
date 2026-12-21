@@ -227,6 +227,7 @@
     platformFeePct: 0,
     roundPriceTo: 0.10,
     estimateAuthor: '',   // meno pod „Pripravil“ na odhade ceny (nepovinné)
+    supplyCategories: ['Magnety', 'Lepidlá', 'Svetlá', 'Kabeláž', 'Skrutky a vložky', 'Balenie', 'Iné'],
     lowStockDefault: 200,
     autoDeduct: true,
     autoJobPrepMin: 0,
@@ -327,9 +328,19 @@
     };
   }
 
+  // ---------- Sklad doplnkov (magnety, lepidlá, svetlá, kabeláž …) ----------
+  const SUPPLY_UNITS = [['ks', 'ks'], ['g', 'g'], ['ml', 'ml'], ['m', 'm'], ['bal', 'balenie']];
+  const supplyUnit = s => (s && SUPPLY_UNITS.some(u => u[0] === s.unit) ? s.unit : 'ks');
+  /** Skratka jednotky za číslom: „8 ks“, „0,5 g“, „2 bal.“ */
+  const unitShort = u => (u === 'bal' ? 'bal.' : u || 'ks');
+  const supplyTitle = s => [s && s.name, s && s.variant].filter(Boolean).join(' ').trim() || 'Doplnok';
+  /** Doplnok dochádza: zostatok pod nastavenou hranicou. */
+  const supplyLow = s => !!s && !s.archived && Number(s.minQty) > 0 && Number(s.remaining) < Number(s.minQty);
+
   return {
     PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, maintTasks, maintSeries, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
-    modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle
+    modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle,
+    SUPPLY_UNITS, supplyUnit, unitShort, supplyTitle, supplyLow
   };
 });

@@ -13,7 +13,8 @@ const snap = MS.snapshotForOffline({
   settings: Object.assign({}, M.DEFAULT_SETTINGS, { markupPct: 50, ffmpegPath: 'C:\\ffmpeg.exe', watchFolder: 'C:\\Narezane' }), meta: {},
   printers: [{ id: 'p1', name: 'P1S', model: 'P1S', ip: '192.168.1.50', accessCode: 'TAJNE', serial: 'SN1', plug: { type: 'shelly', ip: '192.168.1.60' }, purchasePrice: 649, lifetimeHours: 5000 }],
   spools: [{ id: 's1', code: 'F-001', brand: 'Bambu Lab', material: 'PLA', remaining: 500, status: 'active' }, { id: 's2', status: 'archived' }],
-  jobs: [{ id: 'j1' }], library: []
+  jobs: [{ id: 'j1' }], library: [],
+  supplies: [{ id: 'd1', name: 'Neodymový magnet', variant: '6 × 3 mm', category: 'Magnety', unit: 'ks', remaining: 64, unitPrice: 0.089, purchases: [{ qty: 100, total: 8.9 }] }, { id: 'd2', name: 'Staré', archived: true }]
 }, '1.9.0');
 
 (async () => {
@@ -23,6 +24,7 @@ await t('dáta pre offline súbor bez prístupových údajov a ciest', () => {
   assert.strictEqual(snap.printers[0].purchasePrice, 649);
   assert.strictEqual(snap.settings.markupPct, 50);
   assert.strictEqual(snap.spools.length, 1, 'archivované cievky sa nevkladajú');
+  assert.deepStrictEqual(snap.supplies.map(x => [x.id, x.unitPrice]), [['d1', 0.089]], 'doplnky do kalkulačky, bez archivovaných');
 });
 
 await t('offline súbor má tie isté funkcie ako okno v počítači', () => {

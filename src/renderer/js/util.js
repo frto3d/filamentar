@@ -148,6 +148,7 @@
     U.$$('[name]', root).forEach(el => {
       const k = el.name;
       let v;
+      if (el.type === 'radio' && !el.checked) return; // prepínač: platí len zvolená možnosť
       if (el.type === 'checkbox') v = el.checked;
       else if (el.type === 'number' || el.dataset.num !== undefined) v = el.value === '' ? '' : U.n(el.value);
       else v = el.value;

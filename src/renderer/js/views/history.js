@@ -113,11 +113,13 @@
       root.querySelectorAll('[data-del]').forEach(b => b.addEventListener('click', async () => {
         const j = FM.store.jobs().find(x => x.id === b.dataset.del);
         const ded = (j.deducted || []).reduce((a, x) => a + x.grams, 0);
-        const el = await U.confirm(`Vymazať záznam „${j.name}“?`, { danger: true, okLabel: 'Vymazať', extra: ded ? `<label class="check"><input type="checkbox" name="restore" checked> Vrátiť ${U.grams(ded)} filamentu späť na cievky</label>` : ' ' });
+        const sup = (j.deductedSupplies || []).map(x => { const s = FM.store.supply(x.supplyId); return s ? `${FM.supplies.qty(x.qty, s.unit)} ${U.esc(FM.models.supplyTitle(s))}` : null; }).filter(Boolean);
+        const what = [ded ? `${U.grams(ded)} filamentu na cievky` : '', sup.length ? `doplnky do skladu (${sup.join(', ')})` : ''].filter(Boolean).join(' a ');
+        const el = await U.confirm(`Vymazať záznam „${j.name}“?`, { danger: true, okLabel: 'Vymazať', extra: what ? `<label class="check"><input type="checkbox" name="restore" checked> Vrátiť ${what}</label>` : ' ' });
         if (!el) return;
         const restore = !!(el.querySelector && el.querySelector('[name=restore]') && el.querySelector('[name=restore]').checked);
         await FM.store.removeJob(j.id, { restore });
-        U.toast('Záznam vymazaný', restore ? 'Filament sa vrátil do skladu.' : '');
+        U.toast('Záznam vymazaný', restore && what ? (sup.length && ded ? 'Filament aj doplnky sa vrátili do skladu.' : sup.length ? 'Doplnky sa vrátili do skladu.' : 'Filament sa vrátil do skladu.') : '');
         FM.rerender();
       }));
     },

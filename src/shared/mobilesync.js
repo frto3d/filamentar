@@ -54,9 +54,12 @@
   const SETTINGS_FIELDS = ['currency', 'theme', 'tariff', 'laborRate', 'markupPct', 'failurePct', 'vatEnabled', 'vatPct', 'platformFeePct', 'roundPriceTo', 'lowStockDefault', 'materials'];
 
   /** Dáta pre samostatný offline súbor: sklad, knižnica, tlačiarne pre kalkulačku a ceny. */
+  const SUPPLY_FIELDS = ['id', 'name', 'variant', 'category', 'unit', 'remaining', 'unitPrice', 'minQty'];
   function snapshotForOffline(data, appVersion) {
     return Object.assign(snapshotForMobile(data, appVersion), {
       printers: (data.printers || []).map(p => pick(p, PRINTER_FIELDS)),
+      // doplnky len na čítanie – v offline kalkulačke sa dajú vybrať s cenou, sklad doplnkov sa mení len v počítači
+      supplies: (data.supplies || []).filter(s => !s.archived).map(s => pick(s, SUPPLY_FIELDS)),
       settings: pick(data.settings || {}, SETTINGS_FIELDS)
     });
   }

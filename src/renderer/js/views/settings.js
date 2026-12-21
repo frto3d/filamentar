@@ -165,7 +165,7 @@
         if (!(await U.confirm('Odstrániť ukážkové tlačiarne, cievky a záznamy? Tvoje vlastné dáta zostanú.', { danger: true, okLabel: 'Odstrániť' }))) return;
         const d = FM.state.data;
         const keep = c => d[c].filter(x => !x.demo);
-        await window.api.replaceData(Object.assign({}, d, { printers: keep('printers'), spools: keep('spools'), jobs: keep('jobs'), shopping: keep('shopping') }));
+        await window.api.replaceData(Object.assign({}, d, { printers: keep('printers'), spools: keep('spools'), jobs: keep('jobs'), shopping: keep('shopping'), supplies: (d.supplies || []).filter(x => !x.demo) }));
         U.toast('Ukážkové dáta odstránené');
       });
     }

@@ -59,7 +59,33 @@
         it('Logo na stôl', 2, 38, 110, 1, 1, { ownPricing: true, pricing: { mode: 'perGram', perGram: 0.25 } }), it('Stojan na mobil', 3, 41, 72, 1, 1)], demo: true });
     const mq = jobs[jobs.length - 1]; mq.cost = FM.calc.quoteSummary(FM.calc.computeQuote(mq, () => ({ settings: M.DEFAULT_SETTINGS, printer: printers[0], spools })));
     const shopping = [{ id: id('b'), text: 'Bambu Lab PLA Basic – Čierna (2 ks)', done: false, demo: true }];
-    return { printers, spools, jobs, shopping };
+    // sklad doplnkov: nákupy → cena za jednotku z posledného nákupu
+    const sup = (category, name, variant, unit, remaining, minQty, buys) => {
+      const purchases = buys.map(([daysAgo, qty, total]) => ({ id: id('n'), date: new Date(now - daysAgo * day).toISOString(), qty, total }));
+      const last = purchases[0];
+      return { id: id('d'), category, name, variant, unit, remaining, minQty, unitPrice: Math.round(last.total / last.qty * 10000) / 10000, shop: '', note: '', purchases, demo: true };
+    };
+    const supplies = [
+      sup('Magnety', 'Neodymový magnet', '6 × 3 mm', 'ks', 64, 20, [[18, 100, 8.9], [97, 50, 5.2]]),
+      sup('Magnety', 'Neodymový magnet', '10 × 2 mm', 'ks', 8, 10, [[97, 50, 7.5]]),
+      sup('Magnety', 'Neodymový magnet', '20 × 3 mm', 'ks', 20, 0, [[97, 20, 9.8]]),
+      sup('Lepidlá', 'Sekundové lepidlo (CA)', 'tuba 20 g', 'g', 42, 10, [[30, 60, 8.7]]),
+      sup('Lepidlá', 'Dvojzložkový epoxid', 'balenie 25 ml', 'ml', 18, 0, [[78, 25, 6.9]]),
+      sup('Svetlá', 'LED pásik 5 V', 'teplá biela', 'm', 3.2, 1, [[22, 5, 12.9]]),
+      sup('Svetlá', 'LED modul na batériu', 'CR2032', 'ks', 6, 2, [[22, 10, 11.5]]),
+      sup('Kabeláž', 'Kábel dvojžilový', '0,5 mm²', 'm', 7.5, 2, [[22, 10, 4.2]]),
+      sup('Kabeláž', 'USB-C konektor s káblom', '15 cm', 'ks', 3, 2, [[22, 5, 6.4]]),
+      sup('Skrutky a vložky', 'Závitová vložka', 'M3', 'ks', 72, 20, [[18, 100, 6.99]]),
+      sup('Skrutky a vložky', 'Skrutka', 'M3 × 10', 'ks', 140, 20, [[18, 100, 3.5], [120, 100, 3.5]]),
+      sup('Balenie', 'Darčeková krabička', '10 × 10 cm', 'ks', 11, 5, [[19, 20, 9]]),
+      sup('Balenie', 'Bublinková obálka', 'C5', 'ks', 4, 10, [[80, 50, 6.5]]),
+      sup('Iné', 'Krúžok na kľúče', '25 mm', 'ks', 34, 10, [[19, 50, 7]])
+    ];
+    // háčiky v nacenení majú krúžok zo skladu doplnkov
+    const ring = supplies[supplies.length - 1];
+    mq.items[1].extras = [{ name: 'Krúžok na kľúče 25 mm', supplyId: ring.id, qty: 1, unit: 'ks', unitPrice: ring.unitPrice, cost: ring.unitPrice, per: 'piece' }];
+    mq.cost = FM.calc.quoteSummary(FM.calc.computeQuote(mq, () => ({ settings: M.DEFAULT_SETTINGS, printer: printers[0], spools })));
+    return { printers, spools, jobs, shopping, supplies };
   };
 
   /* ---------- Náhradné rozhranie (prehliadač) ----------
@@ -77,6 +103,7 @@
     data = Object.assign({ version: 1, settings: Object.assign({}, M.DEFAULT_SETTINGS), meta: { spoolCounter: 12 }, active: {}, cloud: { loggedIn: true, email: 'ukazka@example.com', region: 'global', expiresAt: new Date(Date.now() + 80 * 86400000).toISOString() } }, b);
   }
   if (!Array.isArray(data.library)) data.library = [];
+  if (!Array.isArray(data.supplies)) data.supplies = [];
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(data)); } catch (e) { /* */ } };
   const clone = o => JSON.parse(JSON.stringify(o));
   const changed = kind => { persist(); setTimeout(() => emit('data:changed', kind), 0); };
@@ -149,8 +176,11 @@
       job = clone(job);
       const old = job.id ? data.jobs.find(j => j.id === job.id) : null;
       if (old && old.deducted) old.deducted.forEach(x => { const s = data.spools.find(y => y.id === x.spoolId); if (s) s.remaining += x.grams; });
+      if (old) FM.calc.restoreSupplies(data, old.deductedSupplies);
       job.deducted = [];
-      if (opts && opts.deduct) (job.filaments || []).forEach((f, i) => { const s = data.spools.find(y => y.id === f.spoolId); const g = Math.round((f.grams * FM.calc.jobScale(job) + (i === 0 ? (job.purgeG || 0) * FM.calc.jobScale(job) : 0)) * 10) / 10; if (s && g > 0) { s.remaining = Math.max(0, Math.round((s.remaining - g) * 10) / 10); job.deducted.push({ spoolId: s.id, grams: g }); } });
+      const canDeduct = !!(opts && opts.deduct) && job.status !== 'quote' && !FM.calc.isQuote(job);
+      job.deductedSupplies = canDeduct ? FM.calc.deductSupplies(data, job) : [];
+      if (canDeduct) (job.filaments || []).forEach((f, i) => { const s = data.spools.find(y => y.id === f.spoolId); const g = Math.round((f.grams * FM.calc.jobScale(job) + (i === 0 ? (job.purgeG || 0) * FM.calc.jobScale(job) : 0)) * 10) / 10; if (s && g > 0) { s.remaining = Math.max(0, Math.round((s.remaining - g) * 10) / 10); job.deducted.push({ spoolId: s.id, grams: g }); } });
       const ctxFor = jb => ({ settings: data.settings, printer: data.printers.find(p => p.id === jb.printerId), spools: data.spools });
       job.cost = FM.calc.isQuote(job) ? FM.calc.quoteSummary(FM.calc.computeQuote(job, ctxFor)) : FM.calc.computeJob(job, ctxFor(job));
       const s = upsert('jobs', job); changed('jobs'); return clone(s);
@@ -158,9 +188,10 @@
     removeJob: async (jid, opts) => {
       const old = data.jobs.find(j => j.id === jid);
       if (old && opts && opts.restore && old.deducted) old.deducted.forEach(x => { const s = data.spools.find(y => y.id === x.spoolId); if (s) s.remaining += x.grams; });
+      if (old && opts && opts.restore) FM.calc.restoreSupplies(data, old.deductedSupplies);
       data.jobs = data.jobs.filter(j => j.id !== jid); changed('jobs'); return true;
     },
-    replaceData: async d => { data = Object.assign({ meta: { spoolCounter: 0 }, active: {} }, clone(d)); data.settings = Object.assign({}, M.DEFAULT_SETTINGS, data.settings || {}); if (!Array.isArray(data.library)) data.library = []; changed('all'); return true; },
+    replaceData: async d => { data = Object.assign({ meta: { spoolCounter: 0 }, active: {} }, clone(d)); data.settings = Object.assign({}, M.DEFAULT_SETTINGS, data.settings || {}); if (!Array.isArray(data.library)) data.library = []; if (!Array.isArray(data.supplies)) data.supplies = []; changed('all'); return true; },
     printerConnect: async pid => { const p = data.printers.find(x => x.id === pid); if (p) p.connect = true; return true; },
     printerDisconnect: async pid => { const p = data.printers.find(x => x.id === pid); if (p) p.connect = false; emit('printer:status', pid, { status: 'disconnected' }); return true; },
     printerCommand: async (pid, name, arg) => {

@@ -93,7 +93,8 @@
     render(root) {
       this.root = root;
       const spools = FM.store.spools();
-      const shopCount = suggestions().length + (FM.state.data.shopping || []).filter(x => !x.done).length;
+      const listed = new Set((FM.state.data.shopping || []).filter(x => !x.done && x.supplyId).map(x => x.supplyId));
+      const shopCount = suggestions().length + (FM.state.data.shopping || []).filter(x => !x.done).length + (FM.OFFLINE ? 0 : FM.store.lowSupplies().filter(s => !listed.has(s.id)).length);
       root.innerHTML = `<div class="tabs">
           <button class="${this.tab === 'spools' ? 'on' : ''}" data-tab="spools">${FM.icons.spool}Cievky</button>
           <button class="${this.tab === 'shopping' ? 'on' : ''}" data-tab="shopping">${FM.icons.cart}Nákupný zoznam${shopCount ? `<span class="badge warn">${shopCount}</span>` : ''}</button>
@@ -378,6 +379,9 @@
     // ---------- Nákupný zoznam ----------
     renderShopping(body) {
       const sug = suggestions();
+      const lowSup = FM.OFFLINE || !FM.supplies ? [] : FM.store.lowSupplies();
+      const supListed = new Set((FM.state.data.shopping || []).filter(x => !x.done && x.supplyId).map(x => x.supplyId));
+      const SP = FM.supplies;
       const noRebuy = FM.store.spools().filter(s => s.noRebuy && s.status !== 'archived' && s.status !== 'empty');
       const all = FM.state.data.shopping || [];
       const manual = all.filter(x => x.kind !== 'filament');
@@ -404,7 +408,13 @@
               <div><div style="font-weight:700">${U.esc(FM.store.spoolLabel(x.spool))}</div>
                 <div class="muted small">${U.esc(x.spool.code)} · zostáva ${U.grams(x.spool.remaining)}${x.days !== null ? ` · pri spotrebe ${U.grams(x.rate)} denne vydrží asi ${x.days} ${U.plural(x.days, 'deň', 'dni', 'dní')}` : ''}${x.spool.price ? ` · naposledy ${U.money(x.spool.price)}` : ''}</div></div>
               <div class="row wrap">${x.spool.shopUrl ? `<button class="btn sm" data-url="${U.esc(x.spool.shopUrl)}">${FM.icons.external}Obchod</button>` : ''}<button class="btn sm" data-add-list="${x.spool.id}">${FM.icons.plus}Do zoznamu</button><button class="btn sm ghost" data-norebuy="${x.spool.id}" title="Už ju nechcem kupovať – prestane sa ukazovať tu aj v upozorneniach">${FM.icons.x}Nekupovať znova</button><button class="btn sm primary" data-bought="${x.spool.id}">${FM.icons.check}Kúpené</button></div>
-            </div>`).join('') : '<p class="muted">Nič nedochádza. Keď cievka klesne pod svoju hranicu a nemáš ďalšiu rovnakú, objaví sa tu.</p>'}
+            </div>`).join('') : lowSup.length ? '<p class="muted small">Filamentu je dosť.</p>' : '<p class="muted">Nič nedochádza. Keď cievka klesne pod svoju hranicu a nemáš ďalšiu rovnakú, objaví sa tu.</p>'}
+          ${lowSup.length ? `<h3 class="shop-sub">Doplnky</h3>${lowSup.map(s => `<div class="shop-item sup-shop">
+              ${SP.icon(s.category)}
+              <div><div style="font-weight:700">${U.esc(M.supplyTitle(s))}</div>
+                <div class="muted small">zostáva ${SP.qty(s.remaining, s.unit)} · hranica ${SP.qty(s.minQty, s.unit)}${U.n(s.unitPrice) > 0 ? ` · naposledy ${SP.unitMoney(s.unitPrice)}/${M.unitShort(s.unit)}` : ''}</div></div>
+              <div class="row wrap">${/^https?:/i.test(s.shop || '') ? `<button class="btn sm" data-url="${U.esc(s.shop)}">${FM.icons.external}Obchod</button>` : ''}${supListed.has(s.id) ? `<span class="badge good">${FM.icons.check}V zozname</span>` : `<button class="btn sm" data-sup-list="${s.id}">${FM.icons.plus}Do zoznamu</button>`}<button class="btn sm primary" data-sup-buy="${s.id}">${FM.icons.check}Kúpené</button></div>
+            </div>`).join('')}` : ''}
           ${noRebuy.length ? `<details class="more section-gap"><summary>${FM.icons.chevron}Nekupujem znova (${noRebuy.length})</summary><div class="more-body stack tight">${noRebuy.map(s => `<div class="row"><span class="dot" style="background:${U.esc(s.colorHex)}"></span><span class="grow">${U.esc(s.code)} · ${U.esc(FM.store.spoolLabel(s))} <span class="muted small">· ${U.grams(s.remaining)}</span></span><button class="btn sm ghost" data-rebuy="${s.id}">Znova upozorňovať</button></div>`).join('')}</div></details>` : ''}
         </div>
         <div class="panel">
@@ -413,7 +423,7 @@
             <div class="split small" style="margin-bottom:14px"><span class="muted">Plánované spolu</span><b>${planQty} ks${planSum > 0 ? ` · ≈ ${U.money(planSum)}` : ''}</b></div>`
             : '<p class="muted small" style="margin-top:0">Filament, ktorý ešte nemáš, si naplánuj tu alebo v Knižnici filamentov. Keď ho kúpiš, jedným klikom ho pridáš do skladu.</p>'}
           <div class="row" style="margin-bottom:12px"><input class="input" data-new-item placeholder="napr. PETG čierna 2 kg"><button class="btn" data-add-item>${FM.icons.plus}Pridať</button></div>
-          <div class="stack tight">${manual.length ? manual.map(it => `<div class="row"><label class="check grow"><input type="checkbox" data-done="${it.id}" ${it.done ? 'checked' : ''}><span style="${it.done ? 'text-decoration:line-through;color:var(--ink-3)' : ''}">${U.esc(it.text)}</span></label><button class="btn ghost sm icon" data-del-item="${it.id}" aria-label="Odstrániť">${FM.icons.x}</button></div>`).join('') : '<p class="muted small">Zoznam je prázdny.</p>'}</div>
+          <div class="stack tight">${manual.length ? manual.map(it => `<div class="row"><label class="check grow"><input type="checkbox" data-done="${it.id}" ${it.done ? 'checked' : ''}><span style="${it.done ? 'text-decoration:line-through;color:var(--ink-3)' : ''}">${U.esc(it.text)}</span></label>${it.supplyId && !it.done && !FM.OFFLINE && FM.store.supply(it.supplyId) ? `<button class="btn ghost sm" data-sup-buy="${it.supplyId}" data-shop-done="${it.id}">${FM.icons.check}Kúpené</button>` : ''}<button class="btn ghost sm icon" data-del-item="${it.id}" aria-label="Odstrániť">${FM.icons.x}</button></div>`).join('') : '<p class="muted small">Zoznam je prázdny.</p>'}</div>
           ${manual.some(i => i.done) ? '<button class="btn sm ghost section-gap" data-clear-done>Odstrániť kúpené</button>' : ''}
         </div></div>`;
       const addItem = async (text) => { if (!text) return; await FM.store.save('shopping', { text, done: false }); this.render(this.root); };
@@ -424,6 +434,11 @@
       const cd = body.querySelector('[data-clear-done]');
       if (cd) cd.addEventListener('click', async () => { for (const it of manual.filter(i => i.done)) await FM.store.remove('shopping', it.id); this.render(this.root); });
       body.querySelectorAll('[data-url]').forEach(b => b.addEventListener('click', () => window.api.openExternal(b.dataset.url)));
+      body.querySelectorAll('[data-sup-list]').forEach(b => b.addEventListener('click', async () => { await FM.views.supplies.toShopping([b.dataset.supList]); this.render(this.root); }));
+      body.querySelectorAll('[data-sup-buy]').forEach(b => b.addEventListener('click', async () => {
+        if (b.dataset.shopDone) await FM.store.save('shopping', { id: b.dataset.shopDone, done: true });
+        FM.go('supplies', { id: b.dataset.supBuy, buy: b.dataset.supBuy });
+      }));
       body.querySelectorAll('[data-add-list]').forEach(b => b.addEventListener('click', async () => {
         const s = FM.store.spool(b.dataset.addList);
         const p = rebuyPreset(s);

@@ -28,7 +28,8 @@
   const settings = () => Object.assign({}, M.DEFAULT_SETTINGS, snap.settings || {}, st.theme ? { theme: st.theme } : {}, { autoDeduct: false, notifyFinish: false });
   const data = () => ({
     version: 1, settings: settings(), meta: { spoolCounter: 0 }, active: {}, cloud: { loggedIn: false },
-    printers: clone(snap.printers || []), spools: clone(st.spools), jobs: [], shopping: clone(st.shopping || []), library: clone(st.library)
+    printers: clone(snap.printers || []), spools: clone(st.spools), jobs: [], shopping: clone(st.shopping || []), library: clone(st.library),
+    supplies: clone(snap.supplies || [])
   });
 
   const listeners = {};

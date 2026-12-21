@@ -65,6 +65,10 @@
     printer: id => S.data.printers.find(p => p.id === id) || null,
     spool: id => S.data.spools.find(s => s.id === id) || null,
     activeSpools: () => S.data.spools.filter(s => s.status !== 'archived' && s.status !== 'empty'),
+    supplies: () => S.data.supplies || [],
+    supply: id => (S.data.supplies || []).find(s => s.id === id) || null,
+    /** Doplnky pod hranicou upozornenia. */
+    lowSupplies: () => (S.data.supplies || []).filter(s => FM.models.supplyLow(s)),
 
     async setSettings(patch) { S.data.settings = await api.setSettings(patch); return S.data.settings; },
     async save(collection, item) {

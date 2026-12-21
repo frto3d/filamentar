@@ -11,6 +11,7 @@
     ['calculator', 'Kalkulačka', 'calc'],
     ['estimates', 'Zoznam 3D návrhov', 'cube'],
     ['inventory', 'Sklad filamentov', 'spool'],
+    ['supplies', 'Sklad doplnkov', 'magnet'],
     ['printers', 'Tlačiarne', 'printer'],
     ['history', 'História tlačí', 'history']
   ];
@@ -42,7 +43,7 @@
   };
 
   // ---------- Späť a pamätanie posunu ----------
-  const LABELS = { dashboard: 'Prehľad', calculator: 'Kalkulačka', estimates: 'Zoznam 3D návrhov', inventory: 'Sklad filamentov', printers: 'Tlačiarne', history: 'História tlačí', settings: 'Nastavenia' };
+  const LABELS = { dashboard: 'Prehľad', calculator: 'Kalkulačka', estimates: 'Zoznam 3D návrhov', inventory: 'Sklad filamentov', supplies: 'Sklad doplnkov', printers: 'Tlačiarne', history: 'História tlačí', settings: 'Nastavenia' };
   const scrollMem = {};   // kde bola každá obrazovka posunutá
   const backStack = [];   // odkiaľ sme prišli (len prechody z obsahu, nie z ľavého menu)
 
@@ -94,10 +95,11 @@
     const v = FM.views[current];
     const low = FM.views.inventory.suggestions ? FM.views.inventory.suggestions().length : 0;
     const review = FM.store.jobs().filter(j => j.needsReview).length;
+    const lowSup = OFFLINE ? 0 : FM.store.lowSupplies().length;
     document.getElementById('sidebar').innerHTML = `
       <div class="brand">${FM.logoSvg(36)}<span class="brand-name">Filamentár</span></div>
-      ${window.api.isDesktop ? '' : OFFLINE ? offlineBox() : '<div class="note info small" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
-      <nav class="nav">${NAV.map(([k, l, i]) => `<button class="${k === current ? 'active' : ''}" data-go="${k}">${FM.icons[i]}<span>${l}</span>${k === 'inventory' && low ? `<span class="count" title="Treba dokúpiť">${low}</span>` : ''}${k === 'history' && review ? `<span class="count" title="Na kontrolu" style="background:var(--warn)">${review}</span>` : ''}</button>`).join('')}</nav>
+      ${window.api.isDesktop ? '' : OFFLINE ? offlineBox() : '<div class="note info small demo-note" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}
+      <nav class="nav">${NAV.map(([k, l, i]) => `<button class="${k === current ? 'active' : ''}" data-go="${k}">${FM.icons[i]}<span>${l}</span>${k === 'inventory' && low ? `<span class="count" title="Treba dokúpiť">${low}</span>` : ''}${k === 'supplies' && lowSup ? `<span class="count" title="Doplnky, ktoré dochádzajú">${lowSup}</span>` : ''}${k === 'history' && review ? `<span class="count" title="Na kontrolu" style="background:var(--warn)">${review}</span>` : ''}</button>`).join('')}</nav>
       <div data-update>${updateBox()}</div>
       ${OFFLINE ? '' : `<div class="side-printers" data-side-printers>${sidePrinters()}</div>
       <nav class="nav side-foot"><button class="${current === 'settings' ? 'active' : ''}" data-go="settings">${FM.icons.settings}<span>Nastavenia</span></button></nav>`}`;

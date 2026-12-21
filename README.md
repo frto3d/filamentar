@@ -37,6 +37,14 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Typ cievky pri vážení: Bambu Lab refill je prvý a pre nové cievky Bambu Lab predvolený (na opakovane použiteľnej cievke 250 g, samotný 0 g).
 - Štítky s QR kódom na cievky, farebný krúžok sa vytlačí vždy (aj viacfarebný).
 
+**Sklad doplnkov**
+- Všetko, čo dávaš k výtlačkom: magnety podľa veľkosti, lepidlá, svetlá, kabeláž, skrutky a vložky, balenie a čokoľvek ďalšie. Pri každom doplnku je veľkosť alebo variant, kategória, zostatok, cena za jednotku, odkaz do obchodu a poznámka. Počíta sa v kusoch, gramoch, mililitroch, metroch alebo baleniach.
+- Nákup zapíšeš množstvom a cenou spolu, cenu za jednotku aplikácia vypočíta. Pri doplnku ostáva zoznam nákupov s cenami. Do kalkulácie sa berie cena z posledného nákupu (pri nákupe sa dá nechať aj pôvodná alebo ju zadáš ručne).
+- Hľadanie podľa názvu aj veľkosti („6x3“ nájde 6 × 3 mm), filtre podľa kategórií, zoradenie a vlastné kategórie (pridať, premenovať, odstrániť). „Opraviť stav“ po prepočítaní.
+- V kalkulačke (Doplnky a balenie, aj Za celé nacenenie) tlačidlo „Vybrať zo skladu doplnkov“: nájdeš doplnok, pridáš ho a zadáš množstvo na kus alebo raz za zákazku. Doplnok, ktorý ešte v sklade nemáš, založíš priamo odtiaľ. „Pridať ručne“ ostáva pre jednorazové veci; tie sa zo skladu neodpočítavajú.
+- Pri uložení ako Vytlačené alebo Zlyhané sa doplnky odpočítajú spolu s filamentom. Okno vopred ukáže, čo sa odpočíta a koľko zostane. Pri úprave záznamu sa odpočet prepočíta, pri zmazaní sa dá všetko vrátiť. Odhad zo skladu nič neodpočíta.
+- Keď doplnok klesne pod tvoju hranicu, aplikácia upozorní a doplnok sa ukáže na Prehľade, v ľavom menu a v nákupnom zozname („Kúpené“ otvorí zápis nákupu).
+
 **Tlačiarne Bambu Lab (A1, A1 mini, A2L, P1P, P1S, P2S, P3C, X1, X1C, X1E, X2D, H2S, H2D, H2C, H3C)**
 - Pripojenie cez Bambu účet (ako Bambu Studio, na tlačiarni netreba nič prepínať) alebo priamo v sieti.
 - Živý stav: percentá, vrstvy, výška vrstvy (z nastavení tlače v Bambu Studiu – pri pripojení cez Bambu účet z cloudu, v sieti zo súboru v tlačiarni; na prvej vrstve jej výška), čas do konca, teploty, svetlo, hlásenia HMS. Pri hlásení je uvedená časť tlačiarne a pri častých kódoch aj význam po slovensky. Upozornenie na ten istý kód príde najviac raz za 6 hodín, bežné priebežné hlásenia (napr. kontrola prvej vrstvy) vôbec.

@@ -7,7 +7,7 @@ const path = require('path');
 const crypto = require('crypto');
 const models = require('../shared/models');
 
-const COLLECTIONS = ['printers', 'spools', 'jobs', 'shopping', 'library'];
+const COLLECTIONS = ['printers', 'spools', 'jobs', 'shopping', 'library', 'supplies'];
 const SCHEMA_VERSION = 1;
 
 function uid(prefix) {
@@ -112,7 +112,7 @@ class Store {
     const list = this.data[collection];
     const now = new Date().toISOString();
     if (!item.id) {
-      item.id = uid(collection[0]);
+      item.id = uid(collection === 'supplies' ? 'd' : collection[0]);
       item.created = now;
       if (collection === 'spools' && !item.code) item.code = this._nextSpoolCode();
       list.push(item);

@@ -21,6 +21,7 @@
 
       const low = FM.store.activeSpools().filter(s => !s.noRebuy && Number(s.remaining) <= Number(s.lowThreshold || FM.store.settings().lowStockDefault)).sort((a, b) => a.remaining - b.remaining);
       const rates = FM.calc.consumptionByKey(d.jobs, d.spools, Number(FM.store.settings().forecastDays) || 60);
+      const lowSup = FM.store.lowSupplies();
       const recent = d.jobs.filter(j => j.status !== 'quote').sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 7);
 
       const months = [];
@@ -53,6 +54,7 @@
             <div class="panel">
               <div class="panel-head"><h2>Dochádza</h2><button class="btn sm ghost" data-go="inventory" data-param="shopping">${FM.icons.cart}Nákupný zoznam</button></div>
               ${low.length ? `<div class="stack tight">${low.slice(0, 6).map(s => lowRow(s, rates)).join('')}</div>` : '<p class="muted">Všetkých filamentov je dosť. Hranicu pre upozornenie nastavíš pri každej cievke.</p>'}
+              ${lowSup.length ? `<div class="sup-dash"><span class="muted small">Doplnky</span>${lowSup.slice(0, 5).map(x => `<button type="button" class="sup-dash-row" data-sup="${x.id}">${FM.supplies.icon(x.category)}<span class="grow">${U.esc(FM.models.supplyTitle(x))}</span><span class="badge warn">${FM.supplies.qty(x.remaining, x.unit)}</span></button>`).join('')}</div>` : ''}
             </div>
             <div class="panel">
               <div class="panel-head"><h2>Posledné tlače</h2><button class="btn sm ghost" data-go="history">Všetky</button></div>
@@ -64,6 +66,7 @@
           </div>
         </div>`;
       root.querySelectorAll('[data-job]').forEach(tr => tr.addEventListener('click', () => FM.go('calculator', { jobId: tr.dataset.job })));
+      root.querySelectorAll('[data-sup]').forEach(b => b.addEventListener('click', () => FM.go('supplies', { id: b.dataset.sup })));
       root.querySelectorAll('[data-printer]').forEach(b => b.addEventListener('click', () => FM.go('printers', { id: b.dataset.printer })));
     },
 
@@ -123,7 +126,7 @@
     if (b) b.addEventListener('click', async () => {
       const demo = FM.demo.build();
       const d = FM.state.data;
-      await window.api.replaceData(Object.assign({}, d, { printers: demo.printers, spools: demo.spools, jobs: demo.jobs, shopping: demo.shopping, meta: Object.assign({}, d.meta, { spoolCounter: 12 }) }));
+      await window.api.replaceData(Object.assign({}, d, { printers: demo.printers, spools: demo.spools, jobs: demo.jobs, shopping: demo.shopping, supplies: demo.supplies, meta: Object.assign({}, d.meta, { spoolCounter: 12 }) }));
       U.toast('Ukážkové dáta sú načítané', 'Odstrániš ich v Nastaveniach jedným tlačidlom.');
     });
   }

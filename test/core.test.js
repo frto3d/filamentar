@@ -116,6 +116,39 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.doesNotThrow(() => JSON.stringify(sum));
   });
 
+  await test('doplnky zo skladu: cena za jednotku, spotreba, odpočet a vrátenie', () => {
+    const settings = Object.assign({}, models.DEFAULT_SETTINGS, { markupPct: 0, failurePct: 0, laborRate: 0, platformFeePct: 0, vatEnabled: false, roundPriceTo: 0.01 });
+    close(calc.extraCost({ supplyId: 'd1', qty: 0.5, unitPrice: 0.145 }), 0.0725, 1e-9);
+    close(calc.extraCost({ name: 'Stuha', cost: 2 }), 2);
+    close(calc.extraCost({ supplyId: 'd1', cost: 1.5 }), 1.5, 1e-9, 'bez množstva platí uložená cena');
+    const job = { timeMin: 0, pieces: 4, quantity: 2, filaments: [{ material: 'PLA', grams: 0 }], extras: [
+      { name: 'Magnet 6 × 3 mm', supplyId: 'd1', qty: 2, unit: 'ks', unitPrice: 0.1, cost: 0.2, per: 'piece' },
+      { name: 'Lepidlo', supplyId: 'd2', qty: 3, unit: 'g', unitPrice: 0.2, cost: 0.6, per: 'job' },
+      { name: 'Stuha', cost: 0.5, per: 'job' },
+      { name: 'Magnet znova', supplyId: 'd1', qty: 1, unitPrice: 0.1, per: 'job' }
+    ] };
+    const r = calc.computeJob(job, { settings });
+    close(r.extras, 2 * 0.1 * 4 + 3 * 0.2 + 0.5 + 0.1, 1e-9);
+    assert.strictEqual(calc.jobPieces(job), 4);
+    assert.deepStrictEqual(calc.supplyUsage(job), [{ supplyId: 'd1', qty: 9 }, { supplyId: 'd2', qty: 3 }], 'ručne zadaný doplnok sa neodpočítava, rovnaký doplnok sa sčíta');
+    const d = { supplies: [{ id: 'd1', remaining: 20 }, { id: 'd2', remaining: 2 }] };
+    const done = calc.deductSupplies(d, job);
+    assert.strictEqual(d.supplies[0].remaining, 11);
+    assert.strictEqual(d.supplies[1].remaining, 0, 'zostatok neklesne pod nulu');
+    assert.strictEqual(done.length, 2);
+    calc.restoreSupplies(d, [{ supplyId: 'd1', qty: 9 }, { supplyId: 'x', qty: 5 }]);
+    assert.strictEqual(d.supplies[0].remaining, 20);
+    // doplnok zo skladu za celé nacenenie: množstvo × cena, raz a bez prirážky
+    const q = calc.computeQuote({ overrides: { markupPct: 50 }, sharedExtras: [{ name: 'Obálka C5', supplyId: 'd3', qty: 2, unitPrice: 0.13, cost: 0.26 }], items: [{ name: 'A', timeMin: 0, filaments: [{ material: 'PLA', grams: 10, pricePerKg: 20 }], pieces: 1, quantity: 1 }] }, () => ({ settings }));
+    close(q.sharedCost, 0.26); assert.strictEqual(q.shared[0].supplyId, 'd3');
+    // dochádza: zostatok pod hranicou
+    assert.ok(models.supplyLow({ remaining: 4, minQty: 10 }));
+    assert.ok(!models.supplyLow({ remaining: 4, minQty: 0 }) && !models.supplyLow({ remaining: 10, minQty: 10 }));
+    assert.strictEqual(models.supplyTitle({ name: 'Neodymový magnet', variant: '6 × 3 mm' }), 'Neodymový magnet 6 × 3 mm');
+    assert.strictEqual(models.unitShort('bal'), 'bal.');
+    assert.ok(models.DEFAULT_SETTINGS.supplyCategories.includes('Magnety'));
+  });
+
   await test('dvojtarifa – podiel nízkej tarify', () => {
     const f = calc.lowTariffFraction('2026-01-10T20:00:00', 4, '22:00-06:00');
     close(f, 0.5, 0.01);
