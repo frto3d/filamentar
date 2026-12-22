@@ -136,11 +136,11 @@
     return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
   }
 
-  /** Vodorovné pruhy s priamymi popismi. */
+  /** Vodorovné pruhy s priamymi popismi. wide = dlhé názvy celé nad pruhom. */
   FM.charts.hbars = (data, opts) => {
     opts = opts || {};
     const max = Math.max(1e-9, ...data.map(d => d.value));
-    return `<div class="hbars">${data.map(d => `<div class="hbar"><span class="row" style="gap:6px">${d.color ? `<span class="dot" style="background:${d.color}"></span>` : ''}${U.esc(d.label)}</span><div class="track"><div class="fill" style="width:${(d.value / max * 100).toFixed(1)}%"></div></div><span class="v">${U.esc(opts.fmt ? opts.fmt(d.value) : d.value)}</span></div>`).join('')}</div>`;
+    return `<div class="hbars${opts.wide ? ' wide' : ''}">${data.map(d => `<div class="hbar"><span class="row lb" style="gap:6px">${d.color ? `<span class="dot" style="background:${d.color}"></span>` : ''}<span>${U.esc(d.label)}</span></span><div class="track"><div class="fill" style="width:${(d.value / max * 100).toFixed(1)}%"></div></div><span class="v">${U.esc(opts.fmt ? opts.fmt(d.value) : d.value)}</span></div>`).join('')}</div>`;
   };
 
   /** Logo Filamentára: čierny štvorec, biele F a oranžový pásik, ktorý sa do strán stráca do čiernej. */

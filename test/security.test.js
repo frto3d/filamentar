@@ -122,6 +122,9 @@ const WRONG = FP.replace(/^../, FP.startsWith('00') ? '11' : '00');
     const v = sanitize.clean(JSON.parse('{"id":"a\\" onclick=x","colorHex":"red;x","hex":"#FF0000","colors":["#abc","zle\\""],"note":"<b>ok</b>\\u0000","image":"data:text/html;base64,AAAA","photo":"data:image/png;base64,iVBORw0KGgo=","svg":"data:image/svg+xml;base64,AAAA","n":1e999,"__proto__":{"x":1},"a":{"constructor":{"prototype":{"y":1}}}}'));
     assert.deepStrictEqual(v, { id: '', colorHex: '#999999', hex: '#FF0000', colors: ['#abc', '#999999'], note: '<b>ok</b>', image: '', photo: 'data:image/png;base64,iVBORw0KGgo=', svg: '', n: 0, a: {} });
     assert.strictEqual(({}).x, undefined);
+    // poznámky, ktoré sa len začínajú na „data:“, sú obyčajný text a nesmú zmiznúť
+    ['Data: kúpiť magnety', 'data: 1, 2, 3', 'Data:15,5 g', 'data:', 'DATA: cievka 3, čierna', 'data:text bez čiarky'].forEach(x => assert.strictEqual(sanitize.clean({ note: x }).note, x, x));
+    ['data:text/html,<b>x</b>', 'data:text/html;charset=utf-8;base64,PGI+', ' data:image/svg+xml,<svg/>', 'data:;base64,AA', 'DATA:text/html;base64,AA'].forEach(x => assert.strictEqual(sanitize.clean({ note: x }).note, '', x));
     let deep = {}; let p = deep; for (let i = 0; i < 5000; i++) { p.a = {}; p = p.a; }
     assert.ok(JSON.stringify(sanitize.clean(deep)).length < 500, 'veľmi vnorené dáta sa orežú');
     const patch = sanitize.settingsPatch({ markupPct: 5, ffmpegPath: 'x', watchFolder: 'y', cudzie: 1 }, models.DEFAULT_SETTINGS);

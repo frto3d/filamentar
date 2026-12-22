@@ -84,6 +84,8 @@ const diskText = () => fsx.readFileSync(dataFile, 'utf8');
   E.__test.crypt.on = false;
   await assert.rejects(async () => call('item:upsert', 'printers', { id: 'pold', accessCode: 'CITLIVE' }), /bezpečné uloženie/);
   E.__test.crypt.on = true;
+  const nt = await call('item:upsert', 'spools', { id: 'ok1', notes: 'Data: kúpiť magnety' });
+  assert.strictEqual(nt.notes, 'Data: kúpiť magnety', 'poznámka začínajúca na data: sa nesmie stratiť');
   await call('cloud:logout');
   assert.ok(E.__test.cleared.length >= 1);
   await call('data:replace', { settings: {}, printers: [], spools: [], jobs: [], shopping: [] });

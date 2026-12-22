@@ -546,7 +546,7 @@
         const mat = M.materialBase((s && s.material) || f.material);
         byMat[mat] = (byMat[mat] || 0) + g; total += g;
         const key = s ? s.id : (f.colorHex || '?');
-        byColor[key] = byColor[key] || { g: 0, label: s ? FM.store.spoolLabel(s) : `${mat} ${U.colorName(f.colorHex)}`, color: (s && s.colorHex) || f.colorHex };
+        byColor[key] = byColor[key] || { g: 0, label: s ? FM.store.spoolLabel(s) + (s.code ? ' · ' + s.code : '') : `${mat} ${U.colorName(f.colorHex)}`, color: (s && s.colorHex) || f.colorHex };
         byColor[key].g += g;
       }));
       const drying = FM.store.spools().flatMap(s => (s.dryLog || []).filter(d => new Date(d.date).getTime() >= since));
@@ -562,7 +562,7 @@
         </div>
         <div class="cols" style="grid-template-columns:1fr 1fr">
           <div class="panel"><div class="panel-head"><h2>Podľa materiálu</h2></div>${Object.keys(byMat).length ? FM.charts.hbars(Object.keys(byMat).sort((a, b) => byMat[b] - byMat[a]).map(k => ({ label: k, value: byMat[k] })), { fmt: U.grams }) : '<p class="muted">Za toto obdobie nie sú žiadne tlače.</p>'}</div>
-          <div class="panel"><div class="panel-head"><h2>Najpoužívanejšie cievky</h2></div>${Object.keys(byColor).length ? FM.charts.hbars(Object.values(byColor).sort((a, b) => b.g - a.g).slice(0, 8).map(x => ({ label: x.label.length > 22 ? x.label.slice(0, 21) + '…' : x.label, value: x.g, color: x.color })), { fmt: U.grams }) : '<p class="muted">Za toto obdobie nie sú žiadne tlače.</p>'}</div>
+          <div class="panel"><div class="panel-head"><h2>Najpoužívanejšie cievky</h2></div>${Object.keys(byColor).length ? FM.charts.hbars(Object.values(byColor).sort((a, b) => b.g - a.g).slice(0, 8).map(x => ({ label: x.label, value: x.g, color: x.color })), { fmt: U.grams, wide: true }) : '<p class="muted">Za toto obdobie nie sú žiadne tlače.</p>'}</div>
         </div>`;
       body.querySelectorAll('[data-days]').forEach(b => b.addEventListener('click', () => { this.usageDays = Number(b.dataset.days); this.renderUsage(body); }));
     },

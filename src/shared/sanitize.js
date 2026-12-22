@@ -13,10 +13,12 @@
   const ID = /^[\w.:-]{1,80}$/;
   const HEX = /^#?[0-9a-f]{3,8}$/i;
   const IMAGE = /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]*={0,2}$/;
+  // vložený súbor (data:typ;base64,…); poznámka „Data: kúpiť magnety“ alebo „data:15,5 g“ je obyčajný text
+  const DATA_URL = /^\s*data:([\w.+-]+\/[\w.+-]+)?(;[\w.+-]+(=[^;,\s]*)?)*,/i;
   const MAX_TEXT = 20000, MAX_IMAGE = 12 * 1024 * 1024, MAX_DEPTH = 14, MAX_ITEMS = 100000;
 
   function text(v, key) {
-    if (/^data:/i.test(v)) return v.length <= MAX_IMAGE && IMAGE.test(v) ? v : '';
+    if (DATA_URL.test(v)) return v.length <= MAX_IMAGE && IMAGE.test(v) ? v : '';
     if (ID_KEYS.has(key)) return ID.test(v) ? v : '';
     if (HEX_KEYS.has(key)) return !v || HEX.test(v) ? v : '#999999';
     const t = v.length > MAX_TEXT ? v.slice(0, MAX_TEXT) : v;
