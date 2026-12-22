@@ -4,6 +4,7 @@
   const U = FM.util, ui = FM.ui, M = FM.models;
 
   const VIEW_KEY = 'fm-sklad-zobrazenie', SLOT = 70; // šírka jednej cievky na regáli v px
+  const shelfCap = box => Math.max(3, Math.floor((box.clientWidth || 800) / SLOT)); // koľko cievok sa zmestí na jednu policu
   const SHELF_ICON = '<svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M3 11h18M3 21h18M6 3v8M10 5v6M14 3v8M18 5v6M7 14v7M12 13v8M17 14v7"/></svg>';
 
   const V = FM.views.inventory = {
@@ -171,6 +172,10 @@
           : this.view === 'grid' ? `<div class="spool-grid">${list.map(s => spoolCard(s, isLow(s), rates, use)).join('')}</div>` : spoolTable(list, isLow, rates, use)}`;
       this.shelfList = shelf && list.length ? { list, sort, isLow, rates, use } : null;
       this.drawShelves();
+      // regál sa rozloží znova vždy, keď sa zmení jeho šírka (okno, posuvník, bočný panel)
+      if (this.shelfWatch) this.shelfWatch.disconnect();
+      const shelves = body.querySelector('[data-shelves]');
+      if (shelves) { this.shelfWatch = new ResizeObserver(() => requestAnimationFrame(() => this.onResize())); this.shelfWatch.observe(shelves); }
 
       body.querySelector('[data-q]').addEventListener('input', U.debounce(e => { this.q = e.target.value; this.renderSpools(body, spools); const i = body.querySelector('[data-q]'); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 200));
       body.querySelectorAll('[data-filter]').forEach(b => b.addEventListener('click', () => { this.filter = b.dataset.filter; this.renderSpools(body, spools); }));
@@ -199,8 +204,7 @@
       const box = this.root && this.root.querySelector('[data-shelves]');
       const S = this.shelfList;
       if (!box || !S) return;
-      const cap = Math.max(3, Math.floor((box.clientWidth || 800) / SLOT));
-      this.shelfCap = cap;
+      const cap = this.shelfCap = shelfCap(box);
       const key = S.sort === 'material' ? x => M.materialBase(x.material) : S.sort === 'brand' ? x => x.brand || 'Bez výrobcu' : () => '';
       const groups = [];
       S.list.forEach(x => { const k = key(x); let g = groups[groups.length - 1]; if (!g || g.k !== k) groups.push(g = { k, items: [] }); g.items.push(x); });
@@ -234,7 +238,7 @@
     },
     onResize() {
       const box = this.root && this.root.querySelector('[data-shelves]');
-      if (box && Math.max(3, Math.floor((box.clientWidth || 800) / SLOT)) !== this.shelfCap) this.drawShelves();
+      if (box && box.clientWidth && shelfCap(box) !== this.shelfCap) this.drawShelves();
     },
 
     // ---------- Formulár cievky ----------
@@ -548,7 +552,7 @@
       const dryKWh = drying.reduce((a, d) => a + Number(d.kWh || 0), 0);
       const value = FM.store.activeSpools().reduce((a, s) => a + s.remaining / 1000 * FM.calc.spoolPricePerKg(s, FM.store.settings()), 0);
       body.innerHTML = `<div class="toolbar"><div class="chips">${[30, 90, 365].map(d => `<button class="chip ${days === d ? 'on' : ''}" data-days="${d}">${d === 365 ? 'Posledný rok' : 'Posledných ' + d + ' dní'}</button>`).join('')}</div></div>
-        <div class="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        <div class="panel kpi-strip">
           <div class="kpi"><div class="lbl">Spotrebované</div><div class="val">${U.grams(total)}</div><div class="sub">${U.grams(total / days)} denne v priemere</div></div>
           <div class="kpi"><div class="lbl">Hodnota zásob</div><div class="val">${U.money(value)}</div><div class="sub">podľa nákupných cien</div></div>
           <div class="kpi"><div class="lbl">Sušenie</div><div class="val">${U.money(dryCost)}</div><div class="sub">${U.fmt(dryKWh, 1)} kWh, ${drying.length}× za obdobie</div></div>
@@ -678,7 +682,7 @@
       <dl class="sd-kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="sd-act"><button class="btn primary" data-spool-act="weigh" data-id="${s.id}">${FM.icons.scale}Odvážiť</button><button class="btn" data-spool-act="calc" data-id="${s.id}">${FM.icons.calc}Naceniť</button>
         ${FM.OFFLINE ? '' : `<button class="btn" data-spool-act="dry" data-id="${s.id}">${FM.icons.heat}Sušenie</button>`}<button class="btn" data-spool-act="edit" data-id="${s.id}">${FM.icons.edit}Upraviť</button></div>
-      ${jobs.length ? `<h3>Čo z nej vzniklo</h3><div class="sd-jobs">${jobs.slice(0, 5).map(j => `<button type="button" data-job="${j.id}">${ui.printTile(j.thumbnail, 'sm')}<span class="grow">${U.esc(j.name)}</span><span class="muted">${U.grams(gramsOf(j))}</span></button>`).join('')}</div>${jobs.length > 5 ? `<p class="muted small" style="margin:6px 0 0">a ${jobs.length - 5} ${U.plural(jobs.length - 5, 'ďalšia tlač', 'ďalšie tlače', 'ďalších tlačí')}</p>` : ''}` : ''}`;
+      ${jobs.length ? `<h3>Čo z nej vzniklo</h3><div class="sd-jobs">${jobs.slice(0, 5).map(j => `<button type="button" data-job="${j.id}">${ui.printTile(j.thumbnail, 'sm')}<span class="grow" title="${U.esc(j.name)}">${U.nm(j.name)}</span><span class="muted">${U.grams(gramsOf(j))}</span></button>`).join('')}</div>${jobs.length > 5 ? `<p class="muted small" style="margin:6px 0 0">a ${jobs.length - 5} ${U.plural(jobs.length - 5, 'ďalšia tlač', 'ďalšie tlače', 'ďalších tlačí')}</p>` : ''}` : ''}`;
   }
 
   function cardWeight(s, low, use) {

@@ -60,7 +60,7 @@
           <div class="panel flush">${rows.length ? `<table class="list est-table-list">
             <thead><tr><th style="width:52%">Model a pre koho</th><th style="width:18%">Dátum</th><th class="num" style="width:12%">Kusov</th><th class="num" style="width:18%">Spolu</th></tr></thead>
             <tbody>${rows.map(({ j, r }) => `<tr class="click ${j.id === this.sel ? 'sel' : ''}" data-id="${j.id}" tabindex="0" aria-selected="${j.id === this.sel}">
-              <td><span class="est-row">${thumbCell(j)}<span><b>${U.esc(j.name || 'Bez názvu')}</b><span class="muted small">${j.forWhom ? U.esc(j.forWhom) : 'bez mena'}${isQ(j) && j.items.length > 1 ? ` · ${j.items.length} ${U.plural(j.items.length, 'vec', 'veci', 'vecí')}` : ''}</span></span></span></td>
+              <td><span class="est-row">${thumbCell(j)}<span><b>${U.nm(j.name || 'Bez názvu')}</b><span class="muted small">${j.forWhom ? U.esc(j.forWhom) : 'bez mena'}${isQ(j) && j.items.length > 1 ? ` · ${j.items.length} ${U.plural(j.items.length, 'vec', 'veci', 'vecí')}` : ''}</span></span></span></td>
               <td>${U.date(j.date)}</td><td class="num">${U.fmt(r.totalPieces || 1)}</td><td class="num"><b>${U.money(r.priceGross)}</b></td></tr>`).join('')}</tbody>
             <tfoot><tr><td class="muted">${rows.length} ${U.plural(rows.length, 'odhad', 'odhady', 'odhadov')}${this.period === 'year' ? ` v roku ${year}` : this.period === 'month' ? ' tento mesiac' : ''}</td><td></td><td></td><td class="num"><b>${U.money(sum)}</b></td></tr></tfoot>
           </table>` : `<p class="muted" style="padding:20px">Tomuto hľadaniu nezodpovedá žiadny odhad.</p>`}</div>

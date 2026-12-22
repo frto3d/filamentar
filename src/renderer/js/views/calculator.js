@@ -204,7 +204,7 @@
         ${e.showImage && src ? `<div class="est-img"><img src="${src}" alt=""></div>` : ''}
         <table class="est-table">
           <thead><tr><th style="width:52%">Model</th><th class="r" style="width:14%">Kusov</th><th class="r" style="width:17%">Za kus</th><th class="r" style="width:17%">Spolu</th></tr></thead>
-          <tbody><tr><td><b>${U.esc(it.name || '3D tlač')}</b>${s ? `<div class="sub">${U.esc(s)}</div>` : ''}</td><td class="r">${U.fmt(r.totalPieces)}</td><td class="r">${U.money(r.piecePrice)}</td><td class="r">${U.money(r.priceGross)}</td></tr></tbody>
+          <tbody><tr><td><b>${U.nm(it.name || '3D tlač')}</b>${s ? `<div class="sub">${U.esc(s)}</div>` : ''}</td><td class="r">${U.fmt(r.totalPieces)}</td><td class="r">${U.money(r.piecePrice)}</td><td class="r">${U.money(r.priceGross)}</td></tr></tbody>
           <tfoot><tr><td>Spolu približne</td><td></td><td></td><td class="r total">${U.money(R.priceGross)}</td></tr></tfoot>
         </table>${notes}
         <p class="est-foot">${ESTIMATE_NOTE}</p>
@@ -212,7 +212,7 @@
     }
     const rows = R.items.map(x => {
       const src = imgSrc(x.item), s = sub(x.item);
-      return `<tr><td><div class="est-item">${e.showImage ? `<span class="est-item-img">${src ? `<img src="${src}" alt="">` : ''}</span>` : ''}<div><b>${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</b>${s ? `<div class="sub">${U.esc(s)}</div>` : ''}</div></div></td><td class="r">${U.fmt(x.r.totalPieces)}</td><td class="r">${U.money(x.r.piecePrice)}</td><td class="r">${U.money(x.r.priceGross)}</td></tr>`;
+      return `<tr><td><div class="est-item">${e.showImage ? `<span class="est-item-img">${src ? `<img src="${src}" alt="">` : ''}</span>` : ''}<div><b>${U.nm(x.item.name || 'Vec ' + (x.i + 1))}</b>${s ? `<div class="sub">${U.esc(s)}</div>` : ''}</div></div></td><td class="r">${U.fmt(x.r.totalPieces)}</td><td class="r">${U.money(x.r.piecePrice)}</td><td class="r">${U.money(x.r.priceGross)}</td></tr>`;
     }).join('') + R.shared.map(x => `<tr><td><div class="est-item">${e.showImage ? '<span class="est-item-img empty"></span>' : ''}<div><b>${U.esc(x.name)}</b><div class="sub">za celé nacenenie</div></div></div></td><td></td><td></td><td class="r">${U.money(x.cost)}</td></tr>`).join('');
     return `<article class="estimate" aria-label="Odhad ceny 3D tlače">${head}
       <table class="est-table multi">
@@ -260,7 +260,7 @@
       const it = R.items[0].item, r = R.items[0].r, src = imgSrc(it);
       return `<div class="est-mini">${date}
         ${src ? `<div class="est-mini-img"><img src="${src}" alt=""></div>` : ''}
-        <div class="cond est-mini-name">${U.esc(it.name || 'Bez názvu')}</div>
+        <div class="cond est-mini-name">${U.nm(it.name || 'Bez názvu')}</div>
         <div class="row between est-mini-line"><span>${U.fmt(r.totalPieces)} ks × ${U.money(r.piecePrice)}</span><span>${U.money(r.priceGross)}</span></div>
         <div class="row between est-mini-total"><span>Spolu približne</span><span>${U.money(R.priceGross)}</span></div>
         <span class="muted small">Približný odhad.${r.hours > 0 ? ` Čas tlače približne ${U.duration(r.hours * 60)}.` : ''}</span>
@@ -269,7 +269,7 @@
     return `<div class="est-mini">${date}
       <div class="cond est-mini-name">${q.title ? U.esc(q.title) : q.forWhom ? 'Pre: ' + U.esc(q.forWhom) : 'Nacenenie'}</div>
       <div class="est-mini-lines">
-        ${R.items.map(x => `<div class="row">${thumbHtml(x.item, 'sm')}<span class="grow">${U.fmt(x.r.totalPieces)} × ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</span><b>${U.money(x.r.priceGross)}</b></div>`).join('')}
+        ${R.items.map(x => `<div class="row">${thumbHtml(x.item, 'sm')}<span class="grow">${U.fmt(x.r.totalPieces)} × ${U.nm(x.item.name || 'Vec ' + (x.i + 1))}</span><b>${U.money(x.r.priceGross)}</b></div>`).join('')}
         ${R.shared.map(x => `<div class="row muted"><span class="grow">${U.esc(x.name)}</span><b>${U.money(x.cost)}</b></div>`).join('')}
       </div>
       <div class="row between est-mini-total"><span>Spolu približne</span><span>${U.money(R.priceGross)}</span></div>
@@ -476,8 +476,8 @@
         actions: [{ label: 'Nechať' }, { label: 'Odobrať', kind: 'danger solid', onClick: doIt }]
       });
     },
-    curName() { return U.esc(this.job.name || 'Bez názvu'); },
-    tileName(r, i) { const it = this.q.items[Number(i)]; return it ? `${Number(i) + 1}. ${U.esc(it.name || 'Bez názvu')}` : ''; },
+    curName() { return U.nm(this.job.name || 'Bez názvu'); },
+    tileName(r, i) { const it = this.q.items[Number(i)]; return it ? `${Number(i) + 1}. ${U.nm(it.name || 'Bez názvu')}` : ''; },
     itemReady: it => U.n(it.timeMin) > 0 && (it.filaments || []).some(f => U.n(f.grams) > 0),
 
     itemsSec() {
@@ -634,7 +634,7 @@
       return `
         <div class="panel wiz-head">
           ${multi ? this.itemSwitch() : ''}
-          <div><h2 class="wiz-h">${multi ? `${U.esc(j.name || 'Vec ' + (q.cur + 1))} – z čoho a ako dlho?` : 'Z čoho a ako dlho?'}</h2><p class="muted">${j.source === '3mf' || j.source === 'gcode' ? `Filamenty a čas tlače sú zo súboru${j.fileName ? ' ' + U.esc(j.fileName) : ''} – cievky som spároval so skladom podľa materiálu a farby. Skontroluj ich a doplň svoju prácu${multi ? ' pri tejto veci' : ''}.` : 'Vyber cievky, zadaj gramy a čas tlače jednej dosky. Potom doplň svoju prácu.'}</p></div>
+          <div><h2 class="wiz-h">${multi ? `${U.nm(j.name || 'Vec ' + (q.cur + 1))} – z čoho a ako dlho?` : 'Z čoho a ako dlho?'}</h2><p class="muted">${j.source === '3mf' || j.source === 'gcode' ? `Filamenty a čas tlače sú zo súboru${j.fileName ? ' ' + U.nm(j.fileName) : ''} – cievky som spároval so skladom podľa materiálu a farby. Skontroluj ich a doplň svoju prácu${multi ? ' pri tejto veci' : ''}.` : 'Vyber cievky, zadaj gramy a čas tlače jednej dosky. Potom doplň svoju prácu.'}</p></div>
         </div>
         <div class="panel wiz-sec">
           ${head('Filamenty', 'filTotal')}
@@ -696,14 +696,14 @@
         const main = mainImg(j);
         return `<div class="aside-price"><span>Odhad ceny</span><b class="big">${U.money(r.piecePrice)}<small> za kus</small></b><span class="in">Spolu ${U.money(R.priceGross)}, náklady ${U.money(R.cost)}</span></div>
           <div class="aside-body"><div class="aside-img wall">${main ? `<img src="${main.src}" alt="">` : FM.icons.cube}</div>
-          <div><h3>${U.esc(j.name || 'Bez názvu')}</h3><p class="muted">${kusy(r.totalPieces)}, ${U.esc(FM.store.printerName(j.printerId))}</p></div></div>
+          <div><h3>${U.nm(j.name || 'Bez názvu')}</h3><p class="muted">${kusy(r.totalPieces)}, ${U.esc(FM.store.printerName(j.printerId))}</p></div></div>
           <div class="aside-sel">${kv}</div>`;
       }
       return `<div class="aside-price"><span>Odhad ceny spolu</span><b class="big">${U.money(R.priceGross)}</b><span class="in">${kusy(R.totalPieces)}, náklady ${U.money(R.cost)}</span></div>
         <div class="aside-body"><h3>${q.forWhom ? 'Pre: ' + U.esc(q.forWhom) : U.esc(quoteName(q))}</h3>
         <ul class="aside-items" aria-label="Veci v nacenení">${R.items.map(x => `<li class="${x.i === q.cur ? 'on' : ''}"><button type="button" data-act="item" data-i="${x.i}" aria-pressed="${x.i === q.cur}">${thumbHtml(x.item, 'sm')}<span class="t"><b>${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</b><small>${kusy(x.r.totalPieces)}, ${U.duration(x.r.hours * 60)}</small></span><b>${U.money(x.r.priceGross)}</b></button></li>`).join('')}</ul>
         ${R.shared.map(x => `<div class="row between small aside-shared"><span class="muted">${U.esc(x.name)}, raz</span><b>${U.money(x.cost)}</b></div>`).join('')}</div>
-        <div class="aside-sel"><span class="muted small">Vybraná vec: ${U.esc(j.name || 'Vec ' + (q.cur + 1))}</span>${kv}</div>`;
+        <div class="aside-sel"><span class="muted small">Vybraná vec: ${U.nm(j.name || 'Vec ' + (q.cur + 1))}</span>${kv}</div>`;
     },
 
     // ---------- Krok 3: Cena ----------
@@ -764,7 +764,7 @@
         <tbody>${items.map(x => {
           const own = x.item.ownPricing, man = isManual(x.item);
           return `<tr class="${own ? 'own' : ''}">
-            <th scope="row"><span class="est-row">${thumbHtml(x.item, 'sm')}<span><b>${U.esc(x.item.name || (multi ? 'Vec ' + (x.i + 1) : 'Bez názvu'))}</b><small class="muted">${dosky(x.r.plates)}, ${U.grams(x.r.grams)}</small></span></span></th>
+            <th scope="row"><span class="est-row">${thumbHtml(x.item, 'sm')}<span><b>${U.nm(x.item.name || (multi ? 'Vec ' + (x.i + 1) : 'Bez názvu'))}</b><small class="muted">${dosky(x.r.plates)}, ${U.grams(x.r.grams)}</small></span></span></th>
             <td class="r">${U.fmt(x.r.totalPieces)}</td>
             <td class="r muted">${U.money(x.r.cost)}</td>
             <td><span class="price-mode">${man ? 'zadaná ručne' : `${modeText(x.job)}${multi ? (own ? ', vlastná' : ', spoločná') : ''}`}</span>${own
@@ -776,7 +776,7 @@
         }).join('')}</tbody>
         ${n > 1 ? `<tfoot><tr><th scope="row">${veci(n)}</th><td class="r">${U.fmt(R.totalPieces)}</td><td class="r">${U.money(sumCost)}</td><td></td><td></td><td class="r">${U.money(sumPrice)}</td></tr></tfoot>` : ''}
       </table></div>
-      ${low.length ? `<p class="low-note">${low.map(x => `${U.esc(x.item.name || 'Vec ' + (x.i + 1))} je pod nákladmi o ${U.money(-x.r.profit)}`).join('. ')}.</p>` : ''}`;
+      ${low.length ? `<p class="low-note">${low.map(x => `${U.nm(x.item.name || 'Vec ' + (x.i + 1))} je pod nákladmi o ${U.money(-x.r.profit)}`).join('. ')}.</p>` : ''}`;
     },
     ownPanel() {
       const i = this.ownOpen, it = this.q.items[i];

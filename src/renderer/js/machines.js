@@ -168,8 +168,9 @@
       const isA = t => !t.empty && t.global === s.now;
       const R = 14 + W;
       back += `<path d="M14 214V86Q14 14 92 14H${R - 78}Q${R} 14 ${R} 86V214L${R - 8} 404H22z" fill="#2B3142" stroke="#7F8AA0" stroke-opacity=".7" stroke-width="2"/><g class="pm-inrack">`;
-      for (let i = 0; i < M.rack[1]; i++) { const t = tr[M.rack[0] + i]; back += coil(rx(i), 26, r1(cw - 4), 108, t, isA(t), 0.92); slots.push({ g: t.global, x: r1(rx(i) + cw), y: 80 }); }
-      for (let i = 0; i < M.rack[0]; i++) { const t = tr[i]; back += coil(fx(i), 86, cw, 126, t, isA(t)); slots.push({ g: t.global, x: r1(fx(i) + cw + 4), y: 120 }); }
+      // sloty sa striedajú ako na tlačiarni: vpredu 1, 3, 5, 7, vzadu 2, 4, 6
+      for (let i = 0; i < M.rack[1]; i++) { const t = tr[2 * i + 1]; back += coil(rx(i), 26, r1(cw - 4), 108, t, isA(t), 0.92); slots.push({ g: t.global, x: r1(rx(i) + cw), y: 80 }); }
+      for (let i = 0; i < M.rack[0]; i++) { const t = tr[2 * i]; back += coil(fx(i), 86, cw, 126, t, isA(t)); slots.push({ g: t.global, x: r1(fx(i) + cw + 4), y: 120 }); }
       back += `</g><path d="M22 212V88Q22 22 94 22H${R - 80}Q${R - 8} 22 ${R - 8} 88V212" class="pm-lid"/><rect x="14" y="206" width="${W}" height="26" rx="8" fill="#3D4558" stroke="#7F8AA0" stroke-opacity=".7" stroke-width="2"/><path d="M44 252H${W - 16}L${W - 22} 386H50z" fill="#0B1122" stroke="#5E6980" stroke-width="2.4"/>`;
       tr.forEach((t, i) => {
         const x1 = r1(70 + i * (W - 112) / (n - 1)), x2 = r1(110 + i * (W - 192) / (n - 1));

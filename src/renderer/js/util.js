@@ -3,6 +3,8 @@
   const FM = window.FM = window.FM || {};
   const U = FM.util = {};
 
+  /** Názov výtlačku alebo súboru do HTML: dlhý názov s podčiarkovníkmi sa smie zalomiť za nimi. */
+  U.nm = s => U.esc(s).replace(/([_\-.]+)(?=\S)/g, '$1<wbr>');
   U.esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   U.$ = (sel, root) => (root || document).querySelector(sel);
   U.$$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));

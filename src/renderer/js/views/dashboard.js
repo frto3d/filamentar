@@ -48,7 +48,7 @@
           <div class="panel">
             <div class="panel-head"><h2>Posledné tlače</h2><button class="btn sm ghost" data-go="history">Všetky</button></div>
             ${recent.length ? `<table class="list prints"><thead><tr><th>Čo a na čom</th><th class="num">Náklady</th></tr></thead><tbody>${recent.map(j => `<tr class="click ${j.needsReview ? 'review' : ''}" data-job="${j.id}">
-              <td><div class="row" style="gap:12px">${ui.printTile(j.thumbnail, 'sm', ui.swatches(j))}<div style="min-width:0"><div class="pr-name">${U.esc(j.name)}</div><div class="muted small">${U.esc(FM.store.printerName(j.printerId))}, ${U.daysAgo(j.date)}</div></div></div></td>
+              <td><div class="row" style="gap:12px">${ui.printTile(j.thumbnail, 'sm', ui.swatches(j))}<div style="min-width:0"><div class="pr-name">${U.nm(j.name)}</div><div class="muted small">${U.esc(FM.store.printerName(j.printerId))}, ${U.daysAgo(j.date)}</div></div></div></td>
               <td class="num"><div style="font-weight:600">${U.money((j.cost || FM.store.compute(j)).cost)}</div>${j.status === 'done' ? '' : `<div>${ui.jobStatus(j)}</div>`}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Tlače sa sem zapíšu automaticky z pripojených tlačiarní alebo ich uložíš z kalkulačky.</p>'}
           </div>
           <div class="panel">

@@ -305,6 +305,10 @@ input[type=color].input { padding: 3px; width: 46px; flex: none; cursor: pointer
 table.list.prints th:first-child, table.list.prints td:first-child { padding-left: 0; }
 table.list.prints th:last-child, table.list.prints td:last-child { padding-right: 0; }
 .pr-name { font-weight: 600; font-size: 15px; line-height: 1.3; }
+/* Dlhé názvy bez medzier (napr. zo súboru) sa zalomia, nesmú roztiahnuť panel ani tabuľku */
+.pr-name, table.list td.nm b, .est-row b, .est-table b, .est-mini-name, .est-mini-lines .grow, .wiz-h, .wiz-head p, .item-head h3, .aside-sel > .muted, .low-note, .toast-t { overflow-wrap: anywhere; }
+table.list td.nm { min-width: 150px; }
+.est-row > span:last-child { min-width: 0; }
 .low-list { display: flex; flex-direction: column; }
 .low-row { display: flex; align-items: center; gap: 13px; padding: 8px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; font-size: 15px; line-height: 1.35; color: var(--ink); }
 .low-row:hover b { color: var(--accent); }
@@ -507,7 +511,7 @@ details.more .more-body { margin-top: 12px; }
 .ss-add { width: 58px; height: 142px; margin: 0 6px 72px; border: 1.5px dashed var(--line-strong); border-radius: 8px; background: color-mix(in srgb, var(--panel) 50%, transparent); color: var(--accent); display: grid; place-items: center; cursor: pointer; }
 .ss-add:hover { border-color: var(--accent); }
 .ss-add .ic { width: 22px; height: 22px; }
-.shelf-detail { flex: 1 1 296px; max-width: 420px; padding: 20px; }
+.shelf-detail { flex: 1 1 296px; min-width: 0; max-width: 420px; padding: 20px; }
 .sd-top { display: flex; gap: 16px; align-items: flex-end; }
 .sd-top .spool-edge { flex: none; }
 .sd-top > div { min-width: 0; }
@@ -522,6 +526,8 @@ details.more .more-body { margin-top: 12px; }
 .sd-act { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
 .shelf-detail h3 { font-family: var(--font); font-size: 15px; margin: 20px 0 4px; }
 .sd-jobs button { width: 100%; display: flex; align-items: center; gap: 11px; padding: 6px 0; border: 0; background: none; text-align: left; font-size: 14.5px; font-weight: 500; cursor: pointer; color: var(--ink); }
+.sd-jobs .grow { min-width: 0; overflow-wrap: anywhere; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sd-jobs .muted { white-space: nowrap; }
 .sd-jobs button:hover .grow { color: var(--accent); }
 .sd-jobs .tile { width: 38px; height: 38px; }
 .spool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
@@ -563,6 +569,7 @@ table.list td.num, table.list th.num { text-align: right; }
 .search.sm { width: 230px; }
 .search.sm .input { height: 32px; font-size: 13px; }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; max-height: 236px; overflow: auto; padding: 2px; }
+span.swatches { display: flex; flex: none; gap: 3px; max-height: none; padding: 0; overflow: visible; } /* bodky farieb v Histórii */
 .swatches.lib { max-height: none; grid-template-columns: repeat(auto-fill, minmax(124px, 1fr)); }
 .sw-tile { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); cursor: pointer; font: inherit; color: var(--ink); min-height: 44px; }
 .sw-tile:hover { border-color: var(--line-strong); }
@@ -1122,6 +1129,7 @@ table.list tfoot td { padding: 10px; border-top: 1px solid var(--line); }
 .item-head h3 { margin: 0; font-size: 22px; font-weight: 600; }
 .item-switch { display: flex; flex-direction: column; gap: 8px; }
 .item-switch > span { font-weight: 600; color: var(--ink-2); }
+.item-chip > span:not(.ok) { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item-chip { height: 52px; padding: 0 12px 0 6px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--ink); display: flex; align-items: center; gap: 8px; font: inherit; font-weight: 500; cursor: pointer; }
 .item-chip:hover { border-color: var(--ink-3); }
 .item-chip.on { border: 2px solid var(--accent); background: var(--glass); font-weight: 700; padding: 0 11px 0 5px; }
