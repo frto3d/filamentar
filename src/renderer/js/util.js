@@ -148,6 +148,9 @@
     });
   });
 
+  /** Text chyby z hlavného procesu bez technického začiatku. */
+  U.errText = e => String((e && e.message) || e || '').replace(/^Error invoking remote method '[^']*': (\w*Error: )?/, '');
+
   U.formData = (root) => {
     const out = {};
     U.$$('[name]', root).forEach(el => {

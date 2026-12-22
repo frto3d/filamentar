@@ -10,6 +10,12 @@ const models = require('../shared/models');
 const COLLECTIONS = ['printers', 'spools', 'jobs', 'shopping', 'library', 'supplies'];
 const SCHEMA_VERSION = 1;
 
+/** Tlačiareň pre okno a zálohu: bez tajných údajov. */
+function publicPrinter(p) {
+  const { accessCode, tlsPins, ...rest } = p;
+  return Object.assign(rest, { hasAccessCode: !!accessCode });
+}
+
 function uid(prefix) {
   return (prefix || '') + crypto.randomBytes(6).toString('hex');
 }
@@ -53,6 +59,7 @@ class Store {
     d.settings = Object.assign({}, models.DEFAULT_SETTINGS, d.settings || {});
     // prístup z tabletu bol vo verziách 1.7–1.8, teraz je aplikácia len v počítači
     delete d.settings.webAccess; delete d.webKey;
+    delete d.updateToken; // kľúč na aktualizácie zo súkromného repozitára už netreba – repozitár je verejný
     d.settings.tariff = Object.assign({}, models.DEFAULT_SETTINGS.tariff, d.settings.tariff || {});
     COLLECTIONS.forEach(c => { if (!Array.isArray(d[c])) d[c] = []; });
     d.runtime = d.runtime || { active: {} };
@@ -91,7 +98,7 @@ class Store {
     clearTimeout(this._timer);
     const write = () => {
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 1));
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 1), { mode: 0o600 }); // číta ho len tento používateľ
       fs.renameSync(tmp, this.file);
     };
     if (immediate) write();
@@ -99,10 +106,12 @@ class Store {
   }
 
   snapshot() {
-    const { runtime, cloud, updateToken, webKey, ...rest } = this.data; // webKey: zo starších verzií, nikam sa neposiela
+    const { runtime, cloud, updateToken, webKey, ...rest } = this.data; // updateToken, webKey: zo starších verzií, nikam sa neposielajú
     const out = JSON.parse(JSON.stringify(Object.assign(rest, { active: runtime.active })));
     // token Bambu účtu nikdy neopustí hlavný proces (ani v zálohe)
-    out.cloud = cloud && cloud.token ? { loggedIn: true, email: cloud.email || '', region: cloud.region || 'global', expiresAt: cloud.expiresAt || null } : { loggedIn: false, region: (cloud && cloud.region) || 'global' };
+    // ani prístupové kódy a odtlačky certifikátov tlačiarní – okno vie len to, či je kód uložený
+    out.printers = (out.printers || []).map(publicPrinter);
+    out.cloud = cloud && (cloud.token || cloud.uid) ? { loggedIn: true, email: cloud.email || '', region: cloud.region || 'global', expiresAt: cloud.expiresAt || null } : { loggedIn: false, region: (cloud && cloud.region) || 'global' };
     return out;
   }
 
@@ -133,6 +142,7 @@ class Store {
   }
 
   remove(collection, id) {
+    if (!COLLECTIONS.includes(collection)) throw new Error('Neznáma kolekcia ' + collection);
     this.data[collection] = this.data[collection].filter(x => x.id !== id);
     this.save(); this._emit(collection);
     return true;
@@ -143,12 +153,48 @@ class Store {
   replaceAll(newData) {
     const keepRuntime = this.data.runtime;
     const keepCloud = this.data.cloud;
-    const keepUpdateToken = this.data.updateToken;
+    // záloha neobsahuje prístupové kódy ani cesty k programom – pri tých istých tlačiarňach ostanú terajšie
+    const old = new Map(this.data.printers.map(p => [p.id, p]));
+    const local = { ffmpegPath: this.data.settings.ffmpegPath || '', watchFolder: this.data.settings.watchFolder || '' };
     this.data = this._migrate(Object.assign({}, newData));
     this.data.runtime = keepRuntime;
     this.data.cloud = keepCloud || null;
-    this.data.updateToken = keepUpdateToken || null;
+    Object.assign(this.data.settings, local);
+    this.data.printers.forEach(p => {
+      delete p.hasAccessCode; delete p.tlsPins;
+      const o = old.get(p.id);
+      if (!o || o.serial !== p.serial) return;
+      if (!p.accessCode && o.accessCode) p.accessCode = o.accessCode;
+      if (o.tlsPins) p.tlsPins = o.tlsPins;
+    });
     this.save(true); this._emit('all');
+  }
+
+  /**
+   * Prístupové kódy uložené staršou verziou nešifrovane: zašifruje ich v dátach, v denných zálohách
+   * aj v kópiách poškodeného súboru. @param secret modul secrets
+   */
+  secureCodes(secret) {
+    if (!secret.available()) return 0;
+    let n = 0;
+    this.data.printers.forEach(p => {
+      if (!p.accessCode || secret.isEncrypted(p.accessCode)) return;
+      const enc = secret.encrypt(p.accessCode);
+      if (enc) { p.accessCode = enc; n++; }
+    });
+    if (n) this.save(true);
+    const scrub = file => {
+      try {
+        const out = secret.scrubText(fs.readFileSync(file, 'utf8'));
+        if (!out) return;
+        fs.writeFileSync(file + '.tmp', out, { mode: 0o600 });
+        fs.renameSync(file + '.tmp', file);
+        n++;
+      } catch (e) { /* zálohu, ktorá sa nedá prečítať, necháme tak */ }
+    };
+    try { fs.readdirSync(this.backupDir).filter(f => /^filamentar-[\d-]+\.json$/.test(f)).forEach(f => scrub(path.join(this.backupDir, f))); } catch (e) { /* */ }
+    try { fs.readdirSync(this.dir).filter(f => /^filamentar-data\.json\.poskodeny-\d+$/.test(f)).forEach(f => scrub(path.join(this.dir, f))); } catch (e) { /* */ }
+    return n;
   }
 
   /** Úprava viacerých záznamov naraz (napr. odpočet filamentu). */
@@ -158,4 +204,4 @@ class Store {
   }
 }
 
-module.exports = { Store, uid };
+module.exports = { Store, uid, publicPrinter };

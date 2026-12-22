@@ -13,24 +13,32 @@ on:
         type: boolean
         default: false
 
+# Bezpečnosť:
+#  - úlohy, v ktorých beží kód balíkov z npm (testy, zostavenie), smú repozitár len čítať; zapisovať do vydaní
+#    smú len úlohy, ktoré nič z npm nespúšťajú,
+#  - akcie sú pripnuté na presnú verziu (odtlačok), inštalačné skripty balíkov sa nespúšťajú,
+#  - hotová aplikácia sa pred zverejnením naozaj spustí; ak sa nespustí, nič sa nevydá.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
-env:
-  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     outputs:
       release: ${{ steps.v.outputs.release }}
       version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: v
         run: |
           VERSION=$(node -p "require('./package.json').version")
@@ -52,43 +60,52 @@ jobs:
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+      - run: npm ci --ignore-scripts
+      - name: Známe chyby v balíkoch, ktoré sú súčasťou aplikácie
+        run: npm audit --omit=dev --audit-level=high
       - run: npm test
 
   windows:
     needs: [check, test]
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Zostaviť inštalačku
         shell: bash
         run: |
           set -o pipefail
           npx electron-builder --win nsis --x64 --publish never 2>&1 | tee build.log
-      - name: Nahrať do konceptu vydania
-        shell: bash
+      - name: Vyskúšať, že sa zostavená aplikácia spustí
+        shell: pwsh
+        timeout-minutes: 4
         run: |
-          set -e
-          V=${{ needs.check.outputs.version }}
-          # čistý začiatok: zmazať všetky koncepty tejto verzie (aj zvyšky po zlyhaných pokusoch)
-          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"v$V\") | .id"); do
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
-          done
-          ls -la dist
-          gh release create "v$V" "dist/Filamentar-Setup-$V.exe" "dist/Filamentar-Setup-$V.exe.blockmap" dist/latest.yml \
-            --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Filamentár $V" --notes-file build/release-notes.md
+          $p = Start-Process -FilePath "dist/win-unpacked/Filamentar.exe" -ArgumentList "--self-test" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Output "::error title=Aplikácia sa nespustila::Skúška trvala príliš dlho."; exit 1 }
+          Get-Content (Join-Path $env:TEMP "filamentar-self-test.txt") -ErrorAction SilentlyContinue
+          if ($p.ExitCode -ne 0) { Write-Output "::error title=Aplikácia sa nespustila::Kód $($p.ExitCode)"; exit 1 }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows
+          path: |
+            dist/Filamentar-Setup-*.exe
+            dist/Filamentar-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 3
       - name: Vypísať chybu
         if: failure()
         shell: bash
@@ -103,31 +120,68 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.mac
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts
       - name: Zostaviť aplikáciu
         run: |
           set -o pipefail
           npx electron-builder --mac dmg zip --x64 --arm64 --publish never 2>&1 | tee build.log
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
-      - name: Nahrať do konceptu vydania
-        run: |
-          V=${{ needs.check.outputs.version }}
-          gh release upload "v$V" dist/*.dmg dist/*.zip dist/*.blockmap dist/latest-mac.yml --clobber --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mac
+          path: |
+            dist/*.dmg
+            dist/*.zip
+            dist/*.blockmap
+            dist/latest-mac.yml
+          if-no-files-found: error
+          retention-days: 3
 
   publish:
     needs: [check, windows, mac]
-    if: always() && needs.windows.result == 'success'
+    if: always() && needs.windows.result == 'success' && needs.mac.result != 'failure'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      V: ${{ needs.check.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: vydanie
+          merge-multiple: true
+      - name: Skontrolovať súbory
+        run: |
+          [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Neplatné číslo verzie"; exit 1; }
+          ls -la vydanie
+          test -f "vydanie/Filamentar-Setup-$V.exe" && test -f "vydanie/Filamentar-Setup-$V.exe.blockmap" && test -f vydanie/latest.yml
+          # odtlačok v latest.yml musí sedieť s inštalačkou – podľa neho si aplikácia overí stiahnutú aktualizáciu
+          WANT=$(grep -m1 '^sha512:' vydanie/latest.yml | cut -d' ' -f2)
+          HAVE=$(openssl dgst -sha512 -binary "vydanie/Filamentar-Setup-$V.exe" | base64 -w0)
+          [ "$WANT" = "$HAVE" ] || { echo "Odtlačok inštalačky nesedí"; exit 1; }
+      - name: Nahrať do konceptu vydania
+        run: |
+          set -e
+          # čistý začiatok: zmazať všetky koncepty tejto verzie (aj zvyšky po zlyhaných pokusoch)
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"v$V\") | .id"); do
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+          gh release create "v$V" vydanie/* \
+            --repo "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --title "Filamentár $V" --notes-file build/release-notes.md
       - name: Zverejniť vydanie
         run: |
-          V=${{ needs.check.outputs.version }}
           gh release edit "v$V" --repo "$GITHUB_REPOSITORY" --draft=false --latest
           gh release view "v$V" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'
       - name: Upratať staré koncepty

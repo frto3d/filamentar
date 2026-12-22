@@ -67,6 +67,38 @@
     return { plates, slicerVersion: ver ? ver[1] : '' };
   }
 
+  // Najviac toľkoto sa z jedného 3MF rozbalí – malý súbor môže po rozbalení zaplniť celú pamäť.
+  const MAX_ENTRY = 512 * 1024 * 1024, MAX_TOTAL = 1024 * 1024 * 1024, MAX_FILES = 20000;
+  /**
+   * Rozbalí jednu položku po častiach a zastaví sa pri strope (udávanej veľkosti v ZIP sa neverí).
+   * @param type 'string' | 'uint8array'
+   * @param o.limit strop na položku; o.head = stačí začiatok s toľkými bajtmi
+   */
+  function readEntry(entry, type, budget, o) {
+    o = o || {};
+    const limit = Math.min(o.limit || MAX_ENTRY, budget.left);
+    return new Promise((resolve, reject) => {
+      const parts = []; let size = 0, done = false;
+      const stream = entry.internalStream('uint8array');
+      const finish = () => {
+        if (done) return; done = true;
+        budget.left -= size;
+        const all = new Uint8Array(size); let at = 0;
+        parts.forEach(p => { all.set(p, at); at += p.length; });
+        resolve(type === 'string' ? new TextDecoder().decode(all) : all);
+      };
+      stream.on('data', chunk => {
+        if (done) return;
+        size += chunk.length; parts.push(chunk);
+        if (o.head && size >= o.head) { stream.pause(); finish(); return; }
+        if (size > limit) { done = true; parts.length = 0; stream.pause(); reject(new Error('Súbor 3MF je po rozbalení priveľký.')); }
+      });
+      stream.on('error', e => { if (!done) { done = true; reject(e); } });
+      stream.on('end', finish);
+      stream.resume();
+    });
+  }
+
   /**
    * @param data ArrayBuffer | Uint8Array | Buffer
    * @returns {Promise<{kind, sliced, plates, projectName, slicer, message}>}
@@ -75,12 +107,15 @@
     opts = opts || {};
     const zip = await JSZip.loadAsync(data);
     const files = Object.keys(zip.files);
+    if (files.length > MAX_FILES) throw new Error('Súbor 3MF obsahuje priveľa položiek.');
+    const budget = { left: MAX_TOTAL };
+    const load = (name, type, o) => readEntry(zip.file(name), type, budget, o);
     const find = name => files.find(f => f.toLowerCase() === name.toLowerCase());
     const out = { kind: '3mf', sliced: false, plates: [], slicer: '', projectName: '', message: '' };
 
     const modelFile = find('3D/3dmodel.model');
     if (modelFile) {
-      const head = (await zip.file(modelFile).async('string')).slice(0, 6000);
+      const head = (await load(modelFile, 'string', { head: 24000 })).slice(0, 6000);
       const app = head.match(/<metadata name="Application">([^<]*)</);
       const title = head.match(/<metadata name="Title">([^<]*)</);
       out.slicer = app ? app[1] : '';
@@ -91,7 +126,7 @@
     const psFile = find('Metadata/project_settings.config');
     if (psFile) {
       try {
-        const cfg = JSON.parse(await zip.file(psFile).async('string'));
+        const cfg = JSON.parse(await load(psFile, 'string'));
         out.layerHeight = toNum(cfg.layer_height) || 0;
         out.firstLayerHeight = toNum(cfg.initial_layer_print_height) || 0;
       } catch (e) { /* nevadí */ }
@@ -99,7 +134,7 @@
 
     const sliceFile = find('Metadata/slice_info.config');
     if (sliceFile) {
-      const info = parseSliceInfo(await zip.file(sliceFile).async('string'));
+      const info = parseSliceInfo(await load(sliceFile, 'string'));
       out.plates = info.plates.filter(p => p.timeS > 0 || p.weightG > 0);
       if (info.slicerVersion && !out.slicer) out.slicer = 'Bambu Studio ' + info.slicerVersion;
     }
@@ -108,7 +143,7 @@
     if (!out.plates.length) {
       const gfiles = files.filter(f => /^Metadata\/plate_\d+\.gcode$/i.test(f));
       for (const gf of gfiles) {
-        const text = await zip.file(gf).async('string');
+        const text = await load(gf, 'string');
         const g = parseGcodeText(text.slice(0, 400000), text.slice(-200000));
         if (g.timeS || g.weightG) {
           out.plates.push({ index: toNum(gf.match(/plate_(\d+)/i)[1]), timeS: g.timeS, weightG: g.weightG, filaments: g.filaments, objects: [], warnings: [] });
@@ -121,14 +156,14 @@
     if (opts.layers) {
       for (const p of out.plates) {
         const gf = find(`Metadata/plate_${p.index}.gcode`);
-        if (gf) { try { p.layers = layerProfile(await zip.file(gf).async('string')); } catch (e) { p.layers = null; } }
+        if (gf) { try { p.layers = layerProfile(await load(gf, 'string')); } catch (e) { p.layers = null; } }
       }
     }
 
     // Náhľady
     for (const p of out.plates) {
       const thumbName = find(`Metadata/plate_${p.index}.png`) || find(`Metadata/top_plate_${p.index}.png`);
-      if (thumbName && opts.thumbnails !== false) p.thumbnail = await zip.file(thumbName).async('uint8array');
+      if (thumbName && opts.thumbnails !== false) p.thumbnail = await load(thumbName, 'uint8array', { limit: 30 * 1024 * 1024 });
     }
 
     out.sliced = out.plates.length > 0;
@@ -137,7 +172,7 @@
       const ps = find('Metadata/project_settings.config');
       if (ps) {
         try {
-          const cfg = JSON.parse(await zip.file(ps).async('string'));
+          const cfg = JSON.parse(await load(ps, 'string'));
           const types = cfg.filament_type || [];
           const cols = cfg.filament_colour || [];
           out.projectFilaments = types.map((t, i) => ({ id: i + 1, type: t, color: normColor(cols[i]) }));

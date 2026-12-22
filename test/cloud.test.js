@@ -96,8 +96,9 @@ function fakeCloud(mode) {
     const cl = mqttTarget({ connection: 'cloud', serial: 'S' }, { host: 'us.mqtt.bambulab.com', username: 'u_1', password: 'T' });
     assert.strictEqual(cl.url, 'mqtts://us.mqtt.bambulab.com:8883'); assert.strictEqual(cl.options.username, 'u_1'); assert.strictEqual(cl.options.rejectUnauthorized, true);
     assert.ok(/Bambu účtu/.test(mqttTarget({ connection: 'cloud', serial: 'S' }, null).error));
-    const lan = mqttTarget({ connection: 'lan', ip: '1.2.3.4', serial: 'S', accessCode: 'A' });
-    assert.strictEqual(lan.options.username, 'bblp'); assert.strictEqual(lan.options.rejectUnauthorized, false);
+    const lan = mqttTarget({ connection: 'lan', ip: '192.168.1.4', serial: 'S', accessCode: 'A' });
+    assert.strictEqual(lan.options.username, 'bblp'); assert.strictEqual(lan.cloud, false);
+    assert.ok(/domácej sieti/.test(mqttTarget({ connection: 'lan', ip: '1.2.3.4', serial: 'S', accessCode: 'A' }).error), 'na internet sa kód nepošle');
   });
 
   await test('záznam tlače cez účet: spotreba z cloudu podľa slotu AMS, jeden dopyt', async () => {

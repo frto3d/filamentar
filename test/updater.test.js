@@ -23,10 +23,11 @@ const { setupUpdater, publishConfig } = require('../src/main/updater.js');
     on: (ev, fn) => { handlers[ev] = fn; },
     checkForUpdates: async () => { handlers['checking-for-update'](); handlers['update-available']({ version: '9.9.9' }); }
   };
-  const up = setupUpdater({ send: (...a) => sent.push(a), notify: () => {}, getToken: () => null, saveToken: () => {}, autoUpdater: fake, isPackaged: true });
+  const up = setupUpdater({ send: (...a) => sent.push(a), notify: () => {}, autoUpdater: fake, isPackaged: true });
   assert.notStrictEqual(up.state().state, 'off', 'nainštalovaná aplikácia musí mať aktualizácie zapnuté');
   assert.strictEqual(up.state().releasesUrl, 'https://github.com/frto3d/filamentar/releases/latest');
-  assert.deepStrictEqual(feeds[0], { provider: 'github', owner: 'frto3d', repo: 'filamentar' });
+  assert.deepStrictEqual(feeds, [{ provider: 'github', owner: 'frto3d', repo: 'filamentar' }]);
+  assert.ok(fake.allowDowngrade === false && fake.allowPrerelease === false && fake.disableWebInstaller === true, 'staršia verzia sa nesmie nainštalovať');
   await up.check();
   assert.ok(['downloading', 'available'].includes(up.state().state) && up.state().version === '9.9.9');
   console.log('updater ok');

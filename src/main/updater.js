@@ -28,34 +28,26 @@ function notesText(notes) {
   return raw.replace(/<\/(p|li|h\d)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1500);
 }
 
-function humanize(err, hasToken) {
+function humanize(err) {
   const m = String(err && err.message || err || '');
-  if (/\b401\b|Bad credentials/i.test(m)) return 'Kľúč na aktualizácie je neplatný alebo mu vypršala platnosť. Vytvor nový a vlož ho v Nastaveniach.';
-  if (/\b404\b/.test(m) && hasToken) return 'Kľúč na aktualizácie nemá prístup k repozitáru filamentar, alebo v ňom ešte nie je zverejnená verzia.';
-  if (/\b404\b/.test(m)) return 'Aktualizácie sa nedajú načítať. Ak je repozitár súkromný, vlož v Nastaveniach kľúč na aktualizácie.';
+  if (/\b404\b/.test(m)) return 'Na GitHube sa nenašla žiadna zverejnená verzia.';
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::ERR_|ENETUNREACH|EAI_AGAIN/i.test(m)) return 'Aktualizácie sa nepodarilo skontrolovať – počítač je asi bez internetu.';
   if (/404|No published versions|Cannot find latest/i.test(m)) return 'Na GitHube zatiaľ nie je zverejnená žiadna verzia.';
   if (/rate limit/i.test(m)) return 'GitHub dočasne obmedzil počet dopytov. Skúsim to neskôr.';
   return 'Kontrola aktualizácií zlyhala: ' + m.split('\n')[0].slice(0, 160);
 }
 
-function setupUpdater({ send, notify, beforeInstall, getToken, saveToken, autoUpdater: injected, isPackaged }) {
+function setupUpdater({ send, notify, beforeInstall, autoUpdater: injected, isPackaged }) {
   const mac = process.platform === 'darwin';
   const url = releasesUrl();
   const pub = publishConfig();
-  const hasToken = () => !!(getToken && getToken());
-  const state = { state: 'idle', current: app.getVersion(), version: null, percent: 0, error: '', notes: '', checkedAt: null, manualDownload: mac, releasesUrl: url, hasToken: hasToken() };
+  const state = { state: 'idle', current: app.getVersion(), version: null, percent: 0, error: '', notes: '', checkedAt: null, manualDownload: mac, releasesUrl: url };
   const emit = patch => { Object.assign(state, patch); send('update:status', Object.assign({}, state)); };
   const api = {
-    state: () => Object.assign({}, state, { hasToken: hasToken() }),
+    state: () => Object.assign({}, state),
     check: async () => state,
     install: () => {},
-    open: () => { if (url) shell.openExternal(url); },
-    setToken: async token => {
-      if (saveToken) saveToken(token ? String(token).trim() : null);
-      state.hasToken = hasToken();
-      return api.state();
-    }
+    open: () => { if (url) shell.openExternal(url); }
   };
   if (!(isPackaged === undefined ? app.isPackaged : isPackaged)) { state.state = 'dev'; return api; }
 
@@ -63,16 +55,12 @@ function setupUpdater({ send, notify, beforeInstall, getToken, saveToken, autoUp
   try { if (!autoUpdater) autoUpdater = require('electron-updater').autoUpdater; }
   catch (e) { state.state = 'off'; state.error = 'Modul aktualizácií chýba.'; return api; }
 
-  // súkromný repozitár: aktualizácie cez GitHub API s kľúčom len na čítanie (zadáva ho používateľ)
-  const configureFeed = () => {
-    const token = getToken ? getToken() : null;
-    if (token) autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo, private: true, token });
-    else autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo });
-  };
-  configureFeed();
+  autoUpdater.setFeedURL({ provider: 'github', owner: pub.owner, repo: pub.repo });
   autoUpdater.autoDownload = !mac;
   autoUpdater.autoInstallOnAppQuit = !mac;
   autoUpdater.allowPrerelease = false;
+  autoUpdater.allowDowngrade = false;      // staršia verzia so známou chybou sa nesmie podstrčiť
+  autoUpdater.disableWebInstaller = true;
   autoUpdater.on('checking-for-update', () => emit({ state: 'checking', error: '' }));
   autoUpdater.on('update-available', info => emit({ state: mac ? 'available' : 'downloading', version: info.version, percent: 0, notes: notesText(info.releaseNotes) }));
   autoUpdater.on('update-not-available', () => emit({ state: 'latest', checkedAt: Date.now() }));
@@ -81,14 +69,14 @@ function setupUpdater({ send, notify, beforeInstall, getToken, saveToken, autoUp
     emit({ state: 'ready', version: info.version, percent: 100, notes: notesText(info.releaseNotes) || state.notes });
     notify('Nová verzia Filamentára je pripravená', `Verzia ${info.version} sa nainštaluje po reštarte aplikácie.`);
   });
-  autoUpdater.on('error', err => emit({ state: 'error', error: humanize(err, hasToken()), checkedAt: Date.now() }));
+  autoUpdater.on('error', err => emit({ state: 'error', error: humanize(err), checkedAt: Date.now() }));
 
   let checking = false;
   api.check = async () => {
     if (checking || state.state === 'downloading' || state.state === 'ready') return api.state();
     checking = true;
     try { await autoUpdater.checkForUpdates(); }
-    catch (e) { emit({ state: 'error', error: humanize(e, hasToken()), checkedAt: Date.now() }); }
+    catch (e) { emit({ state: 'error', error: humanize(e), checkedAt: Date.now() }); }
     finally { checking = false; }
     return api.state();
   };
@@ -96,13 +84,6 @@ function setupUpdater({ send, notify, beforeInstall, getToken, saveToken, autoUp
     if (mac || state.state !== 'ready') { api.open(); return; }
     if (beforeInstall) beforeInstall();
     setImmediate(() => autoUpdater.quitAndInstall(true, true));
-  };
-  const baseSetToken = api.setToken;
-  api.setToken = async token => {
-    await baseSetToken(token);
-    configureFeed();
-    if (state.state !== 'downloading' && state.state !== 'ready') { state.state = 'idle'; await api.check(); }
-    return api.state();
   };
   if (!injected) {
     setTimeout(api.check, 10000);

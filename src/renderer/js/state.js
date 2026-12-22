@@ -41,7 +41,7 @@
       api.onPrinterStatus((id, st) => { S.live[id] = Object.assign({ state: { gcodeState: 'UNKNOWN', ams: [] } }, S.live[id] || {}, { status: st.status, error: st.error }); FM.store.emit('printer', id); });
       api.onPrinterInfo((id, info) => { S.firmware[id] = info.firmware; });
       api.onPrinterLog((id, entry) => { (S.logs[id] = S.logs[id] || []).push(entry); if (S.logs[id].length > 80) S.logs[id].shift(); FM.store.emit('printer', id, 'log'); });
-      api.onCommandResult((id, r) => { if (!r.ok) FM.util.toast('Tlačiareň príkaz odmietla', 'Na ovládanie z aplikácie treba na tlačiarni zapnúť režim LAN Only + Developer Mode.', 'bad'); });
+      api.onCommandResult((id, r) => { if (!r.ok) FM.util.toast('Tlačiareň príkaz odmietla', 'Na ovládanie z aplikácie treba na tlačiarni zapnúť režim LAN Only + Developer Mode. Ak chceš len sledovať, zvoľ v úprave tlačiarne „len sledovanie“.', 'bad'); });
       api.onCameraFrame((id, buf) => FM.store.emit('camera', id, buf));
       api.onCameraError((id, msg) => FM.store.emit('camera', id, null, msg));
       api.onToast(t => FM.util.toast(t.title, t.body));

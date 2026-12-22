@@ -6,6 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const SRC = path.join(__dirname, '..');
 const RENDERER = path.join(SRC, 'renderer');
@@ -25,7 +26,6 @@ const script = (name, code) => `<script>/* ${name} */\n${code.replace(/<\/script
 function buildOfflineHtml(o) {
   o = o || {};
   let html = read(path.join(RENDERER, 'index.html'));
-  // vložené skripty – politika „len súbory z aplikácie“ by ich zablokovala
   html = html.replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/i, '');
   html = html.replace(/<title>[^<]*<\/title>/, `<title>Filamentár – offline sklad a kalkulačka</title>\n  <meta name="generator" content="Filamentár ${String(o.version || '').replace(/[^\w.\- ]/g, '')}">`);
   html = html.replace(/<link rel="stylesheet" href="([^"]+)">/g, (m, href) => {
@@ -41,7 +41,12 @@ function buildOfflineHtml(o) {
     return script(src, read(path.resolve(RENDERER, src)));
   });
   if (!html.includes('id="fm-offline-data"')) throw new Error('Offline súbor sa nepodarilo zostaviť (chýba miesto pre dáta).');
-  return html;
+  // Spustia sa len skripty vložené aplikáciou (podľa odtlačku) a súbor sa nesmie pripojiť na internet.
+  // Prehliadač počíta odtlačok z textu s koncami riadkov LF.
+  html = html.replace(/\r\n?/g, '\n');
+  const hashes = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1], 'utf8').digest('base64')}'`);
+  const csp = `default-src 'none'; script-src ${hashes.join(' ')}; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none'`;
+  return html.replace('<meta charset="utf-8">', `<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="${csp}">`);
 }
 
 module.exports = { buildOfflineHtml };

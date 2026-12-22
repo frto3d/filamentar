@@ -6,14 +6,15 @@
  *  - X1, P2S, X2D, H2: RTSPS na porte 322 – prevod na snímky cez ffmpeg, ak je nainštalovaný.
  */
 const { EventEmitter } = require('events');
-const tls = require('tls');
 const fs = require('fs');
+const path = require('path');
 const { spawn } = require('child_process');
+const lan = require('./lan');
 
 class JpegStream extends EventEmitter {
-  constructor(ip, accessCode) {
+  constructor(ip, accessCode, pin) {
     super();
-    this.ip = ip; this.accessCode = accessCode;
+    this.ip = ip; this.accessCode = accessCode; this.pin = pin;
     this.stopped = false; this.socket = null; this.buf = Buffer.alloc(0); this.expect = 0;
   }
 
@@ -31,14 +32,17 @@ class JpegStream extends EventEmitter {
   start() {
     this.stopped = false;
     this.buf = Buffer.alloc(0); this.expect = 0;
-    const s = tls.connect({ host: this.ip, port: 6000, rejectUnauthorized: false, timeout: 15000 }, () => {
-      s.write(JpegStream.authPacket(this.accessCode));
-      this.emit('status', 'connected');
-    });
+    let s;
+    try {
+      s = lan.connectPinned({ host: this.ip, port: 6000, timeout: 15000, pin: this.pin, onPin: fp => { this.pin = fp; this.emit('pin', 'cam', fp); } }, sock => {
+        sock.write(JpegStream.authPacket(this.accessCode));
+        this.emit('status', 'connected');
+      });
+    } catch (e) { this.stopped = true; this.emit('error', e); return; }
     this.socket = s;
     s.on('data', chunk => this._onData(chunk));
     s.on('timeout', () => { this.emit('error', new Error('Kamera neodpovedá (port 6000).')); s.destroy(); });
-    s.on('error', err => this.emit('error', err));
+    s.on('error', err => { if (err.code === 'CERT_CHANGED' || err.code === 'NOT_LAN') this.stopped = true; this.emit('error', err); });
     s.on('close', () => {
       this.emit('status', 'closed');
       if (!this.stopped) setTimeout(() => { if (!this.stopped) this.start(); }, 3000);
@@ -72,27 +76,49 @@ class JpegStream extends EventEmitter {
 function findFfmpeg(custom) {
   const candidates = [custom, '/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg',
     'C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe'].filter(Boolean);
-  for (const c of candidates) { try { if (fs.existsSync(c)) return c; } catch (e) { /* */ } }
-  return 'ffmpeg'; // skúsi PATH
+  const names = process.platform === 'win32' ? ['ffmpeg.exe'] : ['ffmpeg'];
+  // priečinky z PATH, len s plnou cestou – nikdy nie aktuálny priečinok
+  String(process.env.PATH || '').split(path.delimiter).filter(d => path.isAbsolute(d)).forEach(d => names.forEach(n => candidates.push(path.join(d, n))));
+  return candidates.find(isFfmpeg) || null;
 }
 
+/** Program, ktorý sa smie spustiť: existujúci súbor s menom ffmpeg na miestnom disku. */
+function isFfmpeg(file) {
+  try {
+    if (!path.isAbsolute(file) || /^[\\/]{2}/.test(file) || !/^ffmpeg(\.exe)?$/i.test(path.basename(file))) return false;
+    return fs.statSync(file).isFile();
+  } catch (e) { return false; }
+}
+
+const redact = (text, code) => { let t = String(text).replace(/rtsps?:\/\/[^\s'"]*/gi, 'rtsps://…'); if (code) t = t.split(code).join('•••'); return t; };
+
 class RtspStream extends EventEmitter {
-  constructor(ip, accessCode, ffmpegPath) {
+  constructor(ip, accessCode, ffmpegPath, pin) {
     super();
-    this.url = `rtsps://bblp:${encodeURIComponent(accessCode)}@${ip}:322/streaming/live/1`;
+    this.ip = ip; this.pin = pin; this.accessCode = String(accessCode || '');
     this.ffmpeg = findFfmpeg(ffmpegPath);
     this.proc = null; this.stopped = false; this.buf = Buffer.alloc(0);
   }
 
   start() {
     this.stopped = false;
+    if (!this.ffmpeg) { this.stopped = true; this.emit('error', new Error('Na kameru X1/P2S/H2 treba ffmpeg. Nainštaluj ho a vyber ho v Nastaveniach.')); return; }
+    lan.probe({ host: this.ip, port: 322, pin: this.pin, onPin: fp => { this.pin = fp; this.emit('pin', 'rtsp', fp); } })
+      .then(() => { if (!this.stopped) this._run(); })
+      .catch(e => { if (e.code === 'CERT_CHANGED' || e.code === 'NOT_LAN') this.stopped = true; this.emit('error', new Error(e.message + (e.code === 'CERT_CHANGED' ? '' : ' Je v tlačiarni zapnuté „LAN Mode Liveview“?'))); });
+  }
+
+  _run() {
+    const h = lan.lanHost(this.ip).host;
+    this.url = `rtsps://bblp:${encodeURIComponent(this.accessCode)}@${h.includes(':') ? '[' + h + ']' : h}:322/streaming/live/1`;
     const args = ['-hide_banner', '-loglevel', 'error', '-rtsp_transport', 'tcp', '-i', this.url,
       '-an', '-vf', 'fps=4,scale=960:-2', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-q:v', '6', 'pipe:1'];
     try { this.proc = spawn(this.ffmpeg, args, { windowsHide: true }); }
     catch (e) { this.emit('error', new Error('ffmpeg sa nepodarilo spustiť.')); return; }
     let errText = '';
     this.proc.on('error', () => this.emit('error', new Error('Na kameru X1/P2S/H2 treba ffmpeg. Nainštaluj ho a cestu zadaj v Nastaveniach.')));
-    this.proc.stderr.on('data', d => { errText = (errText + d.toString()).slice(-400); });
+    // prístupový kód sa nesmie dostať do hlásenia ani do denníka
+    this.proc.stderr.on('data', d => { errText = redact(errText + d.toString(), this.accessCode).slice(-400); });
     this.proc.stdout.on('data', chunk => this._onData(chunk));
     this.proc.on('exit', code => {
       if (!this.stopped) {
@@ -125,9 +151,10 @@ class RtspStream extends EventEmitter {
 function createCameraStream(printer, models, settings) {
   const prof = models.modelProfile(printer.model);
   const mode = printer.cameraMode && printer.cameraMode !== 'auto' ? printer.cameraMode : prof.camera;
-  if (mode === 'jpeg6000') return new JpegStream(printer.ip, printer.accessCode);
-  if (mode === 'rtsps322') return new RtspStream(printer.ip, printer.accessCode, settings && settings.ffmpegPath);
+  const pins = printer.tlsPins || {};
+  if (mode === 'jpeg6000') return new JpegStream(printer.ip, printer.accessCode, pins.cam);
+  if (mode === 'rtsps322') return new RtspStream(printer.ip, printer.accessCode, settings && settings.ffmpegPath, pins.rtsp);
   return null;
 }
 
-module.exports = { JpegStream, RtspStream, createCameraStream, findFfmpeg };
+module.exports = { JpegStream, RtspStream, createCameraStream, findFfmpeg, isFfmpeg, redact };

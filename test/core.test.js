@@ -322,9 +322,8 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
   });
 
   // ---------- MQTT proti simulovanej tlačiarni ----------
-  const aedesFactory = require('aedes');
-  const createBroker = aedesFactory.createBroker || aedesFactory;
-  const broker = typeof createBroker === 'function' && createBroker.length === 0 && aedesFactory.createBroker ? await aedesFactory.createBroker() : createBroker();
+  const { Aedes } = require('aedes');
+  const broker = await Aedes.createBroker();
   const SERIAL = '01P00A000000001';
   broker.authenticate = (client, user, pass, cb) => cb(null, user === 'bblp' && String(pass) === '12345678');
   const received = [];

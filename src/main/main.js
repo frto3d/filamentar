@@ -1,7 +1,7 @@
 /*
  * Filamentár – hlavný proces Electronu.
  */
-const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage, Menu, Tray, session, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Notification, nativeImage, Menu, Tray, session, safeStorage, protocol } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const QRCode = require('qrcode');
@@ -9,9 +9,9 @@ const QRCode = require('qrcode');
 const models = require('../shared/models');
 const calc = require('../shared/calc');
 const parsers = require('../shared/parsers');
-const { Store, uid } = require('./store');
+const { Store, uid, publicPrinter } = require('./store');
 const { PrinterConnection, testConnection } = require('./bambu');
-const { createCameraStream } = require('./camera');
+const { createCameraStream, isFfmpeg } = require('./camera');
 const { fetchPrintFile } = require('./ftp');
 const { readPlug } = require('./plug');
 const { JobTracker } = require('./tracker');
@@ -19,6 +19,10 @@ const { BambuCloud, REGIONS } = require('./cloud');
 const { setupUpdater } = require('./updater');
 const mobileSync = require('../shared/mobilesync');
 const { buildOfflineHtml } = require('./offline-build');
+const { createSecrets } = require('./secrets');
+const { lanHost } = require('./lan');
+const sanitize = require('../shared/sanitize');
+const pageProtocol = require('./page-protocol');
 
 /** Ten istý HMS kód sa pripomenie najskôr po 6 hodinách. */
 const HMS_REPEAT_MS = 6 * 60 * 60 * 1000;
@@ -28,6 +32,12 @@ const isMac = process.platform === 'darwin';
 // Dáta sú vždy v priečinku „Filamentár“, nech sa aplikácia volá akokoľvek
 // (musí byť nastavené pred zámkom jednej inštancie).
 app.setPath('userData', path.join(app.getPath('appData'), 'Filamentár'));
+// Skúšobné spustenie zostavenej aplikácie pred vydaním: prázdne dočasné dáta, načíta okno a skončí (0 = v poriadku).
+const selfTest = process.argv.includes('--self-test');
+if (selfTest) app.setPath('userData', fs.mkdtempSync(path.join(app.getPath('temp'), 'filamentar-test-')));
+// Vydaná aplikácia sa nespustí s ladením na diaľku – iný program by cez neho čítal obsah okna.
+if (app.isPackaged && process.argv.some(a => /^--?(remote-debugging|inspect|debug)/i.test(a))) app.exit(1);
+pageProtocol.register(protocol); // musí byť pred spustením aplikácie
 let win = null;
 let tray = null;
 let quitting = false;
@@ -52,7 +62,20 @@ function send(channel, ...args) {
 
 // obsluhy volaní z okna
 const handlers = new Map();
-function handle(channel, fn) { handlers.set(channel, fn); ipcMain.handle(channel, fn); }
+function handle(channel, fn) {
+  const guarded = (e, ...args) => {
+    if (!trustedSender(e)) throw new Error('Nepovolené volanie.');
+    return fn(e, ...args);
+  };
+  handlers.set(channel, guarded); ipcMain.handle(channel, guarded);
+}
+const PAGE_URL = pageProtocol.PAGE_URL;
+const isOwnPage = url => String(url || '').split(/[?#]/)[0] === PAGE_URL;
+/** Volania prijíma len z hlavného rámca vlastného okna aplikácie. */
+function trustedSender(e) {
+  const f = e && e.senderFrame;
+  return !!(win && !win.isDestroyed() && e.sender === win.webContents && f && !f.parent && isOwnPage(f.url));
+}
 
 
 function notify(title, body) {
@@ -132,8 +155,10 @@ async function pollCloudOnline() {
 function startConnection(printer) {
   stopConnection(printer.id);
   if (!printer.connect) return;
+  printer = withCode(store.get('printers', printer.id) || printer);
   const conn = new PrinterConnection(printer, { getCloudCredentials: () => cloud.mqttCredentials() });
   connections.set(printer.id, conn);
+  conn.on('pin', (service, fp, name) => rememberPin(printer.id, service, fp, name));
   conn.on('status', s => {
     send('printer:status', printer.id, s);
     if (s.status === 'connected') {
@@ -214,18 +239,26 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webSecurity: true,
+      webviewTag: false,
+      devTools: !app.isPackaged,
       spellcheck: false
     }
   });
   win.once('ready-to-show', () => win.show());
-  win.loadFile(path.join(__dirname, '../renderer/index.html'));
+  win.loadURL(PAGE_URL);
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: 'deny' };
   });
   // bočné tlačidlo myši „späť“ vo Windows
   win.on('app-command', (e, cmd) => { if (cmd === 'browser-backward') send('app:menu', 'back'); });
-  win.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
+  win.webContents.on('will-navigate', (e, url) => { if (!isOwnPage(url)) { e.preventDefault(); if (/^https?:\/\//.test(url)) shell.openExternal(url); } });
+  win.webContents.on('will-attach-webview', e => e.preventDefault());
+  // stránka smie len kopírovať text do schránky – žiadna kamera, mikrofón, poloha ani upozornenia prehliadača
+  const allowed = perm => perm === 'clipboard-sanitized-write';
+  win.webContents.session.setPermissionRequestHandler((wc, perm, cb) => cb(allowed(perm)));
+  win.webContents.session.setPermissionCheckHandler((wc, perm) => allowed(perm));
   win.on('close', e => {
     if (!quitting && store.data.settings.runInBackground !== false) {
       e.preventDefault();
@@ -285,7 +318,7 @@ function buildMenu() {
       ]
     },
     { label: 'Úpravy', submenu: [{ role: 'undo', label: 'Späť' }, { role: 'redo', label: 'Znova' }, { type: 'separator' }, { role: 'cut', label: 'Vystrihnúť' }, { role: 'copy', label: 'Kopírovať' }, { role: 'paste', label: 'Prilepiť' }, { role: 'selectAll', label: 'Vybrať všetko' }] },
-    { label: 'Zobraziť', submenu: [{ role: 'reload', label: 'Obnoviť' }, { role: 'toggleDevTools', label: 'Vývojárske nástroje' }, { type: 'separator' }, { role: 'resetZoom', label: 'Pôvodná veľkosť' }, { role: 'zoomIn', label: 'Zväčšiť' }, { role: 'zoomOut', label: 'Zmenšiť' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Celá obrazovka' }] },
+    { label: 'Zobraziť', submenu: [{ role: 'reload', label: 'Obnoviť' }, ...(app.isPackaged ? [] : [{ role: 'toggleDevTools', label: 'Vývojárske nástroje' }]), { type: 'separator' }, { role: 'resetZoom', label: 'Pôvodná veľkosť' }, { role: 'zoomIn', label: 'Zväčšiť' }, { role: 'zoomOut', label: 'Zmenšiť' }, { type: 'separator' }, { role: 'togglefullscreen', label: 'Celá obrazovka' }] },
     { label: 'Okno', submenu: [{ role: 'minimize', label: 'Minimalizovať' }, { role: 'zoom', label: 'Zväčšiť okno' }] }
   ];
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -303,11 +336,22 @@ async function exportBackup() {
 }
 
 // ---------- Bambu účet ----------
-/** Tajné údaje (token Bambu účtu, kľúč na aktualizácie) šifruje systém – Windows DPAPI / macOS Keychain. */
-const secret = {
-  encrypt: t => (safeStorage.isEncryptionAvailable() ? 'enc:' + safeStorage.encryptString(t).toString('base64') : 'raw:' + t),
-  decrypt: s => (String(s).startsWith('enc:') ? safeStorage.decryptString(Buffer.from(String(s).slice(4), 'base64')) : String(s).replace(/^raw:/, ''))
-};
+const secret = createSecrets(safeStorage);
+
+/** Tlačiareň s čitateľným prístupovým kódom – len v hlavnom procese, na chvíľu spojenia. */
+const withCode = p => Object.assign({}, p, { accessCode: p.accessCode ? secret.decrypt(p.accessCode) || '' : '' });
+
+/** Zapamätá si odtlačok certifikátu tlačiarne (prvé spojenie). */
+function rememberPin(id, service, fp, name) {
+  const p = store.get('printers', id);
+  if (!p || (p.tlsPins && p.tlsPins[service])) return;
+  p.tlsPins = Object.assign({}, p.tlsPins, { [service]: fp });
+  store.save();
+  if (service === 'mqtt') {
+    log(p, 'Certifikát tlačiarne zapamätaný. Prístupový kód sa odteraz posiela len jej.');
+    if (/^[0-9A-Z]{15}$/.test(name || '') && p.serial && name !== p.serial) log(p, `Pozor: na adrese ${p.ip} sa hlási tlačiareň so sériovým číslom končiacim na ${name.slice(-4)}. Skontroluj IP adresu.`);
+  }
+}
 
 // ---------- Odpracované hodiny tlačiarní ----------
 const HOURS_MAX_AGE = 24 * 3600 * 1000; // celú históriu z Bambu cloudu najviac raz za deň (šetrne k ich serveru)
@@ -380,9 +424,49 @@ function checkLifetime(printerId) {
   }
 }
 
+// prístupové kódy tlačiarní z Bambu účtu – len v pamäti hlavného procesu
+const cloudCodes = new Map();
+async function clearBambuSession() {
+  try { await bambuSession.clearStorageData(); await bambuSession.clearCache(); } catch (e) { /* */ }
+}
+
+/** Tlačiareň z formulára: kontrola adries, prístupový kód zašifrovať, prázdny kód = nechať uložený. */
+function preparePrinter(item) {
+  delete item.hasAccessCode; delete item.tlsPins;
+  if (item.ip) lanHost(item.ip);
+  if (item.plug && item.plug.ip) lanHost(item.plug.ip);
+  const old = item.id ? store.get('printers', item.id) : null;
+  let code = typeof item.accessCode === 'string' ? item.accessCode.trim() : '';
+  delete item.accessCode;
+  if (item.clearAccessCode) { delete item.clearAccessCode; item.accessCode = ''; return; }
+  const serial = item.serial !== undefined ? item.serial : old && old.serial;
+  const typed = !!code;
+  if (!code && !(old && old.accessCode) && serial && cloudCodes.has(serial)) code = cloudCodes.get(serial);
+  if (code) {
+    const ok = /^[\x21-\x7e]{1,64}$/.test(code), enc = ok ? secret.encrypt(code) : null;
+    if (typed && !ok) throw new Error('Prístupový kód obsahuje nepovolené znaky.');
+    if (typed && !enc) throw new Error('Systém neponúka bezpečné uloženie prístupového kódu, preto som ho neuložil.');
+    if (enc) item.accessCode = enc;
+  }
+  // iná tlačiareň alebo adresa = iný certifikát
+  if (old && ((item.ip !== undefined && item.ip !== old.ip) || (item.serial !== undefined && item.serial !== old.serial))) item.tlsPins = undefined;
+}
+
 function setupCloud() {
-  bambuSession = session.fromPartition('persist:bambu');
+  // len v pamäti – prihlasovacie cookies sa na disk nezapisujú; zvyšok zo starších verzií sa zmaže
+  try { fs.rmSync(path.join(app.getPath('userData'), 'Partitions', 'bambu'), { recursive: true, force: true }); } catch (e) { /* */ }
+  bambuSession = session.fromPartition('bambu', { cache: false });
+  bambuSession.setPermissionRequestHandler((wc, perm, cb) => cb(false));
+  bambuSession.setPermissionCheckHandler(() => false);
+  bambuSession.on('will-download', e => e.preventDefault());
   bambuSession.setUserAgent(bambuSession.getUserAgent() + ' Filamentar/' + app.getVersion());
+  // token zo starej verzie bez šifrovania: zašifrovať, a keď to systém nevie, neponechať ho na disku
+  const acc = store.data.cloud;
+  if (acc && !secret.isEncrypted(acc.token)) {
+    const plain = acc.token ? secret.decrypt(acc.token) : null, enc = plain ? secret.encrypt(plain) : null;
+    if (enc) acc.token = enc; else store.data.cloud = { region: acc.region || 'global' };
+    store.save(true);
+  }
   cloud = new BambuCloud({
     store,
     userAgent: 'Filamentar/' + app.getVersion(),
@@ -408,10 +492,10 @@ function webLogin(region) {
   return new Promise(resolve => {
     const w = new BrowserWindow({
       width: 480, height: 760, parent: win || undefined, modal: false, title: 'Prihlásenie do Bambu Lab',
-      autoHideMenuBar: true, webPreferences: { partition: 'persist:bambu', contextIsolation: true, nodeIntegration: false, sandbox: true }
+      autoHideMenuBar: true, webPreferences: { session: bambuSession, contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, devTools: false }
     });
     let done = false;
-    const finish = res => { if (done) return; done = true; clearInterval(timer); if (!w.isDestroyed()) w.close(); resolve(res); };
+    const finish = res => { if (done) return; done = true; clearInterval(timer); if (!w.isDestroyed()) w.close(); if (res.status !== 'ok') clearBambuSession(); resolve(res); };
     const timer = setInterval(async () => {
       try {
         const tok = await cloud.getCookie('token');
@@ -419,15 +503,19 @@ function webLogin(region) {
       } catch (err) { finish({ status: 'error', message: err.message }); }
     }, 1500);
     w.on('closed', () => finish({ status: 'cancel', message: 'Prihlásenie bolo zrušené.' }));
-    w.webContents.setWindowOpenHandler(({ url }) => { w.loadURL(url); return { action: 'deny' }; });
+    const httpsOnly = url => /^https:\/\//i.test(url);
+    w.webContents.setWindowOpenHandler(({ url }) => { if (httpsOnly(url)) w.loadURL(url); return { action: 'deny' }; });
+    w.webContents.on('will-navigate', (e, url) => { if (!httpsOnly(url)) e.preventDefault(); });
+    w.webContents.on('will-redirect', (e, url) => { if (!httpsOnly(url)) e.preventDefault(); });
     w.loadURL(r.web + (region === 'china' ? '/zh/sign-in' : '/en/sign-in'));
   });
 }
 
 async function fetchImage(url) {
   try {
-    const res = await bambuSession.fetch(url);
-    if (!res.ok) return null;
+    if (!/^https:\/\//i.test(String(url || ''))) return null;
+    const res = await bambuSession.fetch(url, { credentials: 'omit' });
+    if (!res.ok || Number(res.headers.get('content-length')) > 20 * 1024 * 1024) return null;
     return makeThumb(new Uint8Array(await res.arrayBuffer()));
   } catch (e) { return null; }
 }
@@ -488,16 +576,20 @@ function registerIpc() {
     app: { version: app.getVersion(), platform: process.platform, dataPath: app.getPath('userData') }
   }));
 
-  handle('settings:set', (e, patch) => store.setSettings(patch));
+  handle('settings:set', (e, patch) => store.setSettings(sanitize.settingsPatch(patch, models.DEFAULT_SETTINGS)));
 
   handle('item:upsert', (e, collection, item) => {
+    item = sanitize.clean(item);
+    if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('Neplatný záznam.');
+    if (collection === 'printers') preparePrinter(item);
     const before = item.id ? JSON.stringify(store.get(collection, item.id) || {}) : null;
     const saved = store.upsert(collection, item);
     if (collection === 'printers') {
       const b = before ? JSON.parse(before) : {};
-      const connChanged = ['ip', 'serial', 'accessCode', 'connect', 'connection'].some(k => b[k] !== saved[k]);
+      const connChanged = ['ip', 'serial', 'accessCode', 'connect', 'connection', 'readOnly'].some(k => b[k] !== saved[k]);
       if (connChanged || !connections.has(saved.id)) { if (saved.connect) startConnection(saved); else stopConnection(saved.id); }
-      else { const c = connections.get(saved.id); if (c) c.cfg = saved; }
+      else { const c = connections.get(saved.id); if (c) c.cfg = withCode(saved); }
+      return publicPrinter(saved);
     }
     return saved;
   });
@@ -509,6 +601,7 @@ function registerIpc() {
 
   handle('job:save', (e, job, opts) => {
     opts = opts || {};
+    job = sanitize.clean(job);
     const settings = store.data.settings;
     const old = job.id ? store.get('jobs', job.id) : null;
     store.mutate(d => {
@@ -563,9 +656,10 @@ function registerIpc() {
   });
 
   handle('data:replace', (e, data) => {
-    if (!data || typeof data !== 'object' || !Array.isArray(data.spools)) throw new Error('Súbor nie je záloha Filamentára.');
+    data = sanitize.backup(data, models.DEFAULT_SETTINGS);
     [...connections.keys()].forEach(stopConnection);
     store.replaceAll(data);
+    store.secureCodes(secret); // staršie zálohy majú prístupové kódy nešifrované
     store.data.printers.forEach(p => p.connect && startConnection(p));
     return true;
   });
@@ -589,7 +683,30 @@ function registerIpc() {
     log(p || id, `Odoslaný príkaz: ${name}${arg !== undefined ? ' ' + arg : ''}`);
     return { ok: c.command(name, arg) };
   });
-  handle('printer:test', (e, cfg) => testConnection(cfg, cfg.connection === 'cloud' ? 15000 : 12000, { getCloudCredentials: () => cloud.mqttCredentials() }));
+  handle('printer:test', (e, cfg) => {
+    cfg = sanitize.clean(cfg) || {};
+    // kód z formulára, inak uložený kód tej istej tlačiarne
+    const p = cfg.id ? store.get('printers', cfg.id) : null;
+    const same = p && p.serial === cfg.serial;
+    const code = cfg.accessCode || (same && p.accessCode ? secret.decrypt(p.accessCode) : '') || cloudCodes.get(cfg.serial) || '';
+    return testConnection(Object.assign({}, cfg, { accessCode: code, readOnly: true, tlsPins: same && p.tlsPins && p.ip === cfg.ip ? Object.assign({}, p.tlsPins) : {} }), cfg.connection === 'cloud' ? 15000 : 12000, { getCloudCredentials: () => cloud.mqttCredentials() });
+  });
+  handle('printer:trust', (e, id) => {
+    const p = store.get('printers', id);
+    if (!p) return false;
+    delete p.tlsPins; store.save(true);
+    log(p, 'Uložený certifikát zmazaný, pri ďalšom spojení si zapamätám nový.');
+    if (p.connect) startConnection(p);
+    return true;
+  });
+  handle('ffmpeg:choose', async () => {
+    const { canceled, filePaths } = await dialog.showOpenDialog(win, { title: 'Vyber program ffmpeg', properties: ['openFile'], filters: process.platform === 'win32' ? [{ name: 'ffmpeg', extensions: ['exe'] }] : [] });
+    if (canceled || !filePaths.length) return null;
+    if (!isFfmpeg(filePaths[0])) throw new Error('Toto nie je program ffmpeg z tohto počítača.');
+    store.setSettings({ ffmpegPath: filePaths[0] });
+    return filePaths[0];
+  });
+  handle('ffmpeg:clear', () => { store.setSettings({ ffmpegPath: '' }); return true; });
 
   // ---------- Bambu účet ----------
   const cloudCall = fn => async (...args) => {
@@ -597,7 +714,10 @@ function registerIpc() {
     catch (err) { return { status: 'error', message: String(err && err.message || err) }; }
   };
   const afterLogin = r => {
-    if (r && r.status === 'ok') store.data.printers.filter(p => p.connection === 'cloud' && p.connect).forEach(startConnection);
+    if (r && r.status === 'ok') {
+      clearBambuSession(); // prihlasovacie cookies už netreba
+      store.data.printers.filter(p => p.connection === 'cloud' && p.connect).forEach(startConnection);
+    }
     return r;
   };
   handle('cloud:status', () => cloud.status());
@@ -609,10 +729,16 @@ function registerIpc() {
   handle('cloud:logout', async () => {
     store.data.printers.filter(p => p.connection === 'cloud').forEach(p => stopConnection(p.id));
     cloud.logout();
-    try { await bambuSession.clearStorageData({ storages: ['cookies'] }); } catch (err) { /* */ }
+    cloudCodes.clear();
+    await clearBambuSession();
     return { status: 'ok' };
   });
-  handle('cloud:devices', cloudCall(async () => ({ status: 'ok', devices: await cloud.devices() })));
+  handle('cloud:devices', cloudCall(async () => {
+    const devices = await cloud.devices();
+    // prístupové kódy ostanú v hlavnom procese; k tlačiarni sa uložia zašifrované pri jej pridaní
+    devices.forEach(d => { if (d.serial && d.accessCode) cloudCodes.set(d.serial, d.accessCode); });
+    return { status: 'ok', devices: devices.map(({ accessCode, ...d }) => d) };
+  }));
   handle('printer:snapshots', () => {
     const out = {};
     store.data.printers.forEach(p => {
@@ -655,10 +781,12 @@ function registerIpc() {
     stopCamera(id);
     const p = store.get('printers', id);
     if (!p) return { ok: false, message: 'Tlačiareň neexistuje.' };
+    if (p.readOnly && p.connection !== 'cloud') return { ok: false, message: 'Pri pripojení „len sledovanie“ sa kamera nepoužíva.' };
     if (p.connection === 'cloud' && (!p.ip || !p.accessCode)) return { ok: false, message: 'Pri pripojení cez Bambu účet Bambu Lab kameru iným aplikáciám nesprístupňuje. Kamera ide cez LAN + Developer Mode.' };
-    const cam = createCameraStream(p, models, store.data.settings);
+    const cam = createCameraStream(withCode(p), models, store.data.settings);
     if (!cam) return { ok: false, message: 'Pre tento model nie je kamera dostupná.' };
     cameras.set(id, cam);
+    cam.on('pin', (service, fp) => rememberPin(id, service, fp));
     cam.on('frame', buf => send('camera:frame', id, buf));
     cam.on('error', err => send('camera:error', id, String(err && err.message || err)));
     cam.on('status', s => send('camera:status', id, s));
@@ -673,7 +801,7 @@ function registerIpc() {
   });
 
   handle('file:save', async (e, { defaultName, content, filters, encoding }) => {
-    const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: defaultName, filters });
+    const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: path.basename(String(defaultName || 'subor')), filters });
     if (canceled || !filePath) return { ok: false };
     fs.writeFileSync(filePath, encoding === 'base64' ? Buffer.from(content, 'base64') : content);
     return { ok: true, path: filePath };
@@ -695,8 +823,9 @@ function registerIpc() {
   handle('qr:svg', (e, text) => QRCode.toString(String(text), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' }));
   handle('notify', (e, title, body) => { notify(title, body); return true; });
   // offline súbor (sklad a kalkulačka v jednom HTML): vytvorenie, náhľad a zápis zmien
-  handle('mobile:preview', (e, changes) => mobileSync.planChanges(store.data, changes));
+  handle('mobile:preview', (e, changes) => mobileSync.planChanges(store.data, sanitize.clean(changes)));
   handle('mobile:apply', (e, changes) => {
+    changes = sanitize.clean(changes);
     let result;
     store.mutate(d => {
       result = mobileSync.applyChanges(d, changes, {
@@ -711,32 +840,56 @@ function registerIpc() {
   });
   handle('offline:html', () => buildOfflineHtml({ version: app.getVersion(), snapshot: mobileSync.snapshotForOffline(store.data, app.getVersion()) }));
 
-  handle('update:status', () => updater.state());
+  handle('update:status', () => (updater ? updater.state() : { state: 'off' }));
   handle('update:check', () => updater.check());
   handle('update:install', () => { updater.install(); return true; });
-  handle('update:setToken', (e, token) => updater.setToken(token));
+}
+
+/** Overí, že sa zostavená aplikácia naozaj spustí: okno, skripty, preload aj čítanie dát. */
+function runSelfTest() {
+  const end = (code, text) => {
+    console.log(text);
+    try { fs.writeFileSync(path.join(app.getPath('temp'), 'filamentar-self-test.txt'), text); fs.rmSync(app.getPath('userData'), { recursive: true, force: true }); } catch (e) { /* */ }
+    app.exit(code);
+  };
+  const fail = why => end(1, 'SELF-TEST ZLYHAL: ' + why);
+  setTimeout(() => fail('čas vypršal'), 60000);
+  win.webContents.on('render-process-gone', (e, d) => fail('okno spadlo: ' + d.reason));
+  win.webContents.on('did-fail-load', (e, code, text) => fail('stránka sa nenačítala: ' + text));
+  win.webContents.on('did-finish-load', () => setTimeout(async () => {
+    try {
+      const r = await win.webContents.executeJavaScript(`(async () => {
+        const d = await window.api.getData();
+        return { nav: document.querySelectorAll('#sidebar button, #sidebar a').length, view: document.getElementById('view').textContent.trim().length, data: Array.isArray(d.data.spools), version: d.app.version, font: document.fonts.size };
+      })()`);
+      if (!(r.nav > 5 && r.view > 20 && r.data && r.version === app.getVersion())) return fail(JSON.stringify(r));
+      end(0, 'SELF-TEST OK ' + JSON.stringify(Object.assign(r, { sifrovanie: safeStorage.isEncryptionAvailable() })));
+    } catch (e) { fail(e.message); }
+  }, 2500));
 }
 
 app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   store.load();
+  store.secureCodes(secret);
   setupCloud();
   tracker = new JobTracker({
-    store, readPlug, fetchPrintFile, parse3mf: (buf, o) => parsers.parse3mf(buf, o), notify, makeThumb, log,
+    store, readPlug, parse3mf: (buf, o) => parsers.parse3mf(buf, o), notify, makeThumb, log,
+    fetchPrintFile: (printer, name) => fetchPrintFile(withCode(printer), name, { onPin: fp => rememberPin(printer.id, 'ftp', fp) }),
     fetchCloudInfo: (printer, act) => cloud.printInfo(printer, act), fetchImage,
     onJob: job => { send('job:auto', job); addJobHours(job); checkLifetime(job.printerId); }
   });
   store.onChange(kind => send('data:changed', kind));
   setInterval(() => pollCloudOnline().catch(() => {}), 3 * 60 * 1000);
+  pageProtocol.serve(protocol, session.defaultSession);
   registerIpc();
   buildMenu();
   createWindow();
+  if (selfTest) { runSelfTest(); return; }
   createTray();
   startWatch();
   updater = setupUpdater({
     send, notify,
-    getToken: () => { try { return store.data.updateToken ? secret.decrypt(store.data.updateToken) : null; } catch (e) { return null; } },
-    saveToken: t => { store.data.updateToken = t ? secret.encrypt(t) : null; store.save(true); },
     beforeInstall: () => {
       quitting = true;
       [...cameras.keys()].forEach(stopCamera);

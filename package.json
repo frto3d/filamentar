@@ -1,7 +1,7 @@
 {
   "name": "filamentar",
   "productName": "Filamentár",
-  "version": "1.22.0",
+  "version": "1.23.0",
   "description": "Náklady na 3D tlač, sklad filamentov a živé napojenie na Bambu Lab tlačiarne",
   "main": "src/main/main.js",
   "author": "FRTO3D",
@@ -10,20 +10,20 @@
   "dependencies": {
     "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.1",
-    "basic-ftp": "^5.3.1",
+    "basic-ftp": "^6.2.6",
     "electron-updater": "^6.8.11",
     "jszip": "^3.10.2",
     "mqtt": "^5.17.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "aedes": "^0.51.3",
-    "electron": "^45.7.0",
+    "aedes": "^2.1.0",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0"
   },
   "scripts": {
     "start": "electron .",
-    "test": "node test/core.test.js && node test/cloud.test.js && node test/updater.test.js && node test/library.test.js && node test/mobilesync.test.js && node test/offline.test.js && node test/main.smoke.js",
+    "test": "node test/core.test.js && node test/security.test.js && node test/cloud.test.js && node test/updater.test.js && node test/library.test.js && node test/mobilesync.test.js && node test/offline.test.js && node test/main.smoke.js",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",
     "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never",
     "dist:linux": "electron-builder --linux AppImage --publish never"
@@ -44,6 +44,16 @@
       "build/trayTemplate@2x.png",
       "package.json"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableCookieEncryption": true,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "enableEmbeddedAsarIntegrityValidation": true,
+      "onlyLoadAppFromAsar": true,
+      "grantFileProtocolExtraPrivileges": false,
+      "resetAdHocDarwinSignature": true
+    },
     "win": {
       "target": [
         "nsis",
@@ -104,5 +114,8 @@
         "releaseType": "draft"
       }
     ]
+  },
+  "overrides": {
+    "semver@>=7.0.0 <7.8.6": "^7.8.6"
   }
 }

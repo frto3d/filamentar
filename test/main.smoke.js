@@ -6,13 +6,87 @@ Module._resolveFilename = function (req, ...a) { if (req === 'electron') return 
 const E = require('electron');
 const fsx = require('fs'), osx = require('os');
 const watchDir = fsx.mkdtempSync(path.join(osx.tmpdir(), 'fm-watch-'));
-fsx.writeFileSync(path.join(E.__test.dir, 'filamentar-data.json'), JSON.stringify({ settings: { watchFolder: watchDir } }));
+const dataFile = path.join(E.__test.dir, 'filamentar-data.json');
+// dáta zo staršej verzie: nešifrovaný prístupový kód, nešifrovaný token a kľúč na aktualizácie
+const oldData = JSON.stringify({ settings: { watchFolder: watchDir }, updateToken: 'raw:github_pat_STARY', cloud: { email: 'a@b.sk', uid: 'u1', region: 'global', token: 'raw:STARYTOKEN' },
+  printers: [{ id: 'pold', name: 'Stará', model: 'A1', ip: '127.0.0.1', serial: 'SOLD', accessCode: 'OLDCODE1', connect: false }] }, null, 1);
+fsx.writeFileSync(dataFile, oldData);
+fsx.mkdirSync(path.join(E.__test.dir, 'zalohy'));
+fsx.writeFileSync(path.join(E.__test.dir, 'zalohy', 'filamentar-2026-12-20.json'), oldData);
+fsx.writeFileSync(dataFile + '.poskodeny-123', oldData.slice(0, -5));
+fsx.mkdirSync(path.join(E.__test.dir, 'Partitions', 'bambu'), { recursive: true });
+fsx.writeFileSync(path.join(E.__test.dir, 'Partitions', 'bambu', 'Cookies'), 'token');
 require('../src/main/main.js');
-const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
+const pageUrl = 'filamentar://app/renderer/index.html';
+const own = () => { const wc = E.BrowserWindow.all[0].webContents; return { sender: wc, senderFrame: { parent: null, url: pageUrl + '#sklad' } }; };
+const call = (ch, ...a) => E.__test.handlers[ch](own(), ...a);
+const diskText = () => fsx.readFileSync(dataFile, 'utf8');
 (async () => {
   await new Promise(r => setTimeout(r, 100));
   const d = await call('data:get');
   assert.ok(d.data.settings && Array.isArray(d.data.spools));
+  // prechod zo staršej verzie: tajné údaje sa zašifrujú v dátach aj v zálohách, cookies prihlásenia zmiznú
+  const zal = path.join(E.__test.dir, 'zalohy');
+  const files = [dataFile, dataFile + '.poskodeny-123'].concat(fsx.readdirSync(zal).map(f => path.join(zal, f)));
+  assert.ok(files.length >= 3);
+  files.forEach(f => assert.ok(!fsx.readFileSync(f, 'utf8').includes('OLDCODE1'), 'nešifrovaný kód ostal v ' + path.basename(f)));
+  assert.ok(/"accessCode": "enc:/.test(diskText()) && /"token": "enc:/.test(diskText()), 'kód a token majú byť zašifrované');
+  assert.ok(!/github_pat|STARYTOKEN|updateToken/.test(diskText()));
+  assert.ok(!fsx.existsSync(path.join(E.__test.dir, 'Partitions', 'bambu')), 'cookies zo staršej verzie sa majú zmazať');
+  assert.deepStrictEqual(E.__test.partitions, ['bambu'], 'prihlasovacie okno len v pamäti (bez persist:)');
+  if (process.platform !== 'win32') assert.strictEqual(fsx.statSync(dataFile).mode & 0o77, 0, 'súbor s dátami číta len vlastník');
+  const oldP = d.data.printers.find(x => x.id === 'pold');
+  assert.ok(oldP.hasAccessCode === true && !('accessCode' in oldP) && !('tlsPins' in oldP), 'okno nedostane prístupový kód');
+  // úprava bez kódu nechá uložený, nový ho nahradí, vrátená tlačiareň kód neobsahuje
+  let sv = await call('item:upsert', 'printers', Object.assign({}, oldP, { name: 'Stará 2' }));
+  assert.ok(sv.hasAccessCode && !sv.accessCode && sv.name === 'Stará 2');
+  const before = JSON.parse(diskText()).printers.find(x => x.id === 'pold').accessCode;
+  sv = await call('item:upsert', 'printers', Object.assign({}, sv, { accessCode: 'NEWCODE2' }));
+  await call('data:get'); await new Promise(r => setTimeout(r, 700));
+  assert.ok(sv.hasAccessCode && !JSON.stringify(sv).includes('NEWCODE2') && !diskText().includes('NEWCODE2'));
+  assert.notStrictEqual(JSON.parse(diskText()).printers.find(x => x.id === 'pold').accessCode, before);
+  // adresa mimo domácej siete sa neuloží
+  await assert.rejects(async () => call('item:upsert', 'printers', { id: 'pold', ip: '8.8.8.8' }), /domácej sieti/);
+  await assert.rejects(async () => call('item:upsert', 'printers', { id: 'pold', ip: '10.0.0.1/../x' }), /správne zapísaná/);
+  // volania z cudzej stránky, vnoreného rámca alebo iného okna sa odmietnu
+  for (const e of [{}, { sender: {}, senderFrame: { parent: null, url: pageUrl } }, { sender: own().sender, senderFrame: { parent: {}, url: pageUrl } }, { sender: own().sender, senderFrame: { parent: null, url: 'https://evil.example/' } }, { sender: own().sender, senderFrame: { parent: null, url: 'file:///tmp/index.html' } }, { sender: own().sender, senderFrame: { parent: null, url: 'filamentar://ine/renderer/index.html' } }, { sender: own().sender, senderFrame: null }]) {
+    assert.throws(() => E.__test.handlers['data:get'](e), /Nepovolené/);
+  }
+  // okno: žiadne povolenia okrem kopírovania, navigácia preč sa zastaví
+  const wc = E.BrowserWindow.all[0].webContents, prefs = E.BrowserWindow.all[0].opts.webPreferences;
+  assert.ok(prefs.sandbox && prefs.contextIsolation && !prefs.nodeIntegration && prefs.webSecurity);
+  const perm = x => { let r; wc.session.request(null, x, v => { r = v; }); return r; };
+  assert.deepStrictEqual(['media', 'geolocation', 'notifications', 'clipboard-read', 'clipboard-sanitized-write'].map(perm), [false, false, false, false, true]);
+  let stopped = 0; wc.emit('will-navigate', { preventDefault: () => stopped++ }, 'file:///C:/Windows/system.ini'); wc.emit('will-navigate', { preventDefault: () => stopped++ }, 'javascript:alert(1)');
+  assert.strictEqual(stopped, 2);
+  // stránka vidí len súbory rozhrania a okno sa nepripojí na internet
+  assert.strictEqual(E.BrowserWindow.all[0].url, pageUrl);
+  const getf = async u => (await E.__test.handlers['protocol:filamentar']({ method: 'GET', url: u })).status;
+  assert.deepStrictEqual(await Promise.all(['renderer/index.html', 'shared/models.js', 'main/main.js', 'renderer/../main/main.js', 'renderer/%2e%2e/main/secrets.js', 'renderer/..%2f..%2fpackage.json', 'renderer/js', 'renderer/nie.js'].map(x => getf('filamentar://app/' + x))), [200, 200, 404, 404, 404, 404, 404, 404]);
+  const net = u => { let r; E.__test.handlers['net:before']({ url: u }, x => { r = x.cancel; }); return r; };
+  assert.deepStrictEqual(['https://example.com/x.png', 'http://192.168.1.1/', 'file:///etc/passwd', 'filamentar://app/renderer/index.html', 'data:image/png;base64,AA'].map(net), [true, true, true, false, false]);
+  // nastavenia: neznáme položky a cesty k programom sa z okna neprevezmú
+  const st = await call('settings:set', JSON.parse('{"markupPct":35,"ffmpegPath":"C:/evil.exe","watchFolder":"/etc","zle":1,"__proto__":{"x":1}}'));
+  assert.ok(st.markupPct === 35 && st.ffmpegPath !== 'C:/evil.exe' && st.watchFolder === watchDir && !('zle' in st) && ({}).x === undefined);
+  // záloha: neobsahuje tajné údaje; po obnove ostanú kódy tých istých tlačiarní, cesty zo súboru sa ignorujú
+  const exp = JSON.stringify((await call('data:get')).data);
+  assert.ok(!/enc:|NEWCODE2|tlsPins|"token"/.test(exp), 'export bez tajných údajov');
+  const evil = JSON.parse(exp); evil.settings.ffmpegPath = 'C:/evil.exe'; evil.settings.watchFolder = '/etc'; evil.cloud = { token: 'raw:CUDZI', email: 'x' }; evil.updateToken = 'raw:z'; evil.runtime = { active: { a: 1 } };
+  evil.spools = [{ id: '"><img src=x onerror=alert(1)>', brand: 'Zlá', remaining: 1 }, { id: 'ok1', brand: '<img src=x onerror=alert(1)>', colorHex: '"onmouseover="x', remaining: 1 }];
+  evil.printers.push({ id: 'pnew', name: 'Cudzia', model: 'P1S', serial: 'S9', ip: '192.168.1.9', accessCode: 'STARAZALOHA' });
+  await call('data:replace', evil);
+  const after = JSON.parse(diskText());
+  assert.ok(after.settings.ffmpegPath !== 'C:/evil.exe' && after.settings.watchFolder === watchDir && !diskText().includes('CUDZI') && !after.updateToken);
+  assert.deepStrictEqual(after.spools.map(x => [x.id, x.colorHex]), [['ok1', '#999999']], 'neplatné id sa zahodí, farba sa opraví');
+  assert.ok(after.printers.find(x => x.id === 'pold').accessCode.startsWith('enc:') && after.printers.find(x => x.id === 'pnew').accessCode.startsWith('enc:') && !diskText().includes('STARAZALOHA'), 'kódy ostanú alebo sa zašifrujú');
+  await assert.rejects(async () => call('data:replace', { nic: 1 }), /nie je záloha/);
+  // bez systémového šifrovania sa kód neuloží vôbec
+  E.__test.crypt.on = false;
+  await assert.rejects(async () => call('item:upsert', 'printers', { id: 'pold', accessCode: 'CITLIVE' }), /bezpečné uloženie/);
+  E.__test.crypt.on = true;
+  await call('cloud:logout');
+  assert.ok(E.__test.cleared.length >= 1);
+  await call('data:replace', { settings: {}, printers: [], spools: [], jobs: [], shopping: [] });
   const p = await call('item:upsert', 'printers', { name: 'Test', model: 'A1', purchasePrice: 400, lifetimeHours: 4000, amsType: 'AMS lite', amsCount: 1, connect: false });
   const s = await call('item:upsert', 'spools', { brand: 'X', material: 'PLA', colorHex: '#ff0000', netWeight: 1000, remaining: 500, price: 20, status: 'active' });
   assert.strictEqual(s.code, 'F-001');
@@ -87,14 +161,7 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   assert.strictEqual(camRes.ok, false);
   const up = await call('update:status');
   assert.strictEqual(up.state, 'dev');
-  const tok = await call('update:setToken', 'github_pat_TESTTESTTESTTESTTESTTEST');
-  assert.strictEqual(tok.hasToken, true);
-  const snapT = (await call('data:get')).data;
-  assert.ok(!JSON.stringify(snapT).includes('TESTTEST') && !('updateToken' in snapT), 'kľúč nesmie ísť do okna');
-  const fs2 = require('fs'), path2 = require('path');
-  const raw = fs2.readFileSync(path2.join(E.__test.dir, 'filamentar-data.json'), 'utf8');
-  assert.ok(raw.includes('"updateToken": "enc:') && !raw.includes('github_pat_'), 'kľúč musí byť na disku zašifrovaný');
-  assert.strictEqual((await call('update:setToken', null)).hasToken, false);
+  assert.ok(!E.__test.handlers['update:setToken'], 'kľúč na aktualizácie je odstránený');
   // sledovaný priečinok: nový narezaný súbor → udalosť do okna a upozornenie
   const sample = path.join(__dirname, 'sample.gcode.3mf');
   if (fsx.existsSync(sample)) {
@@ -125,7 +192,9 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   await call('item:upsert', 'printers', { name: 'Offline test', model: 'P1S', ip: '192.168.1.50', accessCode: 'TAJNYKOD', serial: 'SN123', purchasePrice: 649, lifetimeHours: 5000, plug: { type: 'shelly', ip: '192.168.1.60' } });
   const offHtml = await call('offline:html');
   assert.ok(offHtml.length > 400000 && offHtml.includes('id="fm-offline-data"') && !offHtml.includes('url(../fonts/') && !offHtml.includes('<script src='), 'offline súbor má byť jeden súbor so všetkým vnútri');
-  assert.ok(!/Content-Security-Policy/.test(offHtml), 'vložené skripty nesmie blokovať CSP');
+  const csp = offHtml.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+  assert.ok(/default-src 'none'/.test(csp) && /connect-src 'none'/.test(csp) && !/script-src[^;]*unsafe/.test(csp), csp);
+  [...offHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].forEach(m => assert.ok(csp.includes(require('crypto').createHash('sha256').update(m[1]).digest('base64')), 'odtlačok skriptu chýba v CSP'));
   const embedded = JSON.parse(offHtml.match(/<script type="application\/json" id="fm-offline-data">([\s\S]*?)<\/script>/)[1]);
   assert.ok(embedded.spools.length > 0 && embedded.printers.some(x => x.name === 'Offline test' && x.purchasePrice === 649));
   assert.ok(!/TAJNYKOD|SN123/.test(offHtml), 'prístupový kód ani sériové číslo do offline súboru nepatria');

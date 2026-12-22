@@ -6,7 +6,8 @@
  */
 const { EventEmitter } = require('events');
 const mqtt = require('mqtt');
-const { RACK_AMS, slotGlobal } = require('../shared/models');
+const lan = require('./lan');
+const { RACK_AMS, slotGlobal, STATE_LABELS } = require('../shared/models');
 
 function isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
 
@@ -256,11 +257,18 @@ function mqttTarget(cfg, cloudCreds) {
   }
   const { ip, serial, accessCode } = cfg;
   if (!ip || !serial || !accessCode) return { error: 'Chýba IP adresa, sériové číslo alebo prístupový kód.' };
-  return {
-    url: `mqtts://${ip}:${cfg.mqttPort || 8883}`, cloud: false,
-    options: { username: 'bblp', password: accessCode, rejectUnauthorized: false } // tlačiareň má vlastný certifikát
-  };
+  try { lan.lanHost(ip); } catch (e) { return { error: e.message }; }
+  // tlačiareň má vlastný certifikát – jeho odtlačok kontroluje lan.connectPinned pred odoslaním kódu
+  return { cloud: false, host: ip, port: cfg.mqttPort || 8883, options: { username: 'bblp', password: accessCode } };
 }
+
+const MAX_MESSAGE = 8 * 1024 * 1024;
+/** Správa z tlačiarne je cudzí vstup: kľúče, ktoré by prepísali vlastnosti objektov v aplikácii, sa vynechajú. */
+const parseMessage = text => (/__proto__|constructor|prototype/.test(text)
+  ? JSON.parse(text, (k, v) => (k === '__proto__' || k === 'constructor' || k === 'prototype' ? undefined : v)) : JSON.parse(text));
+
+/** Žiadosti, ktoré tlačiareň nijako neovládajú. */
+const STATUS_REQUEST = p => Object.keys(p).length === 1 && ((p.pushing && p.pushing.command === 'pushall') || (p.info && p.info.command === 'get_version'));
 
 class PrinterConnection extends EventEmitter {
   /**
@@ -289,6 +297,8 @@ class PrinterConnection extends EventEmitter {
 
   get id() { return this.cfg.id; }
   get isCloud() { return this.cfg.connection === 'cloud'; }
+  /** Cez Bambu účet a v režime „len sledovanie“ sa tlačiarni neposiela nič okrem žiadosti o stav. */
+  get readOnly() { return this.isCloud || !!this.cfg.readOnly; }
 
   connect() {
     if (this.client) this.disconnect();
@@ -296,13 +306,26 @@ class PrinterConnection extends EventEmitter {
     if (target.error) { this._setStatus('error', target.error); return; }
     const { serial } = this.cfg;
     this._setStatus('connecting');
-    this.client = mqtt.connect(target.url, Object.assign({
+    const options = Object.assign({
       clientId: 'filamentar_' + Math.random().toString(16).slice(2, 10),
       protocolVersion: 4,
       reconnectPeriod: target.cloud ? 20000 : 8000,
       connectTimeout: 15000,
       keepalive: target.cloud ? 60 : 30
-    }, target.options));
+    }, target.options);
+    if (target.cloud) this.client = mqtt.connect(target.url, options);
+    else {
+      const pins = this.cfg.tlsPins || {};
+      this.client = new mqtt.MqttClient(client => {
+        const s = lan.connectPinned({
+          host: target.host, port: target.port, pin: pins.mqtt,
+          onPin: (fp, name) => { pins.mqtt = fp; this.emit('pin', 'mqtt', fp, name); }
+        });
+        // bežné chyby siete hlási knižnica sama, odmietnutie certifikátu alebo adresy treba odovzdať
+        s.on('error', e => { if (['CERT_CHANGED', 'NOT_LAN', 'BAD_HOST'].includes(e.code)) client.emit('error', e); });
+        return s;
+      }, options);
+    }
     const reportTopic = `device/${serial}/report`;
     this.client.on('connect', () => {
       this.client.subscribe(reportTopic, { qos: 0 }, err => {
@@ -317,14 +340,15 @@ class PrinterConnection extends EventEmitter {
       const msg = String(err && err.message || err);
       let human = msg;
       const authFail = /Not authorized|Bad username|code 5|code 4|identifier rejected/i.test(msg);
+      const refused = err && ['CERT_CHANGED', 'NOT_LAN', 'BAD_HOST'].includes(err.code); // iné zariadenie alebo adresa mimo siete – neskúšať znova
       if (authFail && target.cloud) human = 'Bambu cloud odmietol prihlásenie – prihlásenie mohlo vypršať. Prihlás sa znova v Tlačiarne → Bambu účet.';
-      else if (authFail) human = 'Tlačiareň odmietla prístup – skontroluj prístupový kód a sériové číslo. Na novom firmvéri treba v tlačiarni zapnúť LAN Only Mode + Developer Mode, alebo zvoľ pripojenie cez Bambu účet.';
-      else if (/ECONNREFUSED/.test(msg)) human = 'Tlačiareň odmietla priame spojenie (port 8883). Takto sa dá pripojiť len v režime LAN Only + Developer Mode. Ak ti funguje Bambu Studio cez cloud, zvoľ v úprave tlačiarne pripojenie cez Bambu účet.';
+      else if (authFail) human = 'Tlačiareň odmietla prístup – skontroluj prístupový kód a sériové číslo. Ak sú správne, zvoľ pripojenie cez Bambu účet.';
+      else if (/ECONNREFUSED/.test(msg)) human = 'Tlačiareň odmietla priame spojenie (port 8883). Skontroluj IP adresu. Ak je správna, tvoj model alebo firmvér priame čítanie nepovoľuje – zvoľ v úprave tlačiarne pripojenie cez Bambu účet.';
       else if (/EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|timeout/i.test(msg)) human = target.cloud ? 'Bambu cloud je nedostupný – skontroluj internet.' : 'Tlačiareň je nedostupná – skontroluj IP adresu a či je počítač v rovnakej sieti.';
       else if (/certificate|self.signed|CERT_/i.test(msg)) human = 'Zabezpečené spojenie s Bambu cloudom zlyhalo (certifikát).';
       this._setStatus('error', human);
       // pri odmietnutom prihlásení neskúšať donekonečna – cloud by mohol účet dočasne zablokovať
-      if (authFail && this.client) { try { this.client.end(true); } catch (e) { /* */ } }
+      if ((authFail || refused) && this.client) { try { this.client.end(true); } catch (e) { /* */ } }
     });
     this.client.on('close', () => { if (this.status === 'connected') this._setStatus('connecting', 'Spojenie sa prerušilo, pripájam znova…'); });
     this.client.on('offline', () => this._setStatus('offline', target.cloud ? 'Bambu cloud je nedostupný.' : 'Tlačiareň je offline.'));
@@ -353,7 +377,9 @@ class PrinterConnection extends EventEmitter {
 
   _onMessage(buf) {
     let msg;
-    try { msg = JSON.parse(buf.toString('utf8')); } catch (e) { return; }
+    if (!buf || buf.length > MAX_MESSAGE) return;
+    try { msg = parseMessage(buf.toString('utf8')); } catch (e) { return; }
+    if (!isObj(msg)) return;
     this.lastMessageAt = Date.now();
     if (msg.print) {
       const cmd = msg.print.command;
@@ -380,6 +406,7 @@ class PrinterConnection extends EventEmitter {
 
   send(payload) {
     if (!this.client || !this.client.connected) return false;
+    if (this.readOnly && !STATUS_REQUEST(payload)) return false;
     const body = payload[Object.keys(payload)[0]] || {};
     if (body.sequence_id !== undefined) {
       const now = Date.now();
@@ -438,7 +465,7 @@ class PrinterConnection extends EventEmitter {
 
   command(name, arg) {
     // cez cloud smú iné aplikácie tlačiareň len sledovať
-    if (this.isCloud && name !== 'refresh') return false;
+    if (this.readOnly && name !== 'refresh') return false;
     const seq = String(this.seq++);
     switch (name) {
       case 'pause': case 'resume': case 'stop':
@@ -455,7 +482,7 @@ class PrinterConnection extends EventEmitter {
   }
 
   snapshot() {
-    return { id: this.id, status: this.status, error: this.error, firmware: this.firmware || '', cloud: this.isCloud, state: summarize(this.raw), lastMessageAt: this.lastMessageAt, lastFullAt: this.lastFullAt };
+    return { id: this.id, status: this.status, error: this.error, firmware: this.firmware || '', cloud: this.isCloud, readOnly: this.readOnly, state: summarize(this.raw), lastMessageAt: this.lastMessageAt, lastFullAt: this.lastFullAt };
   }
 }
 
@@ -475,7 +502,7 @@ function testConnection(cfg, timeoutMs, deps) {
         : (conn.error || 'Tlačiareň neodpovedala do 12 sekúnd.'));
     }, timeoutMs || 12000);
     conn.on('status', s => { if (s.status === 'error') finish(false, s.error); });
-    conn.on('update', st => finish(true, `Spojenie funguje. Stav: ${st.gcodeState}.`, st));
+    conn.on('update', st => finish(true, `Spojenie funguje. Tlačiareň hlási: ${STATE_LABELS[st.gcodeState] || st.gcodeState || 'pripravená'}.`, st));
     conn.connect();
   });
 }

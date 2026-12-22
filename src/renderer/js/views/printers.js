@@ -28,7 +28,7 @@
             <p class="muted">Rovnako ako Bambu Studio. Na tlačiarni nič neprepínaš a Bambu Handy funguje ďalej. Uvidíš stav tlače a AMS a tlače sa zapíšu aj so spotrebou filamentu.</p>
             <div><button class="btn primary" data-account>${FM.icons.user}${(FM.state.data.cloud || {}).loggedIn ? 'Načítať tlačiarne z účtu' : 'Prihlásiť sa a načítať tlačiarne'}</button></div></div>
           <div class="panel stack"><h2>${FM.icons.wifi}Priamo v sieti alebo bez pripojenia</h2>
-            <p class="muted">Priamo v sieti funguje aj kamera a ovládanie, ale tlačiareň musí byť v režime LAN Only + Developer Mode. Bez pripojenia sa tlačiareň použije len na výpočet elektriny a opotrebenia.</p>
+            <p class="muted">V domácej sieti Filamentár číta tlačiareň priamo, bez Bambu účtu a bez internetu. Bez pripojenia sa tlačiareň použije len na výpočet elektriny a opotrebenia.</p>
             <div><button class="btn" data-new>${FM.icons.plus}Pridať ručne</button></div></div>
         </div><div class="section-gap">${guide(true)}</div>`;
         root.querySelector('[data-new]').addEventListener('click', () => this.edit(null));
@@ -170,17 +170,18 @@
       const prof = M.modelProfile(p.model);
       const conn = M.connectionOf(p);
       const cloudAcc = FM.state.data.cloud || {};
-      const canConnect = conn === 'cloud' ? !!p.serial : conn === 'lan' && !!(p.ip && p.serial && p.accessCode);
+      const canConnect = conn === 'cloud' ? !!p.serial : conn === 'lan' && !!(p.ip && p.serial && p.hasAccessCode);
       const jobs = FM.store.jobs().filter(j => j.printerId === p.id && j.status !== 'quote' && j.status !== 'planned');
       const kwh = jobs.reduce((a, j) => a + (j.cost ? j.cost.energyKWh : 0), 0);
       const H = this.hours(p);
       return `
         ${conn === 'none' && !connected ? `<div class="note info row"><span class="grow"><b>Živý stav nie je zapnutý.</b> Pripoj tlačiareň cez Bambu účet (tak ako Bambu Studio) a uvidíš priebeh tlače a AMS a tlače sa budú zapisovať do histórie samé.</span><button class="btn sm primary" data-account>${FM.icons.user}Bambu účet</button></div>` : ''}
         ${conn === 'cloud' && !cloudAcc.loggedIn ? `<div class="note bad row"><span class="grow"><b>Nie si prihlásený do Bambu účtu.</b> Bez prihlásenia sa aplikácia k tlačiarni nepripojí.</span><button class="btn sm primary" data-account>${FM.icons.user}Prihlásiť sa</button></div>` : ''}
-        ${conn === 'lan' && s.detail && /Developer|8883/.test(s.detail) ? `<div class="note row"><span class="grow">Bambu Studio ti funguje cez Wi-Fi a cloud? Prepni túto tlačiareň na pripojenie cez Bambu účet. Na tlačiarni netreba nič meniť.</span><button class="btn sm" data-to-cloud>${FM.icons.cloud}Prepnúť na Bambu účet</button></div>` : ''}
+        ${conn === 'lan' && s.detail && /certifikát/i.test(s.detail) ? `<div class="note warn row"><span class="grow"><b>Na adrese ${U.esc(p.ip)} sa hlási iné zariadenie než naposledy.</b> Prístupový kód som mu neposlal. Po aktualizácii firmvéru alebo výmene tlačiarne je to v poriadku. Inak najprv skontroluj, či adresa patrí tejto tlačiarni.</span><button class="btn sm" data-trust>Dôverovať tlačiarni znova</button></div>` : ''}
+        ${conn === 'lan' && s.detail && /8883|prístupový kód/.test(s.detail) ? `<div class="note row"><span class="grow">Bambu Studio ti funguje cez Wi-Fi a cloud? Prepni túto tlačiareň na pripojenie cez Bambu účet. Na tlačiarni netreba nič meniť.</span><button class="btn sm" data-to-cloud>${FM.icons.cloud}Prepnúť na Bambu účet</button></div>` : ''}
         <section class="pdetail wall" aria-label="${U.esc(p.name || p.model)}, živý stav">
           <div class="pd-head"><div><h2>${U.esc(p.name || p.model)}</h2>
-              <p><span>Bambu Lab ${U.esc(p.model)}</span><span>${conn === 'cloud' ? FM.icons.cloud + 'cez Bambu účet' : conn === 'lan' ? FM.icons.wifi + 'priamo v sieti' : 'bez pripojenia'}</span>${conn === 'lan' && p.ip ? `<span>${U.esc(p.ip)}</span>` : ''}${FM.state.firmware[p.id] ? `<span>firmvér ${U.esc(FM.state.firmware[p.id])}</span>` : ''}</p></div>
+              <p><span>Bambu Lab ${U.esc(p.model)}</span><span>${conn === 'cloud' ? FM.icons.cloud + 'cez Bambu účet' : conn === 'lan' ? FM.icons.wifi + (p.readOnly ? 'v domácej sieti, len sledovanie' : 'v domácej sieti') : 'bez pripojenia'}</span>${conn === 'lan' && p.ip ? `<span>${U.esc(p.ip)}</span>` : ''}${FM.state.firmware[p.id] ? `<span>firmvér ${U.esc(FM.state.firmware[p.id])}</span>` : ''}</p></div>
             <div class="row wrap"><span class="pd-state ${s.tone}"><i class="status-dot ${s.dot}"></i>${U.esc(s.text)}</span>
               ${canConnect ? (p.connect ? `<button class="btn" data-disconnect>Odpojiť</button>` : `<button class="btn primary" data-connect>${conn === 'cloud' ? FM.icons.cloud : FM.icons.wifi}Pripojiť</button>`) : ''}
               <button class="btn" data-edit>${FM.icons.edit}Upraviť</button></div></div>
@@ -217,15 +218,17 @@
     /** Kamera: cez Bambu účet nejde, preto len vysvetlenie; priamo v sieti obraz pod tlačiarňou. */
     camMode(p) {
       const prof = M.modelProfile(p.model);
-      return M.connectionOf(p) === 'cloud' && !(p.ip && p.accessCode) ? 'cloud' : (p.cameraMode && p.cameraMode !== 'auto' ? p.cameraMode : prof.camera);
+      if (M.connectionOf(p) === 'lan' && p.readOnly) return 'watch';
+      return M.connectionOf(p) === 'cloud' && !(p.ip && p.hasAccessCode) ? 'cloud' : (p.cameraMode && p.cameraMode !== 'auto' ? p.cameraMode : prof.camera);
     },
     camHtml(p, msg) {
       const mode = this.camMode(p), connected = ui.liveFor(p.id).status === 'connected';
-      if (this.camOn && mode !== 'cloud' && mode !== 'none') return `<span data-cam-msg>${U.esc(msg || 'Pripájam kameru…')}</span><img alt="Kamera tlačiarne" class="${this.camFrames ? '' : 'hidden'}"><div class="cam-actions"><button class="btn sm" data-cam-stop>${FM.icons.stop}Vypnúť</button></div>`;
-      const text = msg || (mode === 'cloud' ? 'Cez Bambu účet Bambu Lab nesprístupňuje kameru iným aplikáciám. Obraz uvidíš v Bambu Studiu alebo Handy. Tu ide kamera len pri pripojení priamo v sieti (LAN + Developer Mode).'
+      if (this.camOn && !['cloud', 'none', 'watch'].includes(mode)) return `<span data-cam-msg>${U.esc(msg || 'Pripájam kameru…')}</span><img alt="Kamera tlačiarne" class="${this.camFrames ? '' : 'hidden'}"><div class="cam-actions"><button class="btn sm" data-cam-stop>${FM.icons.stop}Vypnúť</button></div>`;
+      const text = msg || (mode === 'cloud' ? 'Cez Bambu účet Bambu Lab nesprístupňuje kameru iným aplikáciám. Obraz uvidíš v Bambu Studiu alebo Handy. Tu ide kamera len pri pripojení v domácej sieti s ovládaním (LAN Only + Developer Mode).'
+        : mode === 'watch' ? 'Pri pripojení „len sledovanie“ sa kamera nepoužíva. Obraz uvidíš v Bambu Studiu alebo Handy.'
         : mode === 'none' ? 'Tento model nemá podporovanú kameru.'
         : mode === 'rtsps322' ? 'Kamera X1 / P2S / X2D / H2 potrebuje nainštalovaný ffmpeg a v tlačiarni zapnuté „LAN Mode Liveview“.' : 'Živý obraz z kamery tlačiarne.');
-      return `${FM.icons.camera}<span class="grow"><b>Kamera</b><br>${U.esc(text)}</span>${mode === 'cloud' || mode === 'none' ? '' : `<button class="btn" data-cam-start ${connected ? '' : 'disabled'}>${FM.icons.camera}Zapnúť kameru</button>`}`;
+      return `${FM.icons.camera}<span class="grow"><b>Kamera</b><br>${U.esc(text)}</span>${['cloud', 'none', 'watch'].includes(mode) ? '' : `<button class="btn" data-cam-start ${connected ? '' : 'disabled'}>${FM.icons.camera}Zapnúť kameru</button>`}`;
     },
     hmsHtml(p) {
       const snap = ui.liveFor(p.id), st = snap.state || {};
@@ -257,14 +260,14 @@
       const w = ui.wifiLevel(st.wifi);
       const name = st.subtaskName || a.name || '';
       const pct = done ? 100 : st.percent || 0;
-      const lan = M.connectionOf(p) !== 'cloud';
+      const lan = M.connectionOf(p) !== 'cloud' && !p.readOnly;
       const ctl = lan ? `<div class="row wrap">
           ${st.gcodeState === 'RUNNING' ? `<button class="btn" data-cmd="pause">${FM.icons.pause}Pozastaviť</button>` : ''}
           ${st.gcodeState === 'PAUSE' ? `<button class="btn primary" data-cmd="resume">${FM.icons.play}Pokračovať</button>` : ''}
           ${printing ? `<button class="btn danger" data-cmd="stop">${FM.icons.stop}Zastaviť</button>` : ''}
           <button class="btn ${st.light === 'on' ? 'on' : ''}" data-cmd="light" data-arg="${st.light === 'on' ? '' : '1'}">${FM.icons.bulb}${st.light === 'on' ? 'Zhasnúť' : 'Rozsvietiť'}</button>
           ${printing ? `<select class="input" data-speed style="width:130px" aria-label="Rýchlosť">${Object.keys(M.SPEED_LEVELS).map(k => `<option value="${k}" ${Number(k) === st.speedLevel ? 'selected' : ''}>${M.SPEED_LEVELS[k]}</option>`).join('')}</select>` : ''}</div>`
-        : `<p class="pd-hint">${printing ? 'Cez Bambu účet je ovládanie z iných aplikácií zablokované. Tlač pozastavíš v Bambu Studiu alebo Handy.' : last && (done || failed) ? `${done ? 'Vyber výtlačok z podložky. ' : ''}Tlač je zapísaná v Histórii, stála ${U.money((last.cost || FM.store.compute(last)).cost)}.` : ''}${st.light === 'on' ? ' Svetlo v tlačiarni svieti.' : ''}</p>`;
+        : `<p class="pd-hint">${printing ? (p.readOnly && M.connectionOf(p) === 'lan' ? 'Filamentár tlačiareň len sleduje. Tlač pozastavíš v Bambu Studiu, Handy alebo na tlačiarni.' : 'Cez Bambu účet je ovládanie z iných aplikácií zablokované. Tlač pozastavíš v Bambu Studiu alebo Handy.') : last && (done || failed) ? `${done ? 'Vyber výtlačok z podložky. ' : ''}Tlač je zapísaná v Histórii, stála ${U.money((last.cost || FM.store.compute(last)).cost)}.` : ''}${st.light === 'on' ? ' Svetlo v tlačiarni svieti.' : ''}</p>`;
       return `<div class="pd-pct"><b class="${done ? 'ok' : failed ? 'bad' : ''}">${printing || done || failed ? pct + ' %' : '–'}</b><h3>${U.esc(name || M.STATE_LABELS[st.gcodeState] || '')}${st.gcodeState === 'PAUSE' || st.gcodeState === 'PREPARE' || failed ? ` <span class="badge ${failed ? 'bad' : 'warn'}">${U.esc(M.STATE_LABELS[st.gcodeState])}</span>` : ''}</h3></div>
         ${printing || done || failed ? ui.colorBar(pct, ui.jobColors(p, st)) : ''}
         <dl class="pd-stats">
@@ -365,6 +368,10 @@
       if (q('[data-connect]')) q('[data-connect]').addEventListener('click', async () => { await window.api.printerConnect(p.id); FM.store.printer(p.id).connect = true; FM.rerender(); });
       if (q('[data-disconnect]')) q('[data-disconnect]').addEventListener('click', async () => { this.stopCamera(); await window.api.printerDisconnect(p.id); FM.store.printer(p.id).connect = false; FM.rerender(); });
       root.querySelectorAll('[data-account]').forEach(b => b.addEventListener('click', () => this.account()));
+      if (q('[data-trust]')) q('[data-trust]').addEventListener('click', async () => {
+        if (!(await U.confirm('Dôverovať tlačiarni na tejto adrese? Filamentár jej znova pošle prístupový kód a zapamätá si jej nový certifikát.', { okLabel: 'Dôverovať' }))) return;
+        await window.api.printerTrust(p.id); FM.rerender();
+      });
       if (q('[data-to-cloud]')) q('[data-to-cloud]').addEventListener('click', async () => {
         const acc = FM.state.data.cloud || {};
         await FM.store.save('printers', { id: p.id, connection: 'cloud', connect: true });
@@ -674,7 +681,7 @@
               <label class="field">Región účtu<select class="input" name="region"><option value="global" ${region !== 'china' ? 'selected' : ''}>Svet (Európa, Amerika…)</option><option value="china" ${region === 'china' ? 'selected' : ''}>Čína</option></select></label>
             </div>
             <div class="row"><button class="btn primary" data-login>${FM.icons.user}Prihlásiť sa</button><span class="small" data-msg></span></div>
-            <p class="muted small">Heslo ide iba do Bambu Lab a aplikácia si ho neukladá. Uloží si len prihlasovací token, zašifrovaný systémom počítača.</p>
+            <p class="muted small">Heslo ide iba do Bambu Lab a aplikácia si ho neukladá. Uloží si len prihlasovací token, zašifrovaný systémom počítača. Cookies z prihlásenia sa zmažú hneď po ňom.</p>
             <details class="more"><summary>${FM.icons.chevron}Iné spôsoby prihlásenia</summary><div class="more-body stack">
               <p class="small">Ak si sa do Bambu Lab registroval cez Google alebo Apple, prihlás sa cez web. Druhá možnosť je nastaviť si heslo v Bambu Handy (profil → Zabezpečenie účtu → Zmeniť heslo).</p>
               <div><button class="btn" data-web>${FM.icons.external}Prihlásiť sa cez web Bambu Lab</button></div>
@@ -700,9 +707,9 @@
           setTimeout(() => box.querySelector('[name=code]').focus(), 30);
         } else {
           const a = FM.state.data.cloud || {};
-          box.innerHTML = `<div class="split"><div>Prihlásený ako <b>${U.esc(a.email || 'Bambu účet')}</b>${a.expiresAt ? `<div class="muted small">Prihlásenie platí do ${U.date(a.expiresAt)}, potom sa prihlás znova.</div>` : ''}</div><button class="btn danger" data-logout>Odhlásiť</button></div>
+          box.innerHTML = `<div class="split"><div>Prihlásený ako <b>${U.esc(a.email || 'Bambu účet')}</b>${a.sessionOnly ? '<div class="muted small">Systém neponúka bezpečné uloženie, preto prihlásenie platí len do vypnutia aplikácie.</div>' : a.expiresAt ? `<div class="muted small">Prihlásenie platí do ${U.date(a.expiresAt)}, potom sa prihlás znova.</div>` : ''}</div><button class="btn danger" data-logout>Odhlásiť</button></div>
             <h3>Tlačiarne v tomto účte</h3><div data-devs class="stack tight"><p class="muted">Načítavam tlačiarne…</p></div>
-            <p class="muted small">Cez Bambu účet aplikácia tlačiareň iba sleduje: stav, teploty, AMS a záznam tlačí so spotrebou. Ovládanie a kameru Bambu Lab cez cloud iným aplikáciám nepovoľuje. Na tie treba pripojenie priamo v sieti.</p>`;
+            <p class="muted small">Cez Bambu účet aplikácia tlačiareň iba sleduje: stav, teploty, AMS a záznam tlačí so spotrebou. Ovládanie a kameru Bambu Lab cez cloud iným aplikáciám nepovoľuje. Na tie treba pripojenie v domácej sieti.</p>`;
           box.querySelector('[data-logout]').addEventListener('click', async () => {
             if (!(await U.confirm('Odhlásiť sa z Bambu účtu? Tlačiarne pripojené cez účet sa odpoja.', { okLabel: 'Odhlásiť' }))) return;
             await window.api.cloudLogout(); const d = await window.api.getData(); FM.state.data = d.data; step = 'login'; render();
@@ -729,7 +736,7 @@
         list.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', async () => {
           const d = r.devices[Number(b.dataset.add)];
           const pr = M.defaultPrinter(d.model);
-          const saved = await FM.store.save('printers', Object.assign(pr, { name: d.name || d.model, serial: d.serial, accessCode: d.accessCode || '', connection: 'cloud', connect: true }));
+          const saved = await FM.store.save('printers', Object.assign(pr, { name: d.name || d.model, serial: d.serial, connection: 'cloud', connect: true }));
           this.selected = saved.id;
           U.toast('Tlačiareň pridaná', `${saved.name} · pripájam cez Bambu účet`, 'good');
           loadDevices();
@@ -737,7 +744,7 @@
         list.querySelectorAll('[data-switch]').forEach(b => b.addEventListener('click', async () => {
           const d = r.devices[Number(b.dataset.switch)];
           const existing = FM.store.printers().find(p => p.serial === d.serial);
-          await FM.store.save('printers', { id: existing.id, connection: 'cloud', connect: true, accessCode: existing.accessCode || d.accessCode || '' });
+          await FM.store.save('printers', { id: existing.id, connection: 'cloud', connect: true });
           U.toast('Prepnuté na Bambu účet', existing.name || existing.model, 'good');
           loadDevices();
         }));
@@ -753,7 +760,7 @@
       p.powerOverride = p.powerOverride || {};
       const prof = M.modelProfile(p.model);
       const acc = FM.state.data.cloud || {};
-      const conn = isNew ? 'cloud' : M.connectionOf(p);
+      const conn = isNew ? 'cloud' : M.connectionOf(p) === 'lan' && p.readOnly ? 'watch' : M.connectionOf(p);
       U.modal({
         title: isNew ? 'Nová tlačiareň' : `Upraviť ${p.name || p.model}`, wide: true,
         body: `<div class="grid3">
@@ -764,18 +771,19 @@
           <h3>Pripojenie</h3>
           <label class="field">Spôsob pripojenia<select class="input" name="connection">
             <option value="cloud" ${conn === 'cloud' ? 'selected' : ''}>Cez Bambu účet, ako Bambu Studio (sledovanie stavu, bez kamery a ovládania)</option>
-            <option value="lan" ${conn === 'lan' ? 'selected' : ''}>Priamo v sieti, LAN Only + Developer Mode (aj kamera a ovládanie)</option>
+            <option value="watch" ${conn === 'watch' ? 'selected' : ''}>V domácej sieti, len sledovanie (bez účtu a internetu, najbezpečnejšie)</option>
+            <option value="lan" ${conn === 'lan' ? 'selected' : ''}>V domácej sieti s ovládaním a kamerou (treba LAN Only + Developer Mode)</option>
             <option value="none" ${conn === 'none' ? 'selected' : ''}>Bez pripojenia (len na výpočet nákladov)</option></select></label>
           <div class="note info row" data-show="cloud">${acc.loggedIn ? `<span class="grow">Prihlásený do Bambu účtu ako <b>${U.esc(acc.email || '')}</b>. Tlačiarne z účtu pridáš aj naraz cez tlačidlo Bambu účet.</span>` : `<span class="grow"><b>Nie si prihlásený do Bambu účtu.</b> Prihlás sa tým istým účtom ako v Bambu Studiu.</span><button type="button" class="btn sm primary" data-acc-login>${FM.icons.user}Prihlásiť sa</button>`}</div>
           <div class="grid3">
-            <label class="field" data-show="lan">IP adresa<input class="input" name="ip" value="${U.esc(p.ip)}" placeholder="192.168.1.50"></label>
-            <label class="field" data-show="lan cloud">Sériové číslo<input class="input" name="serial" value="${U.esc(p.serial)}" placeholder="01P00C…"></label>
-            <label class="field" data-show="lan">Prístupový kód (Access Code)<div class="row"><input class="input" type="password" name="accessCode" value="${U.esc(p.accessCode)}" autocomplete="off"><button type="button" class="btn icon" data-show-code aria-label="Zobraziť kód">${FM.icons.search}</button></div></label>
+            <label class="field" data-show="watch lan">IP adresa<input class="input" name="ip" value="${U.esc(p.ip)}" placeholder="192.168.1.50"></label>
+            <label class="field" data-show="watch lan cloud">Sériové číslo<input class="input" name="serial" value="${U.esc(p.serial)}" placeholder="01P00C…"></label>
+            <label class="field" data-show="watch lan">Prístupový kód (Access Code)<div class="row"><input class="input" type="password" name="accessCode" value="" placeholder="${p.hasAccessCode ? 'uložený a zašifrovaný' : 'z displeja tlačiarne'}" autocomplete="off"><button type="button" class="btn icon" data-show-code aria-label="Zobraziť napísaný kód">${FM.icons.search}</button></div>${p.hasAccessCode ? '<span class="hint">Nechaj prázdne, ak sa nezmenil.</span>' : acc.loggedIn ? '<span class="hint">Pri tlačiarni z tvojho Bambu účtu sa doplní sám.</span>' : ''}</label>
             <label class="field" data-show="lan">Kamera<select class="input" name="cameraMode">${[['auto', 'Automaticky podľa modelu'], ['jpeg6000', 'JPEG stream (A1, P1)'], ['rtsps322', 'RTSPS cez ffmpeg (X1, P2S, H2)'], ['none', 'Bez kamery']].map(([k, l]) => `<option value="${k}" ${p.cameraMode === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-            <label class="check span2" data-show="lan cloud" style="align-self:end;padding-bottom:8px"><input type="checkbox" name="connect" ${p.connect || isNew ? 'checked' : ''}> Pripájať automaticky a zaznamenávať tlače</label>
+            <label class="check span2" data-show="watch lan cloud" style="align-self:end;padding-bottom:8px"><input type="checkbox" name="connect" ${p.connect || isNew ? 'checked' : ''}> Pripájať automaticky a zaznamenávať tlače</label>
           </div>
-          <div class="row" data-show="lan cloud"><button type="button" class="btn" data-test>${FM.icons.wifi}Otestovať pripojenie</button><span class="small" data-test-res></span></div>
-          <div data-show="lan">${guide(false)}</div>
+          <div class="row" data-show="watch lan cloud"><button type="button" class="btn" data-test>${FM.icons.wifi}Otestovať pripojenie</button><span class="small" data-test-res></span></div>
+          <div data-show="watch lan">${guide(false)}</div>
           <h3>Náklady</h3>
           <div class="grid4">
             <label class="field">Kúpna cena<div class="input-unit"><input class="input" name="purchasePrice" data-num value="${p.purchasePrice}"><span>${U.currency()}</span></div></label>
@@ -812,13 +820,13 @@
           el.querySelector('[data-test]').addEventListener('click', async () => {
             const f = U.formData(el); const res = el.querySelector('[data-test-res]');
             res.textContent = 'Skúšam sa pripojiť…'; res.style.color = '';
-            const r = await window.api.printerTest({ connection: f.connection, ip: f.ip.trim(), serial: f.serial.trim(), accessCode: f.accessCode.trim(), model: f.model });
+            const r = await window.api.printerTest({ id: isNew ? '' : p.id, connection: f.connection === 'watch' ? 'lan' : f.connection, ip: f.ip.trim(), serial: f.serial.trim(), accessCode: f.accessCode.trim(), model: f.model });
             res.textContent = r.message; res.style.color = r.ok ? 'var(--good)' : 'var(--bad)';
           });
           el.querySelector('[data-plug-test]').addEventListener('click', async () => {
             const f = U.formData(el); const res = el.querySelector('[data-plug-res]');
             res.textContent = 'Čítam zásuvku…';
-            const r = await window.api.plugRead(f.plug);
+            let r; try { r = await window.api.plugRead(f.plug); } catch (e) { r = { ok: false, message: U.errText(e) }; }
             res.textContent = r.ok ? `Funguje: teraz ${U.fmt(r.powerW, 1)} W, počítadlo ${U.fmt(r.totalKWh, 2)} kWh.` : (r.message || 'Zásuvka neodpovedá.');
             res.style.color = r.ok ? 'var(--good)' : 'var(--bad)';
           });
@@ -834,14 +842,22 @@
             ['ip', 'serial', 'accessCode'].forEach(k => { f[k] = String(f[k] || '').trim(); });
             if (!f.name) f.name = f.model;
             Object.keys(f.powerOverride).forEach(k => { if (!f.powerOverride[k]) delete f.powerOverride[k]; });
+            f.readOnly = f.connection === 'watch';
+            if (f.connection === 'watch') f.connection = 'lan';
             if (f.connection === 'none') f.connect = false;
+            if (!f.accessCode) delete f.accessCode; // prázdne = uložený kód ostáva
             const mt = f.hoursManualTotal; delete f.hoursManualTotal;
             const prevMan = printer && printer.hoursManual;
             if (mt === '' || mt === null || mt === undefined) f.hoursManual = null;
             else if (!prevMan || Number(prevMan.hours) !== Number(mt)) f.hoursManual = { hours: Math.max(0, Number(mt)), at: new Date().toISOString() };
-            if (f.connection === 'lan' && f.connect && (!f.ip || !f.serial || !f.accessCode)) { U.toast('Chýbajú údaje na pripojenie', 'Na pripojenie v sieti treba IP adresu, sériové číslo aj prístupový kód.', 'bad'); return false; }
+            const known = p.hasAccessCode && (!printer || printer.serial === f.serial);
+            if (f.connection === 'lan' && f.connect && (!f.ip || !f.serial || !(f.accessCode || known || acc.loggedIn))) { U.toast('Chýbajú údaje na pripojenie', 'Na pripojenie v sieti treba IP adresu, sériové číslo aj prístupový kód.', 'bad'); return false; }
             if (f.connection === 'cloud' && f.connect && !f.serial) { U.toast('Chýba sériové číslo', 'Sériové číslo nájdeš v okne Bambu účet alebo na displeji tlačiarne.', 'bad'); return false; }
-            const saved = await FM.store.save('printers', Object.assign({}, printer || {}, f));
+            if (f.connection === 'lan' && !f.accessCode && !known && acc.loggedIn) { try { await window.api.cloudDevices(); } catch (e) { /* kód sa doplní len z účtu */ } }
+            let saved;
+            try { saved = await FM.store.save('printers', Object.assign({}, printer || {}, f)); }
+            catch (e) { U.toast('Tlačiareň sa neuložila', U.errText(e), 'bad'); return false; }
+            if (f.connection === 'lan' && f.connect && !saved.hasAccessCode) U.toast('Chýba prístupový kód', 'V Bambu účte sa nenašiel. Opíš ho z displeja tlačiarne.', 'bad');
             if (f.hoursManual && M.connectionOf(saved) === 'cloud') window.api.printerRefreshHours(saved.id);
             this.selected = saved.id;
             U.toast(isNew ? 'Tlačiareň pridaná' : 'Tlačiareň uložená', saved.connect ? 'Pripájam sa…' : '', 'good');
@@ -856,7 +872,8 @@
     return `<details class="more" ${open ? 'open' : ''}><summary>${FM.icons.chevron}Ktoré pripojenie zvoliť a kde nájdem údaje</summary>
       <div class="more-body note">
         <p><b>Cez Bambu účet</b> je najjednoduchšie: funguje tak ako Bambu Studio cez Wi-Fi a na tlačiarni nič nemeníš. Prihlásiš sa e-mailom a heslom k Bambu Lab a tlačiarne sa načítajú samé. Aplikácia ich tak môže iba sledovať, bez kamery a ovládania.</p>
-        <p><b>Priamo v sieti</b> funguje aj kamera, pozastavenie a svetlo. Tlačiareň však musí byť v režime <b>LAN Only Mode</b> so zapnutým <b>Developer Mode</b> a vtedy nefunguje Bambu Handy ani cloud. Potrebuješ:</p>
+        <p><b>V domácej sieti, len sledovanie</b> je najbezpečnejšie: Filamentár číta stav priamo z tlačiarne, bez účtu a bez internetu, a nič jej neposiela. Na tlačiarni zvyčajne netreba nič prepínať a Bambu Handy funguje ďalej. Počítač musí byť v rovnakej sieti ako tlačiareň. Hodiny z histórie účtu sa takto nenačítajú.</p>
+        <p><b>V domácej sieti s ovládaním</b> funguje aj kamera, pozastavenie a svetlo. Tlačiareň však musí byť v režime <b>LAN Only Mode</b> so zapnutým <b>Developer Mode</b>. Vtedy nefunguje Bambu Handy ani cloud a tlačiareň môže ovládať každý, kto pozná jej kód. Do domácej siete potrebuješ:</p>
         <ul>
           <li><b>IP adresu</b> a <b>prístupový kód (Access Code)</b> z nastavení siete / WLAN na displeji tlačiarne,</li>
           <li><b>sériové číslo</b> z informácií o zariadení alebo z Bambu Studia,</li>

@@ -252,7 +252,7 @@
     }
     const t = v => (v === null || v === undefined ? '' : Math.round(v) + ' °C');
     const temps = on ? [t(st.nozzle && st.nozzle.cur) && `tryska ${t(st.nozzle.cur)}`, t(st.bed && st.bed.cur) && `podložka ${t(st.bed.cur)}`].filter(Boolean).join(', ') : '';
-    const text = on ? 'Pripravená na tlač.' : s.detail || (M.connectionOf(p) === 'none' ? 'Pripoj ju cez Bambu účet alebo priamo v sieti a uvidíš tu priebeh tlače.' : 'Živý stav sa zobrazí po pripojení.');
+    const text = on ? 'Pripravená na tlač.' : s.detail || (M.connectionOf(p) === 'none' ? 'Pripoj ju cez Bambu účet alebo v domácej sieti a uvidíš tu priebeh tlače.' : 'Živý stav sa zobrazí po pripojení.');
     return `${head(`<span class="tile">${FM.icons.printer}</span>`, name, U.esc(model || 'Bambu Lab ' + p.model))}${row(on ? 'voľná' : U.esc(s.text), on ? 'ok' : s.tone === 'bad' ? 'bad off' : 'off', '')}<span class="ps-text">${U.esc(text)}</span><span class="ps-foot"><span>${temps}</span>${more}</span>`;
   };
 

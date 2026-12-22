@@ -54,7 +54,7 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 - Kresba tlačiarne podľa skutočného modelu: P3C s AMS 3P (7 cievok: vpredu sloty 1, 3, 5, 7, vzadu 2, 4, 6) a siedmimi tryskami, P1/P2S/X/H s komorou a AMS hore, A1 a A1 mini s otvoreným rámom, AMS lite vedľa alebo cievkou na držiaku. Na Prehľade stoja všetky tlačiarne na jednom stole, svetlý režim má svetlé pozadie a tmavý tmavé. Výtlačok na podložke je náhľad zo slicera a rastie podľa vrstiev; popisy pri kresbe ukazujú aktívnu cievku, teplotu trysky a vrstvu. Prúžok priebehu má farby filamentov tlače. Cievky majú rovnaký tvar ako v regáli. Tlačiareň bez AMS má cievku na držiaku vo farbe filamentu (aj na novšom firmvéri, ktorý ju hlási ako vir_slot). Keď tlačiareň farbu externej cievky nehlási, použije sa farba cievky zo skladu, ktorá je k nej priradená; externú cievku sa dá nastaviť aj ručne, rovnako ako slot AMS.
 - P3C a H3C: AMS 3P má sloty 1–7 a AMS 3H sloty 1–9, spotreba sa pripíše slotu, z ktorého sa naozaj tlačilo (aj podľa číslovania v Bambu cloude).
 - Klik na tlačiareň na Prehľade otvorí jej detail so všetkými údajmi: priebeh, teploty, vrstvy, signál, firmvér, HMS, práve tlačené filamenty s cenou, AMS, opotrebenie, údržba a denník.
-- Pri pripojení priamo v sieti aj kamera (A1 a P1 priamo, X1 / P2S / P3C / X2D / H2 / H3C cez ffmpeg) a ovládanie: pozastaviť, pokračovať, zastaviť (s potvrdením), svetlo a rýchlosť.
+- Pri pripojení v domácej sieti s ovládaním aj kamera (A1 a P1 priamo, X1 / P2S / P3C / X2D / H2 / H3C cez ffmpeg) a ovládanie: pozastaviť, pokračovať, zastaviť (s potvrdením), svetlo a rýchlosť.
 - Automatický záznam každej tlače: po skončení vytvorí záznam v histórii s presnou spotrebou zo súboru v tlačiarni, spočíta náklady a odpočíta filament z priradených cievok. Zlyhané a zrušené tlače účtuje podľa toho, kam sa dostali.
 - Živý odpočet: počas tlače sa pri cievke, z ktorej sa tlačí (v slote AMS aj na držiaku mimo AMS), ukazuje zostatok znížený o to, čo sa už minulo, s riadkom „−X g počas tlače“ – v detaile tlačiarne, na ilustrácii aj v Sklade. Do skladu sa zapíše raz, po skončení tlače (pri zrušenej tlači len to, čo sa naozaj minulo).
 - Originálne Bambu cievky s RFID sa spárujú a ich zostatok sa preberá z AMS – len keď ho AMS naozaj počíta (v nastaveniach AMS zapnuté „Update remaining capacity“). Keď je vypnuté, AMS hlási stále rovnaké percentá; aplikácia ich vtedy neberie a gramy odpočíta sama ako pri ostatných cievkach. Novú cievku v AMS aplikácia sama nájde v sklade (RFID podľa radu a kódu farby, bez RFID podľa materiálu a farby nastavenej pre slot): keď sedí jediná, priradí ju a dá vedieť, keď viac, navrhne ich. Keď sa cievka v slote vymení alebo vyberie, staré priradenie zruší. Zmeny AMS sa zlučujú po slotoch (P1 a A1 posielajú len zmeny) a po vložení alebo vybratí cievky si aplikácia vypýta celý stav. Cievka, o ktorej tlačiareň nič nevie (bez RFID a nenastavená v tlačiarni), sa ukáže ako „Neznámy filament“. Čo tlačiareň o slote hlási, je zapísané v denníku tlačiarne. „Obnoviť“ pri AMS povie, či tlačiareň poslala celý stav.
@@ -91,7 +91,7 @@ Na Macu Apple automatickú inštaláciu nepodpísaných aplikácií nedovolí. F
 
 Zostavovanie na GitHube je pri verejnom repozitári zadarmo. Bežné vydanie zostavuje len Windows. Verziu pre Mac zostavíš na požiadanie: Actions → Vydanie novej verzie → Run workflow → zaškrtni macOS.
 
-**Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md` a nahraj zmenu do vetvy `main`. GitHub Actions spozná nové číslo verzie, spustí testy, zostaví inštalačky a zverejní ich v Releases. Bežné zmeny bez nového čísla verzie nič nevydávajú.
+**Vydanie novej verzie (pre vývoj):** zvýš `version` v `package.json`, dopíš `build/release-notes.md` a nahraj zmenu do vetvy `main`. GitHub Actions spozná nové číslo verzie, spustí testy a zostaví inštalačku. Hotovú aplikáciu potom na skúšku naozaj spustí a až keď sa otvorí, zverejní ju v Releases. Bežné zmeny bez nového čísla verzie nič nevydávajú.
 
 ## Spustenie
 
@@ -112,21 +112,28 @@ Z príkazového riadku: `npm install`, potom `npm start`. Inštalačky vytvorí�
 
 ## Pripojenie tlačiarne
 
-Sú dva spôsoby a pri každej tlačiarni si vyberieš jeden.
+Sú tri spôsoby a pri každej tlačiarni si vyberieš jeden.
 
-**Cez Bambu účet (odporúčané)** – tak, ako sa pripája Bambu Studio cez Wi-Fi:
+**Cez Bambu účet (najjednoduchšie)** – tak, ako sa pripája Bambu Studio cez Wi-Fi:
 1. Tlačiarne → **Bambu účet** → prihlás sa rovnakým e-mailom a heslom ako v Bambu Studiu. Ak príde overovací kód na e-mail (alebo ho máš v autentifikátore), zadáš ho v aplikácii.
 2. Zobrazia sa tlačiarne z účtu. Pri každej klikni na **Pridať**.
 3. Na tlačiarni nič neprepínaš a Bambu Handy funguje ďalej. Uvidíš stav tlače, teploty a AMS. Každá tlač sa zapíše do histórie aj so spotrebou filamentu z cloudu. Úloha v cloude sa hľadá podľa čísla, ktoré hlási tlačiareň (nikdy sa nevezme staršia tlač toho istého súboru), a spotreba sa pripíše cievke v slote, z ktorého sa naozaj tlačilo. Slot filamentu sa berie z plošného čísla slotu z cloudu (amsId/slotId len náhradne) a spresní sa podľa tabuľky slotov, ktorú hlási tlačiareň (novší firmvér).
 4. Bambu Lab cez cloud iným aplikáciám nepovoľuje ovládanie ani kameru. Tie ostanú v Bambu Studiu a Handy. Filamentár tlačiareň cez cloud len sleduje: nič na ňu neposiela, iba si občas vypýta aktuálny stav. Odpovede tlačiarne na príkazy z Bambu Studia či Handy (napr. svetlo) ignoruje.
 5. Ak si sa registroval cez Google alebo Apple, použi „Iné spôsoby prihlásenia → Prihlásiť sa cez web Bambu Lab“. Druhá možnosť je nastaviť si heslo v Bambu Handy (profil → Zabezpečenie účtu → Zmeniť heslo).
 
-Heslo sa posiela iba do Bambu Lab a aplikácia ho neukladá. Ukladá sa len prihlasovací token, zašifrovaný systémom (Windows DPAPI / macOS Keychain). Do záloh sa nedostane. Platí približne 3 mesiace, potom sa prihlásiš znova. Aplikácia sa pýta cloudu šetrne: zoznam tlačí si stiahne raz za tlač, nie pri každej správe.
+Heslo sa posiela iba do Bambu Lab a aplikácia ho neukladá. Ukladá sa len prihlasovací token, zašifrovaný systémom (Windows DPAPI / macOS Keychain). Do záloh sa nedostane. Cookies z prihlásenia sa na disk nezapisujú a po prihlásení sa zmažú. Ak systém šifrovanie neponúka, token ostane len v pamäti a prihlásenie platí do vypnutia aplikácie. Platí približne 3 mesiace, potom sa prihlásiš znova. Aplikácia sa pýta cloudu šetrne: zoznam tlačí si stiahne raz za tlač, nie pri každej správe.
 
-**Priamo v sieti (LAN)** – aj s kamerou a ovládaním:
+**V domácej sieti, len sledovanie (najbezpečnejšie)** – bez účtu a bez internetu:
+1. Na displeji tlačiarne v sieťových nastaveniach nájdeš **IP adresu** a **prístupový kód (Access Code)**. Ak je tlačiareň v tvojom Bambu účte a si prihlásený, kód sa doplní sám a stačí IP adresa.
+2. V úprave tlačiarne zvoľ „V domácej sieti, len sledovanie“, vyplň údaje a klikni na **Otestovať pripojenie**. Ak sa Windows opýta na firewall, povoľ súkromné siete.
+3. Filamentár tlačiarni posiela len žiadosť o stav. Tlačidlá na ovládanie ani kamera sa nezobrazujú a príkaz sa neodošle ani omylom.
+4. Na tlačiarni zvyčajne netreba nič prepínať a Bambu Handy funguje ďalej. Podľa skúseností iných aplikácií to platí pre A1, P1S a P2S. Ak tlačiareň spojenie odmietne, jej model alebo firmvér to nepovoľuje. Vtedy nechaj Bambu účet.
+5. Počítač musí byť v rovnakej sieti ako tlačiareň. Hodiny z histórie účtu sa takto nenačítajú.
+
+**V domácej sieti s ovládaním a kamerou:**
 1. Na displeji tlačiarne v sieťových nastaveniach nájdeš **IP adresu** a **prístupový kód (Access Code)**. **Sériové číslo** je v informáciách o zariadení alebo v Bambu Studiu.
-2. Na aktuálnom firmvéri zapni **LAN Only Mode** a v ňom **Developer Mode** ([návod na Bambu Lab Wiki](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode)). V tomto režime nefunguje Bambu Handy ani cloud.
-3. V aplikácii pri tlačiarni zvoľ „Priamo v sieti“, vyplň údaje a klikni na Otestovať pripojenie. Ak sa Windows opýta na firewall, povoľ súkromné siete.
+2. Na aktuálnom firmvéri zapni **LAN Only Mode** a v ňom **Developer Mode** ([návod na Bambu Lab Wiki](https://wiki.bambulab.com/en/knowledge-sharing/enable-developer-mode)). V tomto režime nefunguje Bambu Handy ani cloud a tlačiareň môže ovládať každý v sieti, kto pozná jej kód. Zapni ho, len ak ovládanie z Filamentára naozaj chceš.
+3. V aplikácii pri tlačiarni zvoľ „V domácej sieti s ovládaním a kamerou“, vyplň údaje a klikni na Otestovať pripojenie. Ak sa Windows opýta na firewall, povoľ súkromné siete.
 
 Porty pri pripojení v sieti: 8883 (MQTT), 990 (FTPS), 6000 (kamera A1/P1), 322 (kamera ostatných modelov).
 
@@ -157,7 +164,21 @@ Všetko ostáva len v tvojom počítači, v jednom súbore `filamentar-data.json
 - Windows: `%APPDATA%\Filamentár`
 - macOS: `~/Library/Application Support/Filamentár`
 
-Zálohu exportuješ a obnovíš v Nastaveniach.
+Zálohu exportuješ a obnovíš v Nastaveniach. Neobsahuje prihlásenie do Bambu účtu ani prístupové kódy tlačiarní. Pri obnove na tom istom počítači kódy ostanú, na novom ich doplníš v úprave tlačiarne.
+
+**Zálohy exportované do verzie 1.22.0 obsahujú prístupové kódy tlačiarní v čitateľnej podobe.** Nikomu ich neposielaj, alebo ich zmaž a exportuj novú.
+
+## Bezpečnosť
+
+- **Tajné údaje.** Prihlasovací token a prístupové kódy tlačiarní šifruje systém (Windows DPAPI / macOS Keychain). Prečíta ich len tvoj účet na tvojom počítači. Nejdú do okna aplikácie, do záloh ani do offline súboru.
+- **Tlačiarne.** Kód sa posiela len zariadeniu v domácej sieti (alebo VPN), nikdy na internet. Pri prvom spojení si Filamentár zapamätá certifikát tlačiarne. Ak sa na jej adrese neskôr hlási iné zariadenie, neprihlási sa a opýta sa ťa.
+- **Len sledovanie.** Cez Bambu účet a v režime „len sledovanie“ sa tlačiarni odošle iba žiadosť o stav. Iný príkaz aplikácia zablokuje priamo pred odoslaním.
+- **Okno aplikácie** sa nepripája na internet, nečíta súbory v počítači a nemá prístup ku kamere, mikrofónu ani polohe. Vidí len súbory vlastného rozhrania.
+- **Cudzie súbory.** Zálohy, zmeny z offline súboru, .3mf a správy z tlačiarne sa pred použitím kontrolujú. Zo zálohy sa nikdy neprevezme prihlásenie ani cesta k programu.
+- **Offline súbor** spustí len vlastné skripty a nesmie sa pripojiť na internet.
+- **Vydania.** Zostavuje ich GitHub Actions zo zdrojového kódu v tomto repozitári. Odtlačok inštalačky sa overí pred vydaním aj pri aktualizácii. Kód z balíkov tretích strán nemá pri zostavovaní prístup k vydaniam.
+
+Čo aplikácia nevyrieši: nie je podpísaná plateným certifikátom, preto ju sťahuj len z [Releases](https://github.com/frto3d/filamentar/releases/latest). Program, ktorý už beží pod tvojím účtom vo Windows, sa môže dostať k tomu, k čomu aj ty. Na Bambu účte a na GitHube si zapni dvojstupňové overenie.
 
 ## Obmedzenia
 
@@ -169,7 +190,7 @@ Zálohu exportuješ a obnovíš v Nastaveniach.
 ## Pre vývojárov
 
 ```
-src/main/      hlavný proces Electronu (MQTT, Bambu účet, kamera, FTPS, smart zásuvka, automatický záznam, úložisko)
+src/main/      hlavný proces Electronu (tajné údaje, spojenia v sieti, MQTT, Bambu účet, kamera, FTPS, smart zásuvka, automatický záznam, úložisko)
 src/shared/    modely tlačiarní, výpočet nákladov, čítanie .3mf a G-kódu (spoločné pre obe strany)
 src/renderer/  rozhranie (čisté HTML/CSS/JS bez zostavovania)
 test/          testy: npm test

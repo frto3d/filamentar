@@ -74,7 +74,7 @@
         <div class="panel"><div class="panel-head"><h2>Vzhľad a upozornenia</h2></div>
           <div class="grid3">
             <label class="field">Vzhľad<select class="input" name="theme"><option value="light" ${s.theme === 'light' ? 'selected' : ''}>Svetlý</option><option value="dark" ${s.theme === 'dark' ? 'selected' : ''}>Tmavý</option><option value="system" ${s.theme === 'system' ? 'selected' : ''}>Podľa systému</option></select></label>
-            <label class="field span2">Cesta k ffmpeg (kamera X1, P2S, X2D, H2)<input class="input" name="ffmpegPath" value="${U.esc(s.ffmpegPath)}" placeholder="nechaj prázdne – hľadá sa automaticky"></label>
+            <div class="field span2">Program ffmpeg (kamera X1, P2S, X2D, H2)<div class="row"><span class="badge ${s.ffmpegPath ? 'good' : ''}" style="max-width:340px;overflow:hidden;text-overflow:ellipsis">${s.ffmpegPath ? U.esc(s.ffmpegPath) : 'hľadá sa automaticky'}</span><button type="button" class="btn sm" data-ffmpeg>Vybrať</button>${s.ffmpegPath ? '<button type="button" class="btn sm ghost" data-ffmpeg-clear>Automaticky</button>' : ''}</div></div>
           </div>
           <div class="stack tight section-gap">
             <label class="check"><input type="checkbox" name="notifyFinish" ${s.notifyFinish ? 'checked' : ''}> Upozorniť, keď tlač skončí alebo zlyhá</label>
@@ -86,7 +86,7 @@
         <div class="panel"><div class="panel-head"><h2>${FM.icons.refresh}Aktualizácie</h2></div><div data-upd>${this.updateHtml()}</div></div>
 
         <div class="panel"><div class="panel-head"><h2>${FM.icons.folder}Dáta a záloha</h2></div>
-          <p class="muted small">Všetko je uložené len v tomto počítači${app.dataPath ? `: <code>${U.esc(app.dataPath)}</code>` : ''}. Aplikácia si každý deň robí zálohu a posledných 14 si nechá.</p>
+          <p class="muted small">Všetko je uložené len v tomto počítači${app.dataPath ? `: <code>${U.esc(app.dataPath)}</code>` : ''}. Aplikácia si každý deň robí zálohu a posledných 14 si nechá. Exportovaná záloha neobsahuje prihlásenie do Bambu účtu ani prístupové kódy tlačiarní.</p>
           <div class="row wrap section-gap">
             <button class="btn" data-backup>${FM.icons.download}Exportovať zálohu</button>
             <button class="btn" data-restore>${FM.icons.upload}Obnoviť zo zálohy</button>
@@ -115,8 +115,7 @@
       }[u.state] || '';
       return `<div class="split"><div><div>Máš verziu <b>${U.esc(cur)}</b></div><div class="muted small" style="margin-top:2px;${u.state === 'error' ? 'color:var(--warn)' : ''}">${U.esc(msg)}</div>
           ${u.notes && (u.state === 'ready' || u.state === 'available') ? `<div class="note small" style="margin-top:8px;white-space:pre-line">${U.esc(u.notes)}</div>` : ''}</div>
-        <div class="row" style="align-self:flex-start">${u.state === 'ready' ? `<button class="btn primary" data-update-install>${FM.icons.refresh}Reštartovať a aktualizovať</button>` : u.state === 'available' ? `<button class="btn primary" data-update-install>${FM.icons.download}Stiahnuť</button>` : u.state === 'dev' ? '' : u.state === 'off' ? `<button class="btn" data-update-install>${FM.icons.download}Stránka s verziami</button>` : `<button class="btn" data-update-check ${u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>${FM.icons.refresh}Skontrolovať teraz</button>`}</div></div>
-        ${u.hasToken ? `<div class="row section-gap small"><span class="muted grow">V aplikácii je uložený kľúč na aktualizácie z GitHubu. Repozitár je verejný, takže ho netreba.</span><button class="btn sm danger" data-upd-token-del>Odstrániť kľúč</button></div>` : ''}`;
+        <div class="row" style="align-self:flex-start">${u.state === 'ready' ? `<button class="btn primary" data-update-install>${FM.icons.refresh}Reštartovať a aktualizovať</button>` : u.state === 'available' ? `<button class="btn primary" data-update-install>${FM.icons.download}Stiahnuť</button>` : u.state === 'dev' ? '' : u.state === 'off' ? `<button class="btn" data-update-install>${FM.icons.download}Stránka s verziami</button>` : `<button class="btn" data-update-check ${u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>${FM.icons.refresh}Skontrolovať teraz</button>`}</div></div>`;
     },
     onUpdate() { const el = this.root && this.root.querySelector('[data-upd]'); if (el) el.innerHTML = this.updateHtml(); },
 
@@ -125,16 +124,10 @@
         if (e.target.closest('[data-update-check]')) window.api.updateCheck();
         if (e.target.closest('[data-watch-choose]')) { const pth = await window.api.chooseWatchFolder(); if (pth) { FM.state.data.settings.watchFolder = pth; U.toast('Priečinok nastavený', pth, 'good'); FM.rerender(); } }
         if (e.target.closest('[data-watch-clear]')) { await window.api.clearWatchFolder(); FM.state.data.settings.watchFolder = ''; FM.rerender(); }
-        if (e.target.closest('[data-upd-token-save]')) {
-          const inp = root.querySelector('[data-upd-token-input]');
-          const t = inp.value.trim();
-          if (!/^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$/.test(t)) { U.toast('Toto nevyzerá ako kľúč z GitHubu', 'Kľúč sa začína github_pat_.', 'bad'); return; }
-          FM.state.update = await window.api.updateSetToken(t);
-          inp.value = '';
-          U.toast('Kľúč uložený', 'Skúšam s ním skontrolovať aktualizácie…', 'good');
-          this.onUpdate();
+        if (e.target.closest('[data-ffmpeg]')) {
+          try { const f = await window.api.chooseFfmpeg(); if (f) { FM.state.data.settings.ffmpegPath = f; U.toast('ffmpeg nastavený', f, 'good'); FM.rerender(); } } catch (err) { U.toast('Súbor sa nedá použiť', U.errText(err), 'bad'); }
         }
-        if (e.target.closest('[data-upd-token-del]')) { FM.state.update = await window.api.updateSetToken(null); this.onUpdate(); U.toast('Kľúč odstránený'); }
+        if (e.target.closest('[data-ffmpeg-clear]')) { await window.api.clearFfmpeg(); FM.state.data.settings.ffmpegPath = ''; FM.rerender(); }
       });
       const save = async (patch, rerender) => {
         await FM.store.setSettings(patch);
@@ -178,7 +171,8 @@
     try { data = JSON.parse(new TextDecoder().decode(f.data)); } catch (e) { U.toast('Súbor nie je platná záloha', '', 'bad'); return; }
     if (!Array.isArray(data.spools) || !Array.isArray(data.jobs)) { U.toast('Súbor nie je záloha Filamentára', '', 'bad'); return; }
     if (!(await U.confirm(`Obnoviť zálohu? Nahradí sa ${data.spools.length} cievok, ${data.jobs.length} záznamov a ${(data.printers || []).length} tlačiarní. Aktuálne dáta sa prepíšu.`, { danger: true, okLabel: 'Obnoviť' }))) return;
-    await window.api.replaceData(data);
-    U.toast('Záloha obnovená', '', 'good');
+    try { await window.api.replaceData(data); } catch (e) { U.toast('Zálohu sa nepodarilo obnoviť', U.errText(e), 'bad'); return; }
+    const noCode = FM.store.printers().some(p => p.connection === 'lan' && !p.hasAccessCode);
+    U.toast('Záloha obnovená', noCode ? 'Prístupové kódy tlačiarní v zálohe nie sú, doplň ich v úprave tlačiarne.' : '', 'good');
   };
 })();

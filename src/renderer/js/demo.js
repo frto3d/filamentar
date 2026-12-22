@@ -10,7 +10,7 @@
     const id = p => p + Math.random().toString(16).slice(2, 10);
     const printers = [
       Object.assign(M.defaultPrinter('P1S'), { id: 'p_demo1', name: 'Dielňa P1S', ip: '', serial: '01P00C000000000', accessCode: '', connection: 'cloud', amsType: 'AMS', purchasePrice: 649, demo: true }),
-      Object.assign(M.defaultPrinter('A1 mini'), { id: 'p_demo2', name: 'Malá A1 mini', ip: '192.168.1.51', serial: '0300AA000000000', accessCode: '', connection: 'lan', amsType: 'AMS lite', purchasePrice: 249, demo: true })
+      Object.assign(M.defaultPrinter('A1 mini'), { id: 'p_demo2', name: 'Malá A1 mini', ip: '192.168.1.51', serial: '0300AA000000000', hasAccessCode: true, accessCode: '', connection: 'lan', amsType: 'AMS lite', purchasePrice: 249, demo: true })
     ];
     const sp = (o) => Object.assign({ id: id('s'), status: 'active', diameter: 1.75, netWeight: 1000, tareWeight: 250, lowThreshold: 200, purchaseDate: new Date(now - 40 * day).toISOString().slice(0, 10), demo: true }, o);
     const spools = [
@@ -218,6 +218,7 @@
     reorderPrinters: async ids => { ids.forEach((id, i) => { const p = data.printers.find(x => x.id === id); if (p) p.order = i; }); changed('printers'); return true; },
     chooseWatchFolder: async () => { data.settings.watchFolder = 'C:\\Users\\ty\\Documents\\Narezane'; changed('settings'); return data.settings.watchFolder; },
     clearWatchFolder: async () => { data.settings.watchFolder = ''; changed('settings'); return true; },
+    chooseFfmpeg: async () => null, clearFfmpeg: async () => true, printerTrust: async () => true,
     onSliceFile: on('slice:file'), onSliceOpen: on('slice:open'),
     mobilePreview: async ch => FM.mobileSync.planChanges(data, ch),
     mobileApply: async ch => {
@@ -232,7 +233,6 @@
     updateStatus: async () => ({ state: 'dev', current: '1.2.0 (náhľad)' }),
     updateCheck: async () => ({ state: 'dev' }),
     updateInstall: async () => true,
-    updateSetToken: async t => ({ state: 'dev', current: '1.3.0 (náhľad)', hasToken: !!t }),
     onUpdateStatus: () => () => {},
     cloudStatus: async () => data.cloud || { loggedIn: false },
     cloudLogin: async (email) => { data.pendingEmail = email; return { status: 'code', message: `Bambu Lab poslal overovací kód na ${email}. (V náhľade funguje ľubovoľný kód.)` }; },
@@ -242,9 +242,9 @@
     cloudWeb: async () => ({ status: 'error', message: 'Prihlásenie cez web funguje len v desktopovej aplikácii.' }),
     cloudLogout: async () => { data.cloud = { loggedIn: false, region: 'global' }; changed('cloud'); return { status: 'ok' }; },
     cloudDevices: async () => ({ status: 'ok', devices: [
-      { serial: '01P00C000000000', name: 'Dielňa P1S', online: true, product: 'P1S', model: 'P1S', accessCode: '' },
-      { serial: '0300AA000000000', name: 'Malá A1 mini', online: true, product: 'A1 mini', model: 'A1 mini', accessCode: '' },
-      { serial: '0948AC000000000', name: 'H2D v kancelárii', online: false, product: 'H2D', model: 'H2D', accessCode: '' }] }),
+      { serial: '01P00C000000000', name: 'Dielňa P1S', online: true, product: 'P1S', model: 'P1S' },
+      { serial: '0300AA000000000', name: 'Malá A1 mini', online: true, product: 'A1 mini', model: 'A1 mini' },
+      { serial: '0948AC000000000', name: 'H2D v kancelárii', online: false, product: 'H2D', model: 'H2D' }] }),
     saveFile: async ({ defaultName, content, encoding }) => {
       const blob = encoding === 'base64' ? new Blob([Uint8Array.from(atob(content), c => c.charCodeAt(0))]) : new Blob([content], { type: 'text/plain;charset=utf-8' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = defaultName; a.click(); return { ok: true };

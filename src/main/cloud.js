@@ -62,14 +62,15 @@ class BambuCloud {
 
   status() {
     const a = this.account;
-    if (!a || !a.token) return { loggedIn: false, region: (a && a.region) || 'global' };
-    return { loggedIn: true, email: a.email || '', uid: a.uid, region: a.region || 'global', expiresAt: a.expiresAt || null, savedAt: a.savedAt };
+    if (!a || !(a.token || this.memToken)) return { loggedIn: false, region: (a && a.region) || 'global' };
+    return { loggedIn: true, email: a.email || '', uid: a.uid, region: a.region || 'global', expiresAt: a.expiresAt || null, savedAt: a.savedAt, sessionOnly: !a.token };
   }
 
   token() {
     const a = this.account;
-    if (!a || !a.token) return null;
-    try { return this.decrypt(a.token); } catch (e) { return null; }
+    if (!a) return null;
+    if (!a.token) return this.memToken || null; // systém nevie šifrovať: token len v pamäti, do vypnutia aplikácie
+    try { return this.decrypt(a.token) || null; } catch (e) { return null; }
   }
 
   mqttCredentials() {
@@ -149,19 +150,23 @@ class BambuCloud {
     const uid = json && (json.uid || (json.data && json.data.uid));
     if (!uid) return { status: 'error', message: 'Z Bambu účtu sa nepodarilo zistiť ID používateľa.' };
     const now = Date.now();
+    // nešifrovaný token sa na disk nezapíše – bez systémového šifrovania platí len do vypnutia aplikácie
+    const enc = this.encrypt(token);
+    this.memToken = enc ? null : token;
     this.store.data.cloud = {
       email: email || (json.email || ''), uid: String(uid), region: this.pendingRegion || 'global',
-      token: this.encrypt(token), savedAt: new Date(now).toISOString(),
+      token: enc || '', savedAt: new Date(now).toISOString(),
       expiresAt: expiresIn ? new Date(now + Number(expiresIn) * 1000).toISOString() : new Date(now + 85 * 86400000).toISOString()
     };
     this.cache = null;
     this.store.save(true);
     this.store._emit('cloud');
-    return { status: 'ok', message: 'Prihlásené.' };
+    return { status: 'ok', message: enc ? 'Prihlásené.' : 'Prihlásené do vypnutia aplikácie – systém neponúka bezpečné uloženie prihlásenia.' };
   }
 
   logout() {
     const region = this.account && this.account.region;
+    this.memToken = null;
     this.store.data.cloud = region ? { region } : null;
     this.store.save(true);
     this.store._emit('cloud');
@@ -305,7 +310,7 @@ class BambuCloud {
     const { json } = await this.request('GET', `/v1/iot-service/api/user/profile/${encodeURIComponent(t.profileId)}${q}`, null, { allowError: true });
     const ctx = (json && (json.context || (json.profile && json.profile.context))) || {};
     const conf = (ctx.configs || []).find(c => /project_settings/i.test(String(c.name || ''))) || null;
-    if (!conf || !conf.url) return null;
+    if (!conf || !/^https:\/\//i.test(String(conf.url || ''))) return null;
     const res = await this.fetch(conf.url, { method: 'GET' });
     if (!res.ok) return null;
     const text = await res.text();

@@ -262,7 +262,7 @@
     notifyErrors: true,
     ffmpegPath: '',
     forecastDays: 60,
-    runInBackground: true,
+    tariffConfirmed: false, runInBackground: true,
     watchFolder: '',
     materials: null // null = použijú sa MATERIALS; po úprave sa uloží celá tabuľka
   };
@@ -357,7 +357,8 @@
   const SUPPLY_UNITS = [['ks', 'ks'], ['g', 'g'], ['ml', 'ml'], ['m', 'm'], ['bal', 'balenie']];
   const supplyUnit = s => (s && SUPPLY_UNITS.some(u => u[0] === s.unit) ? s.unit : 'ks');
   /** Skratka jednotky za číslom: „8 ks“, „0,5 g“, „2 bal.“ */
-  const unitShort = u => (u === 'bal' ? 'bal.' : u || 'ks');
+  // len známe jednotky – neznámy text (napr. z cudzieho súboru) sa nikdy nevypíše
+  const unitShort = u => (u === 'bal' ? 'bal.' : SUPPLY_UNITS.some(x => x[0] === u) ? u : 'ks');
   const supplyTitle = s => [s && s.name, s && s.variant].filter(Boolean).join(' ').trim() || 'Doplnok';
   /** Doplnok dochádza: zostatok pod nastavenou hranicou. */
   const supplyLow = s => !!s && !s.archived && Number(s.minQty) > 0 && Number(s.remaining) < Number(s.minQty);
