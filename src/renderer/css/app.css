@@ -1003,10 +1003,8 @@ div.field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; fo
 .aside-kv div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 14.5px; }
 .aside-kv dt { color: var(--ink-3); }
 .aside-kv dd { margin: 0; font-weight: 600; text-align: right; }
-.price-hero { position: relative; overflow: hidden; border-radius: 12px; padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 20px 34px; align-items: center; }
-.price-hero::before { content: ''; position: absolute; left: -60px; top: -110px; width: 400px; height: 400px; border-radius: 50%; background: radial-gradient(rgba(255, 194, 122, .22), rgba(255, 194, 122, 0) 68%); pointer-events: none; }
-.price-hero > * { position: relative; }
-.ph-main { flex: 1 1 270px; min-width: 0; }
+.price-hero { border-radius: 12px; padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 20px 34px; align-items: center; }
+.ph-main { flex: 1 1 270px; }
 .ph-main p { margin: 0; font-size: 16px; color: #aab9dc; }
 .ph-main .sum { color: #fff; margin-top: 4px; }
 .ph-main .big { display: block; font-family: var(--font-cond); font-size: 92px; line-height: .98; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; color: #ffc27a; }
@@ -1014,13 +1012,17 @@ div.field { display: flex; flex-direction: column; gap: 5px; font-size: 13px; fo
 .ph-pics { display: flex; flex-wrap: wrap; gap: 9px; margin-top: 14px; }
 .ph-pics span { width: 74px; height: 74px; border-radius: 11px; background: #1c2b52; display: flex; align-items: center; justify-content: center; overflow: hidden; }
 .ph-pics img { max-width: 80%; max-height: 82%; object-fit: contain; }
-.ph-stats { flex: 1 1 300px; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 16px 26px; }
-.ph-stats dt { font-size: 14px; color: #aab9dc; }
-.ph-stats dd { margin: 1px 0 0; font-family: var(--font-cond); font-size: 25px; font-weight: 600; line-height: 1.15; }
-.ph-stats .over { grid-column: 1 / -1; border-top: 1px solid rgba(170, 185, 220, .3); padding-top: 13px; }
-.ph-stats .over dd { font-size: 36px; font-weight: 700; line-height: 1.1; color: #7fe3a8; }
+/* Hore čo tlač stojí teba, pod čiarou čo z nej máš; ceny za gram sú v jednom stĺpci pod sebou */
+.ph-stats { flex: 1 1 300px; min-width: 0; container-type: inline-size; }
+.ph-stats dl { margin: 0; display: grid; grid-template-columns: minmax(134px, 1fr) 1fr 1fr; gap: 14px 22px; }
+.ph-stats dl + dl { margin-top: 15px; padding-top: 13px; border-top: 1px solid rgba(170, 185, 220, .3); }
+@container (max-width: 400px) { .ph-stats dl { grid-template-columns: minmax(134px, 1fr) 1fr; gap: 14px 18px; } }
+.ph-stats dt { font-size: 14px; color: #aab9dc; white-space: nowrap; }
+.ph-stats dd { margin: 1px 0 0; font-family: var(--font-cond); font-size: 25px; font-weight: 600; line-height: 1.15; white-space: nowrap; }
+.ph-stats dl + dl dd { font-size: 36px; font-weight: 700; line-height: 1.1; }
+.ph-stats .over dd { color: #7fe3a8; }
 .ph-stats .over.bad dd { color: #ff9c93; }
-.ph-stats .wide { grid-column: 1 / -1; font-size: 13.5px; color: #aab9dc; }
+.ph-stats .wide { margin-top: 13px; font-size: 13.5px; color: #aab9dc; }
 .price-mode-sec { display: flex; flex-direction: column; gap: 12px; }
 .price-mode-sec > p { margin: 0; font-size: 14.5px; }
 .switch { display: flex; flex-wrap: wrap; gap: 4px; background: var(--panel-3); border-radius: 11px; padding: 4px; max-width: 500px; }

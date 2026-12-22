@@ -717,9 +717,9 @@
       const main = multi ? `<p>Spolu za ${veci(this.q.items.length)}</p><b class="big">${U.money(R.priceGross)}</b>`
         : `<p>Výsledná cena</p><b class="big">${U.money(r.piecePrice)}<small>za kus</small></b>${R.totalPieces > 1 || R.shared.length ? `<p class="sum">Spolu${R.totalPieces > 1 ? ` za ${U.fmt(R.totalPieces)} ks` : ''} <b>${U.money(R.priceGross)}</b></p>` : ''}`;
       return `<div class="ph-main">${main}${pics.length ? `<div class="ph-pics">${pics.map(x => `<span title="${U.esc(x.item.name || '')}"><img src="${imgSrc(x.item)}" alt=""></span>`).join('')}</div>` : ''}</div>
-        <dl class="ph-stats">${stat('Kusov', `${U.fmt(R.totalPieces)} ks, ${U.grams(R.grams)}`)}${stat('Vychádza na', `${U.fmt(R.pricePerGram, 2)} €/g`)}${stat('Náklady', U.money(R.cost))}${stat('Náklad na 1 g', `${perGramText(R.costPerGram) || '0'} €/g`)}
-          <div class="over ${over ? '' : 'bad'}"><dt>${over ? 'Nad náklady dostaneš' : 'Pod nákladmi si o'}</dt><dd>${U.money(Math.abs(R.profit))}</dd></div>
-          ${extra ? `<div class="wide">${extra} (podľa Nastavení)</div>` : ''}</dl>`;
+        <div class="ph-stats"><dl>${stat('Kusov', `${U.fmt(R.totalPieces)} ks, ${U.grams(R.grams)}`)}${stat('Náklad na 1 g', `${perGramText(R.costPerGram) || '0'} €/g`)}${stat('Náklady', U.money(R.cost))}</dl>
+          <dl><div class="over ${over ? '' : 'bad'}"><dt>${over ? 'Nad náklady dostaneš' : 'Pod nákladmi si o'}</dt><dd>${U.money(Math.abs(R.profit))}</dd></div>${stat('Vychádza na', `${U.fmt(R.pricePerGram, 2)} €/g`)}</dl>
+          ${extra ? `<div class="wide">${extra} (podľa Nastavení)</div>` : ''}</div>`;
     },
     altResult(mode) {
       const q = JSON.parse(JSON.stringify(this.q));
