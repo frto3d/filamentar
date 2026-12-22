@@ -222,7 +222,7 @@
     mobilePreview: async ch => FM.mobileSync.planChanges(data, ch),
     mobileApply: async ch => {
       const r = FM.mobileSync.applyChanges(data, ch, { newSpool: f => { data.meta.spoolCounter++; const s = Object.assign({ id: 's' + Math.random().toString(16).slice(2, 10), code: 'F-' + String(data.meta.spoolCounter).padStart(3, '0'), created: new Date().toISOString() }, f); data.spools.push(s); return s; } });
-      changed('spools'); return { applied: r.applied, counts: r.plan.counts };
+      changed('all'); return { applied: r.applied, counts: r.plan.counts };
     },
     offlineHtml: async () => '<!doctype html><meta charset="utf-8"><p>Offline súbor sa dá vytvoriť vo Filamentári v počítači.</p>',
     printerFinishNow: async () => null,

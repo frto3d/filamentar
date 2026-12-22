@@ -133,6 +133,24 @@ const call = (ch, ...a) => E.__test.handlers[ch]({}, ...a);
   const mres = await call('mobile:apply', { kind: 'filamentar-zmeny', id: 'zm1', added: [{ tmpId: 'm-x', brand: 'Bambu Lab', material: 'PLA', subtype: 'Basic', colorName: 'Red', netWeight: 1000, remaining: 900, remainingAt: new Date().toISOString() }], changed: [], deleted: [], library: [] });
   assert.strictEqual(mres.applied, 1);
   assert.ok((await call('data:get')).data.spools.some(x => x.colorName === 'Red' && x.code && x.remaining === 900));
+  // sklad doplnkov z offline súboru: nový doplnok, nákup k existujúcemu a kategória; druhý import nič nezdvojí
+  const m0 = await call('item:upsert', 'supplies', { name: 'Magnet', variant: '6 × 3 mm', category: 'Magnety', unit: 'ks', remaining: 50, unitPrice: 0.1, purchases: [] });
+  assert.ok(JSON.parse((await call('offline:html')).match(/id="fm-offline-data">([\s\S]*?)<\/script>/)[1]).supplies.some(x => x.id === m0.id && Array.isArray(x.purchases)), 'doplnky sú v offline súbore');
+  const nowS = new Date().toISOString();
+  const supCh = { kind: 'filamentar-zmeny', id: 'zm2', added: [], changed: [], deleted: [], library: [], supplies: {
+    added: [{ tmpId: 'o-1', name: 'Skrutka', variant: 'M3', category: 'Spojovací materiál', unit: 'ks', remaining: 100, unitPrice: 0.02, purchases: [{ id: 'k1', at: nowS, qty: 100, total: 2 }], editedAt: nowS, priceAt: nowS }],
+    changed: [{ id: m0.id, purchases: [{ id: 'k2', at: nowS, qty: 25, total: 2 }] }], deleted: [], categories: { added: ['Spojovací materiál'], removed: [] } } };
+  assert.strictEqual((await call('mobile:apply', supCh)).applied, 3);
+  await call('mobile:apply', supCh);
+  const dS = (await call('data:get')).data;
+  assert.strictEqual(dS.supplies.find(x => x.id === m0.id).remaining, 75, 'nákup z offline súboru sa pripočíta raz');
+  assert.strictEqual(dS.supplies.filter(x => x.name === 'Skrutka').length, 1);
+  assert.ok(/^d/.test(dS.supplies.find(x => x.name === 'Skrutka').id) && dS.settings.supplyCategories.includes('Spojovací materiál'));
+  // čas odpočtu: odhad ho dostane až pri zapísaní ako vytlačené
+  const qd = await call('job:save', { status: 'quote', name: 'Neskôr vytlačené', timeMin: 5, filaments: [], extras: [{ name: 'Magnet', supplyId: m0.id, qty: 1, unitPrice: 0.1, per: 'job' }] }, {});
+  await new Promise(r => setTimeout(r, 30));
+  const qp = await call('job:save', Object.assign({}, qd, { status: 'done' }), { deduct: true });
+  assert.ok(qp.deductedAt > qd.deductedAt, 'odpočet má čas zápisu, nie čas odhadu');
   const th = await call('printer:thumb', 'neexistuje');
   assert.strictEqual(th, null);
   const rs = await call('printer:retrySlice', cam.id);

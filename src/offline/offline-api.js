@@ -1,5 +1,5 @@
 /*
- * Filamentár – samostatný offline súbor (sklad a kalkulačka).
+ * Filamentár – samostatný offline súbor (sklad filamentov, sklad doplnkov a kalkulačka).
  * Nahrádza spojenie s počítačovou aplikáciou: dáta skladu sú vložené v súbore (fm-offline-data)
  * a zmeny sa ukladajú v tomto prehliadači. Zmeny sa exportujú do JSON a importujú vo Filamentári.
  * Rovnaké mená funkcií ako src/main/preload.js – test test/offline.test.js kontroluje, že sedia.
@@ -14,22 +14,24 @@
 
   let snap = null;
   try { const el = document.getElementById('fm-offline-data'); snap = el ? JSON.parse(el.textContent) : null; } catch (e) { snap = null; }
-  if (!snap) snap = { kind: MS.SNAPSHOT_KIND, v: 1, id: 'prazdny', exportedAt: nowIso(), spools: [], library: [], printers: [], settings: {}, appliedChanges: [] };
+  if (!snap) snap = { kind: MS.SNAPSHOT_KIND, v: 1, id: 'prazdny', exportedAt: nowIso(), spools: [], library: [], supplies: [], printers: [], settings: {}, appliedChanges: [] };
 
   // každý vytvorený offline súbor má vlastné úložisko, takže starší súbor neprepíše novší
   const KEY = 'filamentar-offline-' + snap.id;
   let storageOk = true;
   let st = null;
   try { st = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { storageOk = false; }
-  if (!st) st = { spools: clone(snap.spools || []), library: clone(snap.library || []), shopping: [], theme: null, lastExport: null, device: 'o' + rid() };
+  const fresh = () => ({ spools: clone(snap.spools || []), library: clone(snap.library || []), supplies: clone(snap.supplies || []), supplyCategories: null, shopping: [], theme: null, lastExport: null, device: 'o' + rid() });
+  if (!st) st = fresh();
+  if (!Array.isArray(st.supplies)) st.supplies = clone(snap.supplies || []);
   const persist = () => { try { localStorage.setItem(KEY, JSON.stringify(st)); storageOk = true; } catch (e) { storageOk = false; } };
   persist();
 
-  const settings = () => Object.assign({}, M.DEFAULT_SETTINGS, snap.settings || {}, st.theme ? { theme: st.theme } : {}, { autoDeduct: false, notifyFinish: false });
+  const settings = () => Object.assign({}, M.DEFAULT_SETTINGS, snap.settings || {}, st.theme ? { theme: st.theme } : {}, st.supplyCategories ? { supplyCategories: st.supplyCategories } : {}, { autoDeduct: false, notifyFinish: false });
   const data = () => ({
     version: 1, settings: settings(), meta: { spoolCounter: 0 }, active: {}, cloud: { loggedIn: false },
     printers: clone(snap.printers || []), spools: clone(st.spools), jobs: [], shopping: clone(st.shopping || []), library: clone(st.library),
-    supplies: clone(snap.supplies || [])
+    supplies: clone(st.supplies)
   });
 
   const listeners = {};
@@ -37,7 +39,7 @@
   const on = ch => fn => { (listeners[ch] = listeners[ch] || []).push(fn); return () => { listeners[ch] = listeners[ch].filter(f => f !== fn); }; };
   const changed = kind => { persist(); setTimeout(() => emit('data:changed', kind), 0); };
   const ONLY_PC = 'Toto sa dá urobiť len vo Filamentári v počítači.';
-  const list = col => (col === 'library' ? st.library : col === 'shopping' ? (st.shopping = st.shopping || []) : col === 'spools' ? st.spools : null);
+  const list = col => (col === 'library' ? st.library : col === 'shopping' ? (st.shopping = st.shopping || []) : col === 'spools' ? st.spools : col === 'supplies' ? st.supplies : null);
 
   function upsert(col, item) {
     const arr = list(col);
@@ -72,7 +74,7 @@
     isDesktop: false,
     isOffline: true,
     getData: async () => ({ data: data(), app: { version: snap.app || '', platform: 'offline', dataPath: 'tento prehliadač', offline: true } }),
-    setSettings: async patch => { if (patch && patch.theme) st.theme = patch.theme; changed('settings'); return settings(); },
+    setSettings: async patch => { if (patch && patch.theme) st.theme = patch.theme; if (patch && Array.isArray(patch.supplyCategories)) st.supplyCategories = patch.supplyCategories.slice(); changed('settings'); return settings(); },
     upsert: async (col, item) => { const s = upsert(col, clone(item)); changed(col); return clone(s); },
     remove: async (col, id) => { const arr = list(col); if (!arr) throw new Error(ONLY_PC); const i = arr.findIndex(x => x.id === id); if (i >= 0) arr.splice(i, 1); changed(col); return true; },
     saveJob: async () => { throw new Error('V offline súbore sa história tlačí neukladá. Odhad si skopíruj alebo vytlač.'); },
@@ -157,6 +159,6 @@
       persist();
       return { name, count: ch.count };
     },
-    offlineReset: () => { st = { spools: clone(snap.spools || []), library: clone(snap.library || []), shopping: [], theme: st.theme, lastExport: null, device: st.device }; changed('all'); }
+    offlineReset: () => { st = Object.assign(fresh(), { theme: st.theme, device: st.device }); changed('all'); }
   };
 })();

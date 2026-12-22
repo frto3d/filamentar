@@ -879,13 +879,13 @@
           <div class="row" style="gap:8px"><div class="search grow">${FM.icons.search}<input class="input" data-pick-q value="${U.esc(this.pick.q)}" placeholder="Hľadať doplnok, napr. magnet 6 × 3" aria-label="Hľadať v sklade doplnkov"></div><button type="button" class="btn" data-act="pick-close">Hotovo</button></div>
           ${cats.length > 1 ? `<div class="chips" role="group" aria-label="Kategória">${[''].concat(cats).map(c => `<button type="button" class="chip ${this.pick.cat === c ? 'on' : ''}" data-act="pick-cat" data-cat="${U.esc(c)}" aria-pressed="${this.pick.cat === c}">${c ? U.esc(c) : 'Všetko'}</button>`).join('')}</div>` : ''}
           <ul class="sup-pick-list" data-live="pickList">${this.pickList()}</ul>
-          <div class="row between wrap small muted" style="gap:8px"><span>${scope === 'shared' ? 'Pridá sa 1 kus za celé nacenenie' : 'Pridá sa 1 kus na kus'} – množstvo zmeníš v riadku.</span>${FM.OFFLINE ? '' : '<button type="button" class="link" data-act="pick-new">Nemáš ho v sklade? Nový doplnok</button>'}</div>
+          <div class="row between wrap small muted" style="gap:8px"><span>${scope === 'shared' ? 'Pridá sa 1 kus za celé nacenenie' : 'Pridá sa 1 kus na kus'} – množstvo zmeníš v riadku.</span><button type="button" class="link" data-act="pick-new">Nemáš ho v sklade? Nový doplnok</button></div>
         </div>`;
     },
     pickList() {
       if (!this.pick) return '';
       const SP = FM.supplies, all = FM.store.supplies(), cats = SP.categories();
-      if (!all.length) return `<li class="sup-pick-empty">${FM.OFFLINE ? 'V offline súbore nie sú žiadne doplnky.' : 'Sklad doplnkov je prázdny. Zapíš, čo si kúpil – magnety, lepidlo, svetlá… a vyberieš ich tu.'}</li>`;
+      if (!all.length) return `<li class="sup-pick-empty">Sklad doplnkov je prázdny. Zapíš, čo si kúpil – magnety, lepidlo, svetlá… a vyberieš ich tu.</li>`;
       const q = this.pick.q.trim().toLowerCase();
       const words = q.split(/\s+/).filter(Boolean);
       const hay = x => [x.name, x.variant, x.category].join(' ').toLowerCase();

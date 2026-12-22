@@ -522,7 +522,9 @@ function registerIpc() {
       const canDeduct = !!opts.deduct && job.status !== 'quote' && !calc.isQuote(job); // odhad nikdy nič neodpočíta
       job.deductedSupplies = canDeduct ? calc.deductSupplies(d, job) : [];
       // kedy sa spotreba odpočítala – pri úprave staršieho záznamu sa čas nemení (zlúčenie s vážením v mobile)
-      job.deductedAt = (old && old.deductedAt) || (old && old.created) || new Date().toISOString();
+      // odhad alebo plán, z ktorého sa ešte neodpočítavalo, dostane čas až pri skutočnom odpočte
+      const had = old && ((old.deducted || []).length || (old.deductedSupplies || []).length);
+      job.deductedAt = (had && (old.deductedAt || old.created)) || new Date().toISOString();
       if (canDeduct) {
         const runs = calc.jobScale(job);
         (job.filaments || []).forEach(f => {
@@ -699,9 +701,10 @@ function registerIpc() {
     store.mutate(d => {
       result = mobileSync.applyChanges(d, changes, {
         newSpool: fields => { const s = Object.assign({ id: uid('s'), code: store._nextSpoolCode(), created: new Date().toISOString() }, fields); d.spools.push(s); return s; },
-        newId: () => uid('l')
+        newId: prefix => uid(prefix || 'l')
       });
     }, 'spools');
+    if (changes && changes.supplies) { store._emit('supplies'); if (changes.supplies.categories) store._emit('settings'); }
     store.save(true);
     tracker.checkLowStock();
     return { applied: result.applied, counts: result.plan.counts };

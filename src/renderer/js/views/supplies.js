@@ -42,10 +42,12 @@
       return list.length ? `${list.length} ${U.plural(list.length, 'doplnok', 'doplnky', 'doplnkov')} · hodnota zásob ${U.money(total)}` : 'Magnety, lepidlá, svetlá, kabeláž a všetko, čo pridávaš k výtlačkom';
     },
     actions() {
-      return `<button class="btn" data-act="purchase">${FM.icons.cart}Pridať nákup</button><button class="btn primary" data-act="new">${FM.icons.plus}Nový doplnok</button>`;
+      return `${FM.OFFLINE ? `<button class="btn" data-act="offline-export">${FM.icons.download}Exportovať zmeny</button>` : `<button class="btn" data-act="mobile">${FM.icons.file}Offline súbor</button>`}<button class="btn" data-act="purchase">${FM.icons.cart}Pridať nákup</button><button class="btn primary" data-act="new">${FM.icons.plus}Nový doplnok</button>`;
     },
     onAction(act) {
       if (act === 'new') this.edit(null);
+      if (act === 'mobile') FM.views.inventory.mobile();
+      if (act === 'offline-export') FM.offlineExport();
       if (act === 'purchase') this.purchase(FM.store.supply(this.sel) || FM.store.supplies()[0] || null);
     },
     open(params) {
@@ -140,10 +142,10 @@
             <tbody>${buys.map((b, i) => `<tr><td>${U.date(b.date)}</td><td class="num">${qty(b.qty, s.unit)}</td><td class="num">${U.money(b.total)}</td><td class="num ${i ? 'muted' : ''}">${U.n(b.qty) > 0 ? unitMoney(U.n(b.total) / U.n(b.qty)) : '–'}</td></tr>`).join('')}</tbody>
           </table><span class="muted small">Do kalkulácie sa berie cena ${s.priceFromBuy === false ? 'zadaná ručne' : 'z posledného nákupu'}.</span>` : '<p class="muted small">Zatiaľ žiadny nákup. Pridaj ho tlačidlom nižšie – cena za jednotku sa vypočíta sama.</p>'}
         </div>
-        <div class="sup-sec">
+        ${FM.OFFLINE ? '' : `<div class="sup-sec">
           <h3>Naposledy použité v</h3>
           ${used.length ? `<ul class="sup-used">${used.map(u => `<li><button class="link" data-job="${u.job.id}">${U.esc(u.job.name)}</button><span class="muted">${qty(u.qty, s.unit)} · ${U.dateShort(u.job.date)}</span></li>`).join('')}</ul>` : '<p class="muted small">Zatiaľ nikde. V kalkulačke ho pridáš cez „Vybrať zo skladu doplnkov“ – odpočíta sa pri uložení ako Vytlačené.</p>'}
-        </div>
+        </div>`}
         <button class="btn primary" data-d="buy">${FM.icons.cart}Pridať nákup</button>
         <div class="row" style="gap:10px"><button class="btn grow" data-d="edit">${FM.icons.edit}Upraviť</button><button class="btn grow" data-d="adjust">Opraviť stav</button></div>
         <button class="btn ghost danger" data-d="del">${FM.icons.trash}Zmazať doplnok</button>`;
@@ -243,16 +245,18 @@
               if (!categories().includes(category)) await FM.store.setSettings({ supplyCategories: categories().concat([category]) });
             }
             const unit = fd.unit || 'ks';
-            const item = { name, variant: String(fd.variant || '').trim(), category, unit, minQty: U.n(fd.minQty) || 0, shop: String(fd.shop || '').trim(), note: String(fd.note || '').trim() };
+            const now = new Date().toISOString(); // časy zmien – pri importe z offline súboru platí novšia
+            const item = { editedAt: now, name, variant: String(fd.variant || '').trim(), category, unit, minQty: U.n(fd.minQty) || 0, shop: String(fd.shop || '').trim(), note: String(fd.note || '').trim() };
             if (isNew) {
               const q = U.n(fd.qty), t = U.n(fd.total);
               item.remaining = q > 0 ? q : 0;
               item.unitPrice = q > 0 && t > 0 ? t / q : 0;
-              item.purchases = q > 0 ? [{ id: U.uid(), date: new Date((fd.date || U.today()) + 'T12:00:00').toISOString(), qty: q, total: t, shop: item.shop }] : [];
+              item.priceAt = now;
+              item.purchases = q > 0 ? [{ id: U.uid(), at: now, date: new Date((fd.date || U.today()) + 'T12:00:00').toISOString(), qty: q, total: t, shop: item.shop }] : [];
             } else {
               item.id = s.id;
               const up = U.n(fd.unitPrice);
-              if (Math.abs(up - U.n(s.unitPrice)) > 1e-6) { item.unitPrice = up; item.priceFromBuy = false; }
+              if (Math.abs(up - U.n(s.unitPrice)) > 1e-6) { item.unitPrice = up; item.priceFromBuy = false; item.priceAt = now; }
             }
             const saved = await FM.store.save('supplies', item);
             this.sel = saved.id; this.cat = this.cat && this.cat !== category ? '' : this.cat;
@@ -292,12 +296,13 @@
             if (!(q > 0)) { U.toast('Zadaj kúpené množstvo', '', 'bad'); el.querySelector('[name=qty]').focus(); return false; }
             const cur = FM.store.supply(s.id) || s;
             const usePrice = t > 0 && (!hasPrice || !!fd.usePrice);
+            const now = new Date().toISOString();
             const item = {
               id: s.id, remaining: Math.round((U.n(cur.remaining) + q) * 1000) / 1000,
-              purchases: [{ id: U.uid(), date: new Date((fd.date || U.today()) + 'T12:00:00').toISOString(), qty: q, total: t, shop: String(fd.shop || '').trim() }].concat(cur.purchases || []),
+              purchases: [{ id: U.uid(), at: now, date: new Date((fd.date || U.today()) + 'T12:00:00').toISOString(), qty: q, total: t, shop: String(fd.shop || '').trim() }].concat(cur.purchases || []),
               shop: String(fd.shop || '').trim() || cur.shop || ''
             };
-            if (usePrice) { item.unitPrice = t / q; item.priceFromBuy = true; }
+            if (usePrice) { item.unitPrice = t / q; item.priceFromBuy = true; item.priceAt = now; }
             const saved = await FM.store.save('supplies', item);
             this.sel = saved.id;
             U.toast('Nákup pridaný', `${M.supplyTitle(saved)} · na sklade ${qty(saved.remaining, saved.unit)}`, 'good');
@@ -317,7 +322,7 @@
           label: 'Uložiť', kind: 'primary', onClick: async el => {
             const raw = el.querySelector('[name=remaining]').value.trim(), v = U.n(raw);
             if (!/\d/.test(raw) || !(v >= 0)) { U.toast('Zadaj, koľko máš na sklade', 'napr. 0, 25 alebo 3,5', 'bad'); el.querySelector('[name=remaining]').focus(); return false; }
-            const saved = await FM.store.save('supplies', { id: s.id, remaining: v });
+            const saved = await FM.store.save('supplies', { id: s.id, remaining: v, remainingAt: new Date().toISOString() });
             U.toast('Stav opravený', `${M.supplyTitle(saved)} · ${qty(saved.remaining, saved.unit)}`, 'good');
             if (this.root && document.body.contains(this.root)) this.render(this.root);
           }
@@ -367,7 +372,7 @@
             const rename = Object.fromEntries(rows.filter(r => r.orig && r.orig !== r.name).map(r => [r.orig, r.name]));
             for (const s of FM.store.supplies()) {
               const to = rename[s.category] || (next.includes(s.category) ? null : 'Iné');
-              if (to && to !== s.category) await FM.store.save('supplies', { id: s.id, category: to });
+              if (to && to !== s.category) await FM.store.save('supplies', { id: s.id, category: to, editedAt: new Date().toISOString() });
             }
             await FM.store.setSettings({ supplyCategories: next });
             if (this.cat && !next.includes(this.cat)) this.cat = rename[this.cat] || '';

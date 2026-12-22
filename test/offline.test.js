@@ -24,7 +24,7 @@ await t('dáta pre offline súbor bez prístupových údajov a ciest', () => {
   assert.strictEqual(snap.printers[0].purchasePrice, 649);
   assert.strictEqual(snap.settings.markupPct, 50);
   assert.strictEqual(snap.spools.length, 1, 'archivované cievky sa nevkladajú');
-  assert.deepStrictEqual(snap.supplies.map(x => [x.id, x.unitPrice]), [['d1', 0.089]], 'doplnky do kalkulačky, bez archivovaných');
+  assert.deepStrictEqual(snap.supplies.map(x => [x.id, x.unitPrice, x.purchases.length]), [['d1', 0.089, 1]], 'doplnky aj s nákupmi, bez archivovaných');
 });
 
 await t('offline súbor má tie isté funkcie ako okno v počítači', () => {
@@ -49,6 +49,16 @@ await t('offline súbor má tie isté funkcie ako okno v počítači', () => {
     assert.strictEqual(info.changes.changed.length, 1);
     assert.ok(info.changes.changed[0].remainingAt);
     assert.ok(storage['filamentar-offline-' + snap.id], 'zmeny sa ukladajú v prehliadači');
+    // sklad doplnkov sa v offline súbore dá meniť
+    return win.api.upsert('supplies', { name: 'Skrutka', variant: 'M3', category: 'Skrutky a vložky', unit: 'ks', remaining: 10, unitPrice: 0.05, purchases: [] });
+  }).then(s => {
+    assert.ok(s.id);
+    return win.api.remove('supplies', 'd1').then(() => win.api.setSettings({ supplyCategories: ['Iné'] })).then(() => win.api.getData());
+  }).then(({ data }) => {
+    const sup = win.api.offlineInfo().changes.supplies;
+    assert.strictEqual(data.supplies.length, 1);
+    assert.strictEqual(data.settings.supplyCategories.length, 1);
+    assert.deepStrictEqual([sup.added.length, sup.deleted.length], [1, 1]);
   });
 });
 

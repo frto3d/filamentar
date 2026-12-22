@@ -5,6 +5,7 @@
   const OFFLINE = !!(window.api && window.api.isOffline);
   const NAV = OFFLINE ? [
     ['inventory', 'Sklad filamentov', 'spool'],
+    ['supplies', 'Sklad doplnkov', 'magnet'],
     ['calculator', 'Kalkulačka', 'calc']
   ] : [
     ['dashboard', 'Prehľad', 'dashboard'],
@@ -25,8 +26,8 @@
     return `<div class="note info small offline-box"><b>Offline súbor</b>
       <div>${i.empty ? 'Bez dát z Filamentára' : `Dáta z Filamentára: ${U.esc(when)}`}</div>
       <div class="${n ? 'pending' : 'muted'}">${n ? `${n} ${U.plural(n, 'zmena', 'zmeny', 'zmien')} na import` : 'Žiadne zmeny'}</div>
-      ${i.storageOk ? '' : '<div style="color:var(--warn)">Prehliadač neukladá zmeny – pred zatvorením ich exportuj.</div>'}
-      <button class="btn sm primary" data-offline-export ${n ? '' : 'disabled'}>${FM.icons.download}Exportovať zmeny</button></div>`;
+      ${i.storageOk ? '' : '<div class="store-bad">Prehliadač neukladá zmeny – pred zatvorením ich exportuj.</div>'}
+      <button class="btn sm primary" data-offline-export ${n ? '' : 'disabled'} aria-label="Exportovať zmeny" title="Exportovať zmeny">${FM.icons.download}<span>Exportovať zmeny</span></button></div>`;
   }
   FM.offlineExport = () => {
     const r = window.api.offlineExport();
@@ -53,7 +54,7 @@
    */
   FM.go = (name, params, opts) => {
     opts = opts || {};
-    if (OFFLINE && !NAV.some(n => n[0] === name)) name = 'inventory'; // offline súbor má len sklad a kalkulačku
+    if (OFFLINE && !NAV.some(n => n[0] === name)) name = 'inventory'; // offline súbor má len sklady a kalkulačku
     const view = document.getElementById('view');
     if (current) scrollMem[current] = view.scrollTop;
     if (opts.nav) backStack.length = 0;
@@ -95,7 +96,7 @@
     const v = FM.views[current];
     const low = FM.views.inventory.suggestions ? FM.views.inventory.suggestions().length : 0;
     const review = FM.store.jobs().filter(j => j.needsReview).length;
-    const lowSup = OFFLINE ? 0 : FM.store.lowSupplies().length;
+    const lowSup = FM.store.lowSupplies().length;
     document.getElementById('sidebar').innerHTML = `
       <div class="brand">${FM.logoSvg(36)}<span class="brand-name">Filamentár</span></div>
       ${window.api.isDesktop ? '' : OFFLINE ? offlineBox() : '<div class="note info small demo-note" style="margin:0 4px 14px;padding:8px 10px">Náhľad so simulovanými dátami. Tlačiareň sa pripojí len v desktopovej aplikácii.</div>'}

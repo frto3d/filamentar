@@ -71,12 +71,12 @@ Desktopová aplikácia pre Windows a macOS, ktorá ukáže, koľko naozaj stojí
 
 **Navigácia**: tlačidlo Späť vráti na predchádzajúcu obrazovku na to isté miesto (napríklad zo Skladu do Kalkulačky a späť ku tej istej cievke). Funguje aj Alt+← a bočné tlačidlo myši. Každá obrazovka si pamätá, kde bola posunutá.
 
-**Offline súbor (sklad a kalkulačka)**
-- V Sklade filamentov tlačidlo Offline súbor → Vytvoriť offline súbor. Vznikne jeden súbor HTML s tvojím skladom, knižnicou filamentov a kalkulačkou ceny tlače.
+**Offline súbor (sklad filamentov, sklad doplnkov a kalkulačka)**
+- V Sklade filamentov alebo Sklade doplnkov tlačidlo Offline súbor → Vytvoriť offline súbor. Vznikne jeden súbor HTML so skladom filamentov, skladom doplnkov, knižnicou filamentov a kalkulačkou ceny tlače.
 - Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači. Funguje úplne offline: bez internetu, bez inštalácie, bez GitHubu aj bez Claude. Nič sa z neho nikam neposiela.
-- V súbore sú cievky, vlastná knižnica, doplnky (na výber v kalkulačke), tlačiarne (len údaje pre výpočet ceny, bez IP adresy, prístupového kódu a sériového čísla) a ceny z Nastavení.
-- V offline súbore pridávaš, vážiš, upravuješ a odoberáš cievky a počítaš cenu tlače. Zmeny sa pamätajú v prehliadači. Tlačidlom Exportovať zmeny ich uložíš do súboru JSON.
-- Vo Filamentári: Offline súbor → Importovať zmeny. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň spotrebovala po vážení. Ten istý súbor zmien sa dá importovať aj viackrát, nič sa nezdvojí.
+- V súbore sú cievky, vlastná knižnica, doplnky aj s nákupmi a kategóriami, tlačiarne (len údaje pre výpočet ceny, bez IP adresy, prístupového kódu a sériového čísla) a ceny z Nastavení.
+- V offline súbore pridávaš, vážiš, upravuješ a odoberáš cievky, spravuješ celý sklad doplnkov (nový doplnok, nákup, opraviť stav, úprava, kategórie, zmazanie) a počítaš cenu tlače. Doplnky vyberáš priamo v kalkulačke a chýbajúci tam aj založíš. Zmeny sa pamätajú v prehliadači. Tlačidlom Exportovať zmeny ich uložíš do súboru JSON.
+- Vo Filamentári: Offline súbor → Importovať zmeny. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň spotrebovala po vážení. Nákup doplnkov sa pripočíta k tomu, čo je vo Filamentári, a od stavu opraveného v offline súbore sa odpočíta, čo minuli tlače zapísané potom. Keď si ten istý údaj zmenil na oboch miestach, platí novšia zmena. Ten istý súbor zmien sa dá importovať aj viackrát, nič sa nezdvojí.
 - Po importe si vytvor nový offline súbor, aby mal aktuálne dáta.
 
 **História a štatistiky**: náklady po mesiacoch, na čo išli peniaze, úspešnosť, filtre a export do CSV pre Excel.
