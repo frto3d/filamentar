@@ -12,6 +12,8 @@
  * Tretie aplikácie smú cez cloud tlačiareň iba sledovať – ovládanie, kamera a spúšťanie tlače
  * idú len cez oficiálne aplikácie alebo cez LAN + Developer Mode.
  */
+const { slotFromGlobal } = require('../shared/models');
+
 const REGIONS = {
   global: { api: 'https://api.bambulab.com', web: 'https://bambulab.com', mqtt: 'us.mqtt.bambulab.com' },
   china: { api: 'https://api.bambulab.cn', web: 'https://bambulab.cn', mqtt: 'cn.mqtt.bambulab.com' }
@@ -251,13 +253,15 @@ class BambuCloud {
       t = best ? best.x : null;
     }
     if (!t) return null;
-    // slot filamentu: rozhoduje plošné číslo 'ams' (0–15 = AMS 1–4 po 4 slotoch, 16–23 = AMS HT, 254/255 = externá);
+    // slot filamentu: rozhoduje plošné číslo 'ams' (0–15 = AMS 1–4 po 4 slotoch, 16–23 = AMS HT,
+    // 28–36 = AMS 3H, 37–43 = AMS 3P, 254/255 = externá);
     // amsId/slotId len keď 'ams' chýba – pri novších tlačiarňach (napr. P2S) bývajú len nulové
     const slotOf = m => {
       const a = m.ams !== undefined && m.ams !== null && m.ams !== '' ? Number(m.ams) : NaN;
       if (Number.isFinite(a)) {
         if (a >= 0 && a < 16) return { unit: String(Math.floor(a / 4)), tray: String(a % 4) };
         if (a >= 16 && a < 24) return { unit: String(128 + a - 16), tray: '0' };
+        if (a >= 28 && a < 44) { const s = slotFromGlobal(a); return { unit: s.unit, tray: s.tray }; } // AMS 3H 28–36, AMS 3P 37–43
         if (a === 254 || a === 255) return { unit: null, tray: null };
       }
       const u = m.amsId !== undefined && m.amsId !== null ? Number(m.amsId) : NaN;

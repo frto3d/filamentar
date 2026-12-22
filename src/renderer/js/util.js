@@ -90,11 +90,14 @@
     const box = document.getElementById('toasts');
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || '');
-    el.innerHTML = `<b>${U.esc(title)}</b>${body ? `<div>${U.esc(body)}</div>` : ''}${action ? `<button class="btn sm primary" style="margin-top:8px">${U.esc(action.label)}</button>` : ''}`;
+    el.innerHTML = `<div class="toast-t"><b>${U.esc(title)}</b>${body ? `<div>${U.esc(body)}</div>` : ''}${action ? `<button type="button" class="btn sm primary" data-toast="action">${U.esc(action.label)}</button>` : ''}</div>
+      <button type="button" class="toast-x" data-toast="close" aria-label="Zavrieť upozornenie" title="Zavrieť">${FM.icons.x}</button>`;
     box.appendChild(el);
-    const hide = () => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); };
-    if (action) el.querySelector('button').addEventListener('click', () => { hide(); action.onClick(); });
-    setTimeout(hide, action ? 15000 : kind === 'bad' ? 7000 : 4200);
+    const timer = setTimeout(() => hide(), action ? 15000 : kind === 'bad' ? 7000 : 4200);
+    // krížik zavrie len toto okienko, ostatné ostanú
+    const hide = (now) => { clearTimeout(timer); if (now) { el.remove(); return; } el.style.opacity = '0'; el.style.transition = 'opacity .3s'; setTimeout(() => el.remove(), 320); };
+    el.querySelector('[data-toast="close"]').addEventListener('click', () => hide(true));
+    if (action) el.querySelector('[data-toast="action"]').addEventListener('click', () => { hide(); action.onClick(); });
   };
 
   // ---------- Modálne okná ----------

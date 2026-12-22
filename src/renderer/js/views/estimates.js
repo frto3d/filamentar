@@ -82,9 +82,11 @@
         const ov = job.overrides || {};
         const pct = ov.markupPct !== undefined && ov.markupPct !== null && ov.markupPct !== '' ? Number(ov.markupPct) : Number(set.markupPct);
         const common = job.pricing && job.pricing.mode === 'perGram' ? g(job.pricing.perGram) : `prirážka ${U.fmt(pct)} %`;
-        const own = r.items.filter(x => x.item.ownPricing).map(x => `${U.esc(x.item.name || 'vec')} ${x.job.pricing.mode === 'perGram' ? g(x.job.pricing.perGram) : U.fmt(Math.round((x.r.markup || 0) * 100)) + ' %'}`);
-        mode = [common].concat(own).join(' · ');
-      } else mode = job.pricing && job.pricing.mode === 'perGram' ? g(job.pricing.perGram) : `prirážka ${Math.round((r.markup || 0) * 100)} %`;
+        const how = x => (x.job.pricing.mode === 'manual' ? 'zadaná ručne' : x.job.pricing.mode === 'perGram' ? g(x.job.pricing.perGram) : `prirážka ${U.fmt(Math.round((x.r.markup || 0) * 100))} %`);
+        const own = r.items.filter(x => x.item.ownPricing);
+        if (r.items.length === 1 && own.length) mode = how(own[0]);
+        else mode = (own.length === r.items.length ? [] : [common]).concat(own.map(x => `${U.esc(x.item.name || 'vec')} – ${how(x)}`)).join('<br>');
+      } else mode = job.pricing && job.pricing.mode === 'manual' ? 'zadaná ručne' : job.pricing && job.pricing.mode === 'perGram' ? g(job.pricing.perGram) : `prirážka ${Math.round((r.markup || 0) * 100)} %`;
       const printers = [...new Set((isQ(job) ? job.items.map(it => it.printerId) : [j.printerId]))].map(id => FM.store.printerName(id));
       return `${FM.estimate.mini(job, r)}
         <dl class="kv">

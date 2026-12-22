@@ -82,7 +82,32 @@
   /** Čo slot AMS hlási (materiál, rad, farba, profil, RFID) – zmena znamená inú cievku v slote. */
   const slotSig = t => (!t ? '' : t.unknown ? 'unknown' : [materialBase(t.type), String(t.sub || '').trim().toLowerCase(), String(t.color || '').toUpperCase().slice(0, 7), t.profile || '', t.uid || ''].join('|'));
   /** Názov slotu: „AMS 1·2“, „AMS HT 1“, „Externá“. */
-  const slotLabel = (unit, tray) => (String(unit) === 'ext' || String(tray) === '254' ? 'Externá' : Number(unit) >= 128 ? `AMS HT ${Number(unit) - 127}` : `AMS ${Number(unit) + 1}·${Number(tray) + 1}`);
+  const slotLabel = (unit, tray) => (String(unit) === 'ext' || String(tray) === '254' ? 'Externá' : Number(unit) >= 128 ? unitLabel(unit) : `${unitLabel(unit)}·${Number(tray) + 1}`);
+  /**
+   * AMS vstavané v tlačiarňach s výmenou nástrojov: v MQTT majú vlastné číslo jednotky (AMS 3H 32, AMS 3P 33)
+   * a plošné čísla slotov od svojho základu (Bambu Studio DevAms::GetTrayId; overené na údajoch zo skutočnej P3C).
+   */
+  const RACK_AMS = { 32: { name: 'AMS 3H', base: 28, slots: 9 }, 33: { name: 'AMS 3P', base: 37, slots: 7 } };
+  /** Názov jednotky: „AMS 1“, „AMS HT 1“, „AMS 3P“. */
+  const unitLabel = unit => (String(unit) === 'ext' ? 'Externá cievka' : RACK_AMS[Number(unit)] ? RACK_AMS[Number(unit)].name : Number(unit) >= 128 ? `AMS HT ${Number(unit) - 127}` : `AMS ${Number(unit) + 1}`);
+  /** Plošné číslo slotu (ako trayNow): AMS 1–4 → 0–15, AMS 3H 28–36, AMS 3P 37–43, AMS HT 128+, externá 254. */
+  const slotGlobal = (unit, tray) => {
+    if (String(unit) === 'ext') return '254';
+    const u = Number(unit);
+    if (unit === null || unit === undefined || !Number.isFinite(u)) return null;
+    if (u >= 254) return '254';
+    if (u >= 128) return String(u);
+    return String(RACK_AMS[u] ? RACK_AMS[u].base + Number(tray) : u * 4 + Number(tray));
+  };
+  /** Opak slotGlobal: { unit, tray }, externá { unit: 'ext', tray: '254' }, nič → null. */
+  const slotFromGlobal = g => {
+    const n = Number(g);
+    if (g === null || g === undefined || g === '' || !Number.isFinite(n) || n < 0 || n === 255) return null;
+    if (n === 254) return { unit: 'ext', tray: '254' };
+    if (n >= 128) return { unit: String(n), tray: '0' };
+    const rack = Object.keys(RACK_AMS).find(u => n >= RACK_AMS[u].base && n < RACK_AMS[u].base + RACK_AMS[u].slots);
+    return rack ? { unit: rack, tray: String(n - RACK_AMS[rack].base) } : { unit: String(Math.floor(n / 4)), tray: String(n % 4) };
+  };
   /**
    * Údržba podľa odpracovaných hodín. Bambu Lab udáva údržbu v mesiacoch podľa dennej tlače (Bambu Lab Wiki),
    * hodiny pri opotrebení dielov sú zo skúseností majiteľov (fórum Bambu Lab, 2025–2026) – sú to odporúčania.
@@ -338,7 +363,7 @@
   const supplyLow = s => !!s && !s.archived && Number(s.minQty) > 0 && Number(s.remaining) < Number(s.minQty);
 
   return {
-    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, maintTasks, maintSeries, BRANDS, SUBTYPES, COLOR_PRESETS,
+    PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, unitLabel, slotGlobal, slotFromGlobal, RACK_AMS, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, maintTasks, maintSeries, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle,
     SUPPLY_UNITS, supplyUnit, unitShort, supplyTitle, supplyLow

@@ -1,8 +1,11 @@
-## Novinky vo verzii 1.20.0
+## Novinky vo verzii 1.21.0
 
-- **Sklad doplnkov** – nová položka v ľavom menu. Zapíšeš si magnety podľa veľkosti, lepidlá, svetlá, kabeláž, skrutky, balenie a čokoľvek ďalšie: čo si kúpil, koľko a za koľko. Cena za kus (gram, mililiter, meter, balenie) sa vypočíta sama.
-- Pri každom doplnku vidíš zostatok, všetky nákupy s cenami a v ktorých tlačiach si ho použil. Kategórie si upravíš podľa seba, hľadať sa dá aj podľa veľkosti („6x3“).
-- **V kalkulačke „Vybrať zo skladu doplnkov“:** vyberieš doplnok, zadáš množstvo na kus alebo raz za zákazku a cena sa započíta. Funguje aj pri „Za celé nacenenie“, napríklad na obálku alebo krabičku. Doplnok, ktorý v sklade nemáš, založíš priamo odtiaľ.
-- **Odpočet zo skladu:** pri uložení ako Vytlačené sa odpočíta filament aj doplnky. Okno vopred ukáže, čo sa odpočíta a koľko zostane. Pri zmazaní záznamu sa dá všetko vrátiť. Odhad nič neodpočíta.
-- Keď doplnok dochádza, uvidíš ho na Prehľade, v menu a v nákupnom zozname.
-- Keď uložený odhad zmeníš na Vytlačené, odpočet zo skladu je už zaškrtnutý (predtým ho bolo treba zapnúť ručne).
+- **Tlačiarne vyzerajú ako naozaj.** Prehľad má jeden stôl so všetkými tvojimi tlačiarňami: P3C, P2S, A1 s AMS lite, A1 mini a ďalšie modely majú vlastnú kresbu. Na podložke rastie náhľad tvojho výtlačku a vedľa vidíš cievku, teplotu a vrstvu. Vo svetlom režime je aj pozadie svetlé.
+- **P3C ukazuje všetkých 7 farieb** z AMS 3P. Sloty majú čísla 1 až 7 a spotreba sa odpočíta z cievky v tom slote, z ktorého sa tlačilo.
+- **Detail tlačiarne** má všetky doterajšie údaje, len prehľadnejšie: priebeh, teploty, filamenty s cenou, AMS, opotrebenie, údržbu aj denník.
+- **Sklad ako regál.** Cievky stoja na policiach podľa materiálu, hrúbka návinu zodpovedá zostatku. Oranžová menovka znamená, že cievka dochádza, priesvitná cievka je práve v tlačiarni. Prepneš aj na karty alebo zoznam.
+- **Cena zadaná ručne.** V kroku Cena v tabuľke „Veci v nacenení“ prepíšeš cenu za kus alebo spolu, zvyšok sa dopočíta. Pridať môžeš aj samostatnú položku s vlastnou cenou, napríklad dopravu.
+- **Prehľadnejšia kalkulačka.** Popisy pri krokoch, veľká suma pod otázkou „Koľko to bude stáť?“ s rozpisom kusov, €/g, nákladov a sumy nad náklady. Pri filamente vidíš, koľko na cievke ostane po tlači.
+- **Krížik na upozorneniach** vpravo dole: nemusíš čakať, kým samy zmiznú.
+
+Dáta, tlačiarne aj uložené odhady ostávajú bez zmeny.

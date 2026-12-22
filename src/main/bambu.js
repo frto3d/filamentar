@@ -6,6 +6,7 @@
  */
 const { EventEmitter } = require('events');
 const mqtt = require('mqtt');
+const { RACK_AMS, slotGlobal } = require('../shared/models');
 
 function isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
 
@@ -89,14 +90,37 @@ function mergeStatus(raw, p) {
   return full;
 }
 
-/** Ktoré sloty fyzicky obsahujú cievku: bit (jednotka × 4 + slot), len pre bežné AMS (id 0–7). */
+/** Ktoré sloty fyzicky obsahujú cievku: bit = plošné číslo slotu (bežné AMS id 0–7, AMS 3H od 28, AMS 3P od 37). */
 function existBit(amsRoot, unitId, trayId, trayCount) {
-  if (amsRoot.tray_exist_bits === undefined || trayCount > 4) return null;
+  if (amsRoot.tray_exist_bits === undefined) return null;
   const u = Number(unitId), t = Number(trayId);
-  if (!(u >= 0 && u <= 7) || !(t >= 0 && t <= 3)) return null;
+  const rack = RACK_AMS[u];
+  if (rack ? !(t >= 0 && t < rack.slots) : trayCount > 4 || !(u >= 0 && u <= 7) || !(t >= 0 && t <= 3)) return null;
   const bits = parseInt(String(amsRoot.tray_exist_bits), 16);
   if (!Number.isFinite(bits)) return null;
-  return Math.floor(bits / Math.pow(2, u * 4 + t)) % 2 === 1;
+  // staršie zápisy bez bitov pre túto jednotku (kratšia maska) nič nehovoria o obsadenosti
+  if (rack && bits < Math.pow(2, rack.base)) return null;
+  return Math.floor(bits / Math.pow(2, rack ? rack.base + t : u * 4 + t)) % 2 === 1;
+}
+
+/**
+ * Aktívny slot ako plošné číslo (models.slotGlobal). Tlačiarne s AMS 3P / 3H posielajú v tray_now len číslo slotu
+ * v tejto jednotke (P3C 0–6), presnejšie je extruder.info.snow (jednotka << 8 | slot).
+ */
+function activeSlot(amsRoot, dev) {
+  if (amsRoot.tray_now === undefined || amsRoot.tray_now === null) return null;
+  const raw = String(amsRoot.tray_now);
+  const rackUnit = (Array.isArray(amsRoot.ams) ? amsRoot.ams : []).map(u => Number(u.id)).find(u => RACK_AMS[u]);
+  if (rackUnit === undefined) return raw;
+  const info = dev && dev.extruder && Array.isArray(dev.extruder.info) ? dev.extruder.info[0] : null;
+  const snow = info ? num(info.snow) : null;
+  if (snow !== null && snow !== 0xFF && snow !== 0xFFFF) {
+    const unit = snow >> 8;
+    if (unit >= 254) return '254';
+    if (RACK_AMS[unit] || unit < 4 || unit >= 128) return slotGlobal(unit, snow & 0xFF);
+  }
+  const n = Number(raw);
+  return n >= 0 && n < RACK_AMS[rackUnit].slots ? slotGlobal(rackUnit, n) : raw;
 }
 
 /** H2D a novšie posielajú teploty zbalené: dolných 16 bitov aktuálna, horných 16 cieľová. */
@@ -213,7 +237,7 @@ function summarize(raw) {
     wifi: p.wifi_signal || '',
     light: chamberLight ? chamberLight.mode : null,
     nozzleDiameter: p.nozzle_diameter || '',
-    trayNow: amsRoot.tray_now !== undefined ? String(amsRoot.tray_now) : null,
+    trayNow: activeSlot(amsRoot, dev),
     remainTracking,
     ams, vt,
     sdcard: p.sdcard

@@ -164,6 +164,7 @@
     if (idx >= 0 && NAV[idx]) { e.preventDefault(); FM.go(NAV[idx][0], undefined, { nav: true }); }
     if (e.key === ',' && !OFFLINE) { e.preventDefault(); FM.go('settings', undefined, { nav: true }); }
   });
+  window.addEventListener('resize', U.debounce(() => { const v = FM.views[current]; if (v && v.onResize) v.onResize(); }, 150));
   // bočné tlačidlo myši „späť“
   window.addEventListener('mouseup', e => { if (e.button === 3) { e.preventDefault(); FM.back(); } });
 

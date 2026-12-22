@@ -58,7 +58,12 @@ class Store {
     d.runtime = d.runtime || { active: {} };
     d.runtime.active = d.runtime.active || {};
     d.meta = d.meta || { created: new Date().toISOString(), spoolCounter: 0 };
-    d.spools.forEach(s => { if (!s.code) s.code = this._nextSpoolCode(d); });
+    d.spools.forEach(s => {
+      if (!s.code) s.code = this._nextSpoolCode(d);
+      // do 1.20 sa sloty AMS 3P / 3H volali podľa čísla jednotky („AMS 34·1“)
+      const m = /^AMS 3([34])·(\d)$/.exec(s.location || '');
+      if (m) s.location = models.slotLabel(Number(m[1]) + 29, Number(m[2]) - 1);
+    });
     return d;
   }
 

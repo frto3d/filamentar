@@ -37,8 +37,7 @@
     if (!st || !st.ams) return null;
     const now = st.trayNow;
     for (const u of st.ams) for (const t of u.trays) {
-      const g = Number(u.id) * 4 + Number(t.id);
-      if (String(g) === String(now) && t.color) return t.color;
+      if (M.slotGlobal(u.id, t.id) === String(now) && t.color) return t.color;
     }
     // externá cievka: keď sa z nej tlačí, alebo tlačiareň AMS nemá (napr. A1 mini s cievkou na držiaku)
     if (st.vt && !st.vt.empty && st.vt.color && (now === '254' || !(st.ams && st.ams.length))) return st.vt.color;
@@ -93,7 +92,7 @@
     const act = FM.state.active[p.id];
     let bands = act && Array.isArray(act.bands) ? act.bands : null;
     if (!act && ['FINISH', 'FAILED'].includes(st.gcodeState)) {
-      const j = FM.store.jobs().filter(x => x.printerId === p.id && x.source === 'printer').sort((a, b) => String(b.finishedAt || b.date).localeCompare(String(a.finishedAt || a.date)))[0];
+      const j = ui.lastPrint(p);
       if (j && Array.isArray(j.colorBands)) bands = j.colorBands;
     }
     return bands && bands.length ? bands : null;
@@ -119,66 +118,142 @@
     return { ams, vt };
   };
 
-  ui.svgFor = (p, snap, opts) => {
+  /** Posledná tlač zapísaná z tejto tlačiarne (na náhľad po dotlačení). */
+  ui.lastPrint = p => FM.store.jobs().filter(x => x.printerId === p.id && x.source === 'printer').sort((a, b) => String(b.finishedAt || b.date).localeCompare(String(a.finishedAt || a.date)))[0] || null;
+
+  /** Adresa obrázka výtlačku: počas tlače zo slicera, po skončení zo záznamu v Histórii. */
+  ui.printThumb = (p, st) => {
+    const act = FM.state.active[p.id], th = FM.state.thumbs[p.id];
+    if (act) return th && th.key === act.key ? th.url : null;
+    if (!['FINISH', 'FAILED'].includes((st || {}).gcodeState)) return null;
+    const j = ui.lastPrint(p);
+    return j && j.thumbnail ? j.thumbnail : null;
+  };
+
+  /** Kresba tlačiarne (FM.machine) so stavom, cievkami a obrázkom výtlačku. */
+  ui.artFor = (p, snap, opts) => {
     snap = snap || ui.liveFor(p.id);
     const st = Object.assign({}, snap.state || {});
     Object.assign(st, ui.stockFill(p, st));
-    if (snap.status !== 'connected') { st.gcodeState = 'IDLE'; }
+    if (snap.status !== 'connected') { st.gcodeState = 'IDLE'; st.light = null; }
     st.color = ui.activeColor(st) || (opts && opts.color) || '#2FA84F';
     st.bands = ui.bandsFor(p, st);
-    return FM.printerSvg(p.model, st, { amsType: p.amsType });
+    const img = snap.status === 'connected' ? FM.printImage(ui.printThumb(p, st), () => FM.store.emit('printer', p.id)) : null;
+    return FM.machine(p.model, st, { amsType: p.amsType, img: img || null });
   };
+  ui.svgFor = (p, snap, opts) => ui.artFor(p, snap, opts).svg;
 
   ui.svgSignature = (p, snap) => {
     const st = (snap && snap.state) || {};
-    return [snap && snap.status, st.gcodeState, Math.floor((st.percent || 0)), st.layer, st.light, st.trayNow,
-      (st.ams || []).map(u => u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType,
+    const url = ui.printThumb(p, st);
+    return [snap && snap.status, st.gcodeState, Math.floor((st.percent || 0)), st.layer, st.light, st.trayNow, !!(st.nozzle && st.nozzle.cur > 60),
+      (st.ams || []).map(u => u.id + ':' + u.trays.map(t => (t.color || '') + (t.remain || '')).join(',')).join('|'), p.model, p.amsType,
       st.vt && !st.vt.empty ? (st.vt.color || '') + (st.vt.remain || '') : '',
       (ui.bandsFor(p, st) || []).map(b => b.color + b.from).join(','),
       ui.manualSlots(p.id).map(s => `${s.ams.unit}${s.ams.tray}${s.colorHex}`).join(','),
+      url ? url.length + (FM.printImage(url) ? 'i' : 'w') : '',
       (() => { const f = ui.stockFill(p, st); return f.ams.map(u => u.trays.map(t => t.remain).join(',')).join('|') + (f.vt ? f.vt.color + f.vt.remain : ''); })()].join(';');
   };
 
-  ui.printerCard = (p, opts) => {
-    opts = opts || {};
-    const snap = ui.liveFor(p.id);
-    const st = snap.state || {};
-    const s = ui.printerStatus(p, snap);
-    const printing = snap.status === 'connected' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
-    const done = snap.status === 'connected' && ['FINISH', 'FAILED'].includes(st.gcodeState);
-    const eta = printing && st.remainingMin ? new Date(Date.now() + st.remainingMin * 60000) : null;
-    return `<button class="printer-card ${opts.selected ? 'selected' : ''}" data-printer="${p.id}">
-      <div class="printer-stage" data-svg="${p.id}" data-sig="${U.esc(ui.svgSignature(p, snap))}">
-        <span class="badge ${s.tone} stage-tag"><span class="status-dot ${s.dot}"></span>${U.esc(s.text)}</span>
-        ${st.light === 'on' && snap.status === 'connected' ? `<span class="badge stage-tag2">${FM.icons.bulb}Svetlo</span>` : ''}
-        ${ui.svgFor(p, snap)}
-      </div>
-      <div class="printer-info" data-info="${p.id}">${ui.printerInfo(p, snap, printing, done, eta)}</div>
-    </button>`;
+  // ---------- Tlačiareň na stole s popismi ----------
+  const PAD = 14;
+  /** Miesto nad tlačiarňou v px: pri tlačiarňach s ramenom sa popis kreslí nad hlavu. */
+  ui.stageNeed = (art, sc) => art.h * sc + (art.open ? 62 : 26);
+  ui.stageWidth = (art, sc) => PAD + art.w * sc + (art.layer ? 94 : art.slot ? 62 : PAD);
+
+  /** Popisy pri kresbe: cievka a slot, teplota trysky, vrstva. Pozície v px podľa mierky sc a výšky H. */
+  ui.stageNotes = (p, snap, art, sc, H) => {
+    const st = (snap && snap.state) || {};
+    if (!snap || snap.status !== 'connected') return '';
+    const printing = ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
+    const X = v => PAD + v * sc, Y = v => H - art.h * sc + v * sc;
+    const x2 = X(art.w) + 14;
+    const out = [], used = [];
+    const line = (x, y, big, small) => {
+      if (used.some(v => Math.abs(v - y) < 40)) return false;
+      used.push(y);
+      out.push(`<div class="pn" style="left:${(x - 3.5).toFixed(0)}px;top:${(y - 21).toFixed(0)}px"><span class="pn-line" aria-hidden="true" style="width:${Math.max(12, x2 - x - 4).toFixed(0)}px"></span><span class="pn-t"><b>${big}</b><br>${small}</span></div>`);
+      return true;
+    };
+    if (art.slot) {
+      const g = printing && st.trayNow && String(st.trayNow) !== '255' ? M.slotFromGlobal(st.trayNow) : { unit: 'ext', tray: '254' };
+      const unit = g && (st.ams || []).find(u => String(u.id) === String(g.unit));
+      const tray = g && (g.unit === 'ext' ? st.vt : unit && unit.trays.find(t => String(t.id) === String(g.tray)));
+      const sp = g && (g.unit === 'ext' ? ui.manualFor(p.id, 'ext', '254') || FM.store.spools().find(s => s.status !== 'archived' && s.ams && s.ams.printerId === p.id && String(s.ams.unit) === 'ext') : tray && ui.traySpool(p.id, g.unit, tray));
+      const where = !g || g.unit === 'ext' ? 'držiak' : Number(g.unit) >= 128 ? M.unitLabel(g.unit) : `${(st.ams || []).length > 1 ? M.unitLabel(g.unit) + ', ' : ''}slot ${Number(g.tray) + 1}`;
+      const name = sp ? sp.code : tray && tray.type ? tray.type : '';
+      if (name) line(X(art.slot[0]), Y(art.slot[1]), U.esc(name), U.esc(where)); else if (g && g.unit !== 'ext') line(X(art.slot[0]), Y(art.slot[1]), U.esc(where), 'bez cievky');
+    }
+    if (printing) {
+      const temp = st.nozzle && st.nozzle.cur !== null && st.nozzle.cur !== undefined ? `${Math.round(st.nozzle.cur)} °C` : '';
+      const lay = st.totalLayers ? [`vrstva ${st.layer || 0}`, `z ${st.totalLayers}`] : null;
+      if (art.open) {
+        const x = X(art.noz[0]), y = Y(art.noz[1]);
+        const top = Math.max(2, Math.min(y - 100, Y(art.top) - 46)); // popis nad rámom tlačiarne, nech ho neprekrýva
+        if (temp || lay) out.push(`<div class="pn-up" style="left:${x.toFixed(0)}px;top:${top.toFixed(0)}px"><i style="height:${Math.max(8, y - top - 4).toFixed(0)}px" aria-hidden="true"></i><span class="pn-t"><b>${temp || lay[0]}</b><br>${lay ? lay.join(' ') : 'tryska'}</span></div>`);
+      } else {
+        const ly = lay ? Y(art.layer[1]) : null, ny = Y(art.noz[1]);
+        const joined = lay && ly - ny < 40;
+        if (temp) line(X(art.noz[0]), ny, temp, joined ? lay.join(' ') : 'tryska');
+        if (lay && !joined) line(X(art.layer[0]), ly, lay[0], lay[1]);
+      }
+    }
+    return out.join('');
+  };
+  /** Kresba s popismi na stole; H = výška steny v px. */
+  ui.stageHtml = (p, snap, sc, H) => {
+    const art = ui.artFor(p, snap);
+    return `<div class="ps-wall" style="height:${Math.round(H)}px"><div class="ps-art${snap.status === 'connected' ? '' : ' off'}" style="width:${(art.w * sc).toFixed(0)}px;height:${(art.h * sc).toFixed(0)}px" data-svg="${p.id}" data-sig="${U.esc(ui.svgSignature(p, snap))}">${art.svg}</div><div data-notes="${p.id}">${ui.stageNotes(p, snap, art, sc, H)}</div></div>`;
+  };
+  /** Farba priebehu: farby filamentov tlače, inak farba aktívnej cievky. */
+  ui.jobColors = (p, st) => {
+    const lj = ui.liveJob(p);
+    const c = lj && lj.slice ? lj.filaments.map(f => (f.spool ? f.spool.colorHex : f.color)).filter(Boolean) : [];
+    if (c.length) return c;
+    const j = !lj && ['FINISH', 'FAILED'].includes(st.gcodeState) ? ui.lastPrint(p) : null;
+    const jc = j ? (j.filaments || []).map(f => { const s = FM.store.spool(f.spoolId); return (s && s.colorHex) || f.colorHex; }).filter(Boolean) : [];
+    if (jc.length) return jc;
+    const act = ui.activeColor(Object.assign({}, st, ui.stockFill(p, st)));
+    return act ? [act] : [];
+  };
+  ui.colorBar = (pct, colors) => {
+    const n = colors.length;
+    const bg = n > 1 ? `linear-gradient(90deg, ${colors.map((c, i) => `${c} ${(i * 100 / n).toFixed(1)}% ${((i + 1) * 100 / n).toFixed(1)}%`).join(', ')})` : n ? colors[0] : 'var(--accent)';
+    return `<div class="ps-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}" aria-label="Priebeh tlače"><i style="width:${Math.max(0, Math.min(100, pct))}%;background:${U.esc(bg)}"></i></div>`;
+  };
+  /** Dlaždica s obrázkom výtlačku (bez obrázka ikona). */
+  ui.printTile = (url, cls, alt) => {
+    const img = url ? FM.printImage(url) : null;
+    return `<span class="tile ${cls || ''}">${url ? `<img src="${U.esc(img ? img.src : url)}" alt="">` : alt || FM.icons.cube}</span>`;
   };
 
-  ui.printerInfo = (p, snap, printing, done, eta) => {
-    const st = snap.state || {};
-    if (printing === undefined) {
-      printing = snap.status === 'connected' && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState);
-      done = snap.status === 'connected' && ['FINISH', 'FAILED'].includes(st.gcodeState);
-      eta = printing && st.remainingMin ? new Date(Date.now() + st.remainingMin * 60000) : null;
+  /** Jedna tlačiareň v páse na Prehľade. */
+  ui.stageCol = (p, sc, H) => {
+    const snap = ui.liveFor(p.id);
+    const w = ui.stageWidth(ui.artFor(p, snap), sc);
+    return `<button type="button" class="ps-col" data-printer="${p.id}" style="flex:${Math.round(w)} 1 ${Math.max(236, Math.round(w))}px" aria-label="Otvoriť tlačiareň ${U.esc(p.name || p.model)}">${ui.stageHtml(p, snap, sc, H)}<span class="ps-floor" aria-hidden="true"></span><span class="ps-info" data-info="${p.id}">${ui.stageInfo(p, snap)}</span></button>`;
+  };
+  ui.stageInfo = (p, snap) => {
+    const st = snap.state || {}, s = ui.printerStatus(p, snap), on = snap.status === 'connected';
+    const printing = on && ['RUNNING', 'PAUSE', 'PREPARE'].includes(st.gcodeState), done = on && st.gcodeState === 'FINISH', failed = on && st.gcodeState === 'FAILED';
+    const name = p.name || p.model, model = name === p.model ? '' : p.model;
+    const more = `<span class="ps-more">Podrobnosti${FM.icons.chevron}</span>`;
+    const head = (tile, title, sub) => `<span class="ps-head">${tile}<span class="ps-names"><b title="${U.esc(title)}">${U.esc(title)}</b><span>${sub}${st.light === 'on' && on ? `<span title="Svetlo v tlačiarni svieti">${FM.icons.bulb}</span>` : ''}</span></span></span>`;
+    const row = (big, cls, right) => `<span class="ps-row"><b class="${cls || ''}">${big}</b><span>${right || ''}</span></span>`;
+    const sub = U.esc([name, model].filter(Boolean).join(', '));
+    if (printing || done || failed) {
+      const lj = printing ? ui.liveJob(p) : null, last = printing ? null : ui.lastPrint(p);
+      const eta = printing && st.remainingMin ? new Date(Date.now() + st.remainingMin * 60000) : null;
+      const pct = done ? 100 : st.percent || 0;
+      const right = eta ? `<span title="Hotovo ${U.esc(ui.endLabel(eta))}">do ${eta.toDateString() === new Date().toDateString() ? U.time(eta) : U.esc(ui.endLabel(eta, true))}</span>` : !printing && last && last.finishedAt ? `od ${U.time(new Date(last.finishedAt))}` : '';
+      const big = printing ? `${pct} %` : done ? 'voľná' : 'zlyhala';
+      const cost = lj && lj.slice ? `${U.money(lj.nowCost)} z ${U.money(lj.allCost)}` : last ? `${done ? 'hotové, stálo' : 'stálo'} ${U.money((last.cost || FM.store.compute(last)).cost)}` : printing && st.gcodeState === 'PAUSE' ? '' : '';
+      return `${head(ui.printTile(ui.printThumb(p, st)), st.subtaskName || (lj && lj.act && lj.act.name) || (last && last.name) || 'Tlač', sub)}${row(big, done ? 'ok' : failed ? 'bad' : st.gcodeState === 'PAUSE' ? 'warn' : '', st.gcodeState === 'PAUSE' ? 'pozastavená' : right)}${ui.colorBar(pct, ui.jobColors(p, st))}<span class="ps-foot"><span>${cost}</span>${more}</span>`;
     }
-    const s = ui.printerStatus(p, snap);
-    const head = `<div class="split"><h3>${U.esc(p.name || p.model)}</h3><span class="muted small">${U.esc(p.model)}</span></div>`;
-    if (printing) {
-      const lj = ui.liveJob(p);
-      return `${head}<div class="job" title="${U.esc(st.subtaskName)}">${U.esc(st.subtaskName || 'Tlač')}</div>
-        <div class="progress ${st.gcodeState === 'PAUSE' ? 'warn' : ''}"><i style="width:${st.percent || 0}%"></i></div>
-        <div class="split small"><span class="nowrap"><b>${st.percent || 0} %</b> · vrstva ${st.layer || 0}/${st.totalLayers || '?'}</span><span class="muted nowrap" title="${eta ? 'Hotovo ' + ui.endLabel(eta) : ''}">${st.remainingMin ? U.duration(st.remainingMin) + (eta ? ' · ' + ui.endLabel(eta, true) : '') : ''}</span></div>
-        ${lj && lj.slice ? `<div class="card-cost"><span>Doteraz <b>${U.grams(lj.now.gramsModel)}</b> · <b>${U.money(lj.nowCost)}</b></span><span class="muted">z ${U.grams(lj.all.gramsModel)} · ${U.money(lj.allCost)}</span></div>` : ''}
-        ${ui.temps(st)}`;
-    }
-    if (done) {
-      return `${head}<div class="job">${U.esc(st.subtaskName || '')}</div><div class="progress ${st.gcodeState === 'FAILED' ? 'bad' : 'good'}"><i style="width:${st.gcodeState === 'FAILED' ? st.percent || 0 : 100}%"></i></div>${ui.temps(st)}`;
-    }
-    if (snap.status === 'connected') return `${head}<div class="muted small">Pripravená na tlač.</div>${ui.temps(st)}`;
-    return `${head}<div class="muted small">${U.esc(s.detail || (M.connectionOf(p) === 'none' ? 'Pripoj ju cez Bambu účet alebo priamo v sieti a uvidíš tu priebeh tlače.' : 'Živý stav sa zobrazí po pripojení.'))}</div>`;
+    const t = v => (v === null || v === undefined ? '' : Math.round(v) + ' °C');
+    const temps = on ? [t(st.nozzle && st.nozzle.cur) && `tryska ${t(st.nozzle.cur)}`, t(st.bed && st.bed.cur) && `podložka ${t(st.bed.cur)}`].filter(Boolean).join(', ') : '';
+    const text = on ? 'Pripravená na tlač.' : s.detail || (M.connectionOf(p) === 'none' ? 'Pripoj ju cez Bambu účet alebo priamo v sieti a uvidíš tu priebeh tlače.' : 'Živý stav sa zobrazí po pripojení.');
+    return `${head(`<span class="tile">${FM.icons.printer}</span>`, name, U.esc(model || 'Bambu Lab ' + p.model))}${row(on ? 'voľná' : U.esc(s.text), on ? 'ok' : s.tone === 'bad' ? 'bad off' : 'off', '')}<span class="ps-text">${U.esc(text)}</span><span class="ps-foot"><span>${temps}</span>${more}</span>`;
   };
 
   /** Priradenie filamentu zo slicera ku cievke (podľa slotu AMS, RFID alebo farby). */
@@ -187,8 +262,7 @@
     // jeden filament: platí slot, z ktorého tlačiareň práve tlačí
     const now = String(st.trayNow || '');
     if (single && now && now !== '255' && now !== '254') {
-      const g = Number(now);
-      f = Object.assign({}, f, g >= 128 ? { unit: String(g), tray: '0' } : { unit: String(Math.floor(g / 4)), tray: String(g % 4) });
+      f = Object.assign({}, f, M.slotFromGlobal(now));
     }
     if (f.unit !== undefined && f.unit !== null && f.tray !== undefined && f.tray !== null) {
       const at = s => s.ams && s.ams.printerId === p.id && String(s.ams.unit) === String(f.unit) && String(s.ams.tray) === String(f.tray);
@@ -218,7 +292,8 @@
     const slice = act && act.slice;
     // sloty podľa tlačiarne (ak ich hlási), aktívny filament = ten v slote, z ktorého sa práve tlačí
     const trayNow = String(st.trayNow || '');
-    const nowKey = trayNow && trayNow !== '255' ? (trayNow === '254' ? 'ext' : Number(trayNow) >= 128 ? `${trayNow}|0` : `${Math.floor(Number(trayNow) / 4)}|${Number(trayNow) % 4}`) : null;
+    const nowSlot = M.slotFromGlobal(trayNow);
+    const nowKey = nowSlot ? (nowSlot.unit === 'ext' ? 'ext' : `${nowSlot.unit}|${nowSlot.tray}`) : null;
     const filaments = slice ? FM.calc.resolveSlots(slice.filaments, (act && act.printerMapping) || st.mapping).map((f, i) => {
       const u = act && Array.isArray(act.use) && act.use.length === slice.filaments.length ? act.use[i] : null;
       const spool = (u && u.spoolId && FM.store.spool(u.spoolId)) || ui.matchSliceSpool(p, f, st, slice.filaments.length === 1);
@@ -257,6 +332,7 @@
     return day + (short ? ' ' : ' o ') + U.time(d);
   };
 
+  /** Panel „Práve sa tlačí“: náhľad, časy, filamenty doteraz a za celú tlač, cena. */
   ui.jobNowHtml = p => {
     const j = ui.liveJob(p);
     if (!j) return '';
@@ -274,35 +350,31 @@
         const ln = j.now.lines[i], la = j.all.lines[i];
         const fr = pr.filaments[i] ? pr.filaments[i].frac : 0;
         const est = !f.spool ? ' <span class="muted small" title="Cena za kg podľa materiálu z Nastavení">(odhad)</span>' : '';
-        const where = f.unit !== null && f.unit !== undefined ? M.slotLabel(f.unit, f.tray) : 'Externá';
-        return `<div class="lc-row ${f.active ? 'active' : ''}"><span class="lc-name"><span class="dot" style="background:${U.esc(f.spool ? f.spool.colorHex : f.color)}"></span><span>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}${f.spool ? ` <span class="muted small">${U.esc(f.spool.code)}</span>` : ''} <span class="muted small">· ${U.esc(where)}</span>${f.active ? ' <span class="badge accent">tlačí sa</span>' : ''}</span></span>
-          <span class="lc-now"><b>${U.grams(ln.grams)}</b> · ${U.money(ln.cost)}${est}<span class="lc-bar"><i style="width:${Math.round(Math.min(1, fr) * 100)}%"></i></span></span>
-          <span class="lc-all">${U.grams(la.grams)} · ${U.money(la.cost)}</span></div>`;
+        const where = f.unit !== null && f.unit !== undefined ? M.slotLabel(f.unit, f.tray).replace('·', ', slot ') : 'Externá';
+        return `<tr class="${f.active ? 'active' : ''}"><th scope="row"><span class="lc-name"><span class="dot" style="background:${U.esc(f.spool ? f.spool.colorHex : f.color)}"></span><span><b>${U.esc(f.spool ? FM.store.spoolLabel(f.spool) : f.type + ' – bez priradenej cievky')}</b>${f.spool ? ` <span class="muted">${U.esc(f.spool.code)}</span>` : ''}${f.active ? ' <span class="badge accent">tlačí sa</span>' : ''}</span></span></th>
+          <td>${U.esc(where)}</td>
+          <td class="num"><b>${U.grams(ln.grams)}</b>, ${U.money(ln.cost)}${est}<span class="lc-bar" aria-hidden="true"><i style="width:${Math.round(Math.min(1, fr) * 100)}%"></i></span></td>
+          <td class="num muted">${U.grams(la.grams)}, ${U.money(la.cost)}</td></tr>`;
       }).join('');
       const how = pr.method === 'layers' ? `Doteraz podľa vrstiev zo súboru v tlačiarni (vrstva ${pr.layer} z ${pr.totalLayers}).` : `Doteraz podľa priebehu tlače (${U.fmt(pr.percent || 0, 0)} %)${j.slice.source === 'cloud' ? ' – Bambu cloud neposiela súbor s vrstvami' : ''}.`;
+      const br = c => `filament ${U.money(c.material)}, elektrina ${U.money(c.energy)}, opotrebenie ${U.money(c.machine)}`;
       fil = `<div class="lc">
-        <div class="lc-head"><span>Filament</span><span>Doteraz</span><span>Celá tlač</span></div>${rows}
-        <div class="lc-row lc-total"><span>Spolu filament <span class="muted small">${src}</span></span><span><b>${U.grams(j.now.gramsModel)}</b> · ${U.money(j.now.material)}</span><span>${U.grams(j.all.gramsModel)} · ${U.money(j.all.material)}</span></div>
-        <div class="lc-sum">
-          <div><div class="result-label">Tlač ťa zatiaľ stojí</div><div class="lc-big">${U.money(j.nowCost)}</div>
-            <div class="muted small">filament ${U.money(j.now.material)} · elektrina ${U.money(j.now.energy)} · opotrebenie ${U.money(j.now.machine)}</div></div>
-          <div class="lc-right"><div class="result-label">Celá tlač (odhad)</div><div class="lc-big2">${U.money(j.allCost)}</div>
-            <div class="muted small">${U.grams(j.all.gramsModel)}${j.slice.timeS ? ' · ' + U.duration(j.slice.timeS / 60) : ''}</div>${j.eta ? `<div class="lc-end">Hotovo ${ui.endLabel(j.eta)}</div>` : ''}</div>
-        </div>
-        <div class="muted small">${how} Cena podľa ceny za kg priradenej cievky.</div>
+        <div class="lc-scroll"><table class="lc-table"><thead><tr><th scope="col">Filament</th><th scope="col">Kde je</th><th scope="col" class="num">Doteraz</th><th scope="col" class="num">Celá tlač</th></tr></thead><tbody>${rows}</tbody>
+          <tfoot><tr><th scope="row">Spolu filament <span class="muted">${src}</span></th><td></td><td class="num">${U.grams(j.now.gramsModel)}, ${U.money(j.now.material)}</td><td class="num">${U.grams(j.all.gramsModel)}, ${U.money(j.all.material)}</td></tr></tfoot></table></div>
+        <div class="lc-sums"><div class="lc-sum now"><span>Tlač ťa zatiaľ stojí</span><b>${U.money(j.nowCost)}</b><span>${br(j.now)}</span></div>
+          <div class="lc-sum"><span>Celá tlač (odhad)</span><b>${U.money(j.allCost)}</b><span>${br(j.all)}</span></div></div>
+        <p class="muted small" style="margin:0">${how} Cena podľa ceny za kg priradenej cievky.</p>
       </div>`;
     } else {
       const state = act.sliceState;
       const viaCloud = M.connectionOf(p) === 'cloud';
       fil = state === 'missing' || state === 'error'
-        ? `<div class="row small" style="margin-top:8px"><span class="muted grow">Spotrebu filamentu sa nepodarilo zistiť${viaCloud ? ' z Bambu cloudu' : ' zo súboru v tlačiarni'}. Po skončení sa odhadne podľa AMS, prípadne ju doplníš v histórii.</span><button class="btn sm" data-retry-slice="${p.id}">${FM.icons.refresh}Skúsiť znova</button></div>`
-        : `<div class="muted small" style="margin-top:8px">${act.name ? `Zisťujem spotrebu filamentu ${viaCloud ? 'z Bambu cloudu' : 'zo súboru v tlačiarni'}…` : 'Spotreba filamentu sa zobrazí chvíľu po začiatku tlače.'}</div>`;
+        ? `<div class="row small"><span class="muted grow">Spotrebu filamentu sa nepodarilo zistiť${viaCloud ? ' z Bambu cloudu' : ' zo súboru v tlačiarni'}. Po skončení sa odhadne podľa AMS, prípadne ju doplníš v histórii.</span><button class="btn sm" data-retry-slice="${p.id}">${FM.icons.refresh}Skúsiť znova</button></div>`
+        : `<p class="muted" style="margin:0">${act.name ? `Zisťujem spotrebu filamentu ${viaCloud ? 'z Bambu cloudu' : 'zo súboru v tlačiarni'}…` : 'Spotreba filamentu sa zobrazí chvíľu po začiatku tlače.'}</p>`;
     }
     return `<div class="job-now">
-      <div class="thumb">${j.thumb ? `<img src="${j.thumb}" alt="">` : FM.icons.box}</div>
-      <div style="min-width:0"><div class="result-label">Práve sa tlačí</div>
-        <h3 style="margin:2px 0 2px">${U.esc(act.name || st.subtaskName || 'Tlač')}</h3>
-        <div class="muted small">${facts.join(', ')}</div>${fil}</div></div>`;
+      <div class="jn-side">${ui.printTile(j.thumb, 'wall big')}<div><h3>${U.esc(act.name || st.subtaskName || 'Tlač')}</h3><p class="jn-facts">${facts.join('<br>')}</p></div></div>
+      <div class="jn-main">${fil}</div></div>`;
   };
 
   /** Sila signálu Wi-Fi slovom: „Dobrý (−67 dBm)“, čiarky a farba. */
@@ -314,17 +386,7 @@
     return { dbm, bars: lv[0], label: lv[1], tone: lv[2] };
   };
   ui.wifiBars = (bars, tone) => `<svg class="wifi-bars ${tone}" viewBox="0 0 16 12" aria-hidden="true">${[0, 1, 2, 3].map(i => `<rect x="${i * 4}" y="${9 - i * 3}" width="3" height="${3 + i * 3}" rx="0.8" class="${i < bars ? 'on' : ''}"/>`).join('')}</svg>`;
-  ui.wifiStat = raw => {
-    const w = ui.wifiLevel(raw);
-    const tip = 'Sila signálu Wi-Fi tlačiarne. Čím bližšie k nule, tým lepšie: nad −55 dBm výborný, do −67 dobrý, do −75 slabší, do −80 slabý, nižšie veľmi slabý. Pri slabšom signáli môže sekať kamera a posielanie súborov trvá dlhšie – pomôže router alebo opakovač bližšie k tlačiarni.';
-    return `<div class="stat" title="${U.esc(tip)}"><div class="l">Sila signálu</div><div class="v">${w ? `${ui.wifiBars(w.bars, w.tone)} ${w.label} <small>(${String(w.dbm).replace('-', '−')} dBm)</small>` : '–'}</div></div>`;
-  };
-
-  ui.temps = st => {
-    const t = (v) => (v === null || v === undefined ? '–' : Math.round(v) + ' °C');
-    const hot = st.nozzle && st.nozzle.cur > 60;
-    return `<div class="temps"><span class="${hot ? 'hot' : ''}">Tryska <b>${t(st.nozzle && st.nozzle.cur)}</b></span>${st.nozzle2 ? `<span>Tryska 2 <b>${t(st.nozzle2.cur)}</b></span>` : ''}<span>Podložka <b>${t(st.bed && st.bed.cur)}</b></span>${st.chamber !== null && st.chamber !== undefined ? `<span>Komora <b>${t(st.chamber)}</b></span>` : ''}</div>`;
-  };
+  ui.WIFI_TIP = 'Sila signálu Wi-Fi tlačiarne. Čím bližšie k nule, tým lepšie: nad −55 dBm výborný, do −67 dobrý, do −75 slabší, do −80 slabý, nižšie veľmi slabý. Pri slabšom signáli môže sekať kamera a posielanie súborov trvá dlhšie – pomôže router alebo opakovač bližšie k tlačiarni.';
 
   ui.jobStatus = j => {
     const map = { done: ['Hotovo', 'good'], failed: ['Zlyhalo', 'bad'], cancelled: ['Zrušené', 'warn'], planned: ['Plánované', 'accent'], quote: ['Odhad', 'accent'] };

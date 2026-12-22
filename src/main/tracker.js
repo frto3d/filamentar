@@ -23,12 +23,9 @@ function colorDist(a, b) { const x = hexToRgb(a), y = hexToRgb(b); return Math.s
 /** Čísla úlohy, ktoré hlási tlačiareň (cez cloud zodpovedajú úlohe v Bambu cloude). */
 const taskIdsOf = state => [state.taskId, state.subtaskId].map(v => String(v || '')).filter(v => v && v !== '0');
 
-/** Globálny kľúč slotu ako v trayIndex: AMS 0–3 → 0–15, AMS HT (128+) → svoje id, externá → 254. */
+/** Globálny kľúč slotu ako v trayIndex: AMS 1–4 → 0–15, AMS 3H / 3P → 28–43, AMS HT (128+) → svoje id, externá → 254. */
 function slotKey(unit, tray) {
-  const u = Number(unit);
-  if (!Number.isFinite(u)) return null;
-  if (u >= 254) return '254';
-  return u >= 128 ? String(u) : String(u * 4 + Number(tray));
+  return Number.isFinite(Number(unit)) ? models.slotGlobal(unit, tray) : null;
 }
 
 /**
@@ -42,8 +39,7 @@ function amsCounts(sp, state) {
 function trayIndex(state) {
   const map = {};
   (state.ams || []).forEach(u => u.trays.forEach(t => {
-    const unit = Number(u.id); const tray = Number(t.id);
-    const global = unit >= 128 ? String(unit) : String(unit * 4 + tray);
+    const global = models.slotGlobal(u.id, t.id);
     map[global] = Object.assign({ unit: u.id, tray: t.id, global }, t);
   }));
   if (state.vt) map['254'] = Object.assign({ unit: 'ext', tray: '254', global: '254' }, state.vt);

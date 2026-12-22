@@ -42,6 +42,7 @@
     j.runs = Math.max(1, Math.ceil(j.pieces / j.quantity));
     if (!j.pricing || !j.pricing.mode) j.pricing = { mode: 'markup' };
     j.ownPricing = !!j.ownPricing;
+    if (j.pricing.mode === 'manual' && !j.ownPricing) j.pricing = { mode: 'markup' }; // ručná cena platí len pri konkrétnej veci
     j.images = Array.isArray(j.images) ? j.images.filter(i => i && i.src) : [];
     if (!j.images.length && j.thumbnail) j.images = [{ id: U.uid(), src: j.thumbnail, kind: 'file' }];
     if (!j.mainImage || !j.images.some(i => i.id === j.mainImage)) j.mainImage = j.images[0] ? j.images[0].id : null;
@@ -77,7 +78,9 @@
     const ov = j.overrides || {};
     delete ov.markupPct; delete ov.failurePct;
     ['forWhom', 'estimate', 'notes'].forEach(k => delete j[k]);
-    j.ownPricing = false;
+    // cena zadaná ručne patrí k veci, spoločná ostáva prirážka
+    j.ownPricing = !!(j.pricing && j.pricing.mode === 'manual');
+    if (j.ownPricing) q.pricing = { mode: 'markup' };
     q.items = [j];
     return normalizeQuote(q);
   }
@@ -119,12 +122,17 @@
   const perGramText = v => U.fmt(v, 3).replace(/0$/, '').replace(/,$/, '');
   /** Číslo do políčka s desatinnou čiarkou (0.25 → „0,25“), prázdne pri nule. */
   const nv = v => (v === undefined || v === null || v === '' || Number(v) === 0 ? '' : String(v).replace('.', ','));
+  /** Suma do políčka: vždy dve desatinné miesta („3,00“). */
+  const cents = v => U.fmt(v, 2);
+  const priceIn = t => Math.max(0, U.n(String(t).replace(/\s/g, '')));
+  const curSign = () => (U.currency() === 'EUR' ? '€' : U.currency());
   const kusy = n => `${U.fmt(n)} ${U.plural(n, 'kus', 'kusy', 'kusov')}`;
   const dosky = n => `${n} ${U.plural(n, 'doska', 'dosky', 'dosiek')}`;
   const veci = n => `${n} ${U.plural(n, 'vec', 'veci', 'vecí')}`;
   const pctOf = ov => (ov && has(ov.markupPct) ? U.n(ov.markupPct) : U.n(settings().markupPct));
   /** Ako je určená cena veci: „40 %“ alebo „0,25 €/g“. */
-  const modeText = job => (job.pricing && job.pricing.mode === 'perGram' ? `${perGramText(U.n(job.pricing.perGram))} €/g` : `${U.fmt(pctOf(job.overrides))} %`);
+  const isManual = it => !!(it && it.ownPricing && it.pricing && it.pricing.mode === 'manual');
+  const modeText = job => (job.pricing && job.pricing.mode === 'manual' ? 'zadaná ručne' : job.pricing && job.pricing.mode === 'perGram' ? `${perGramText(U.n(job.pricing.perGram))} €/g` : `${U.fmt(pctOf(job.overrides))} %`);
 
   /** Materiál a farby pre odhad (bez výrobcu): „PLA Basic čierna, PETG HF modrá“. */
   function materialsText(j) {
@@ -258,13 +266,11 @@
         <span class="muted small">Približný odhad.${r.hours > 0 ? ` Čas tlače približne ${U.duration(r.hours * 60)}.` : ''}</span>
       </div>`;
     }
-    const pics = R.items.filter(x => imgSrc(x.item)).slice(0, 4);
     return `<div class="est-mini">${date}
-      ${pics.length ? `<div class="est-mini-thumbs">${pics.map(x => `<span><img src="${imgSrc(x.item)}" alt=""></span>`).join('')}</div>` : ''}
       <div class="cond est-mini-name">${q.title ? U.esc(q.title) : q.forWhom ? 'Pre: ' + U.esc(q.forWhom) : 'Nacenenie'}</div>
       <div class="est-mini-lines">
-        ${R.items.map(x => `<div class="row between"><span>${U.fmt(x.r.totalPieces)} × ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</span><span>${U.money(x.r.priceGross)}</span></div>`).join('')}
-        ${R.shared.map(x => `<div class="row between muted"><span>${U.esc(x.name)}</span><span>${U.money(x.cost)}</span></div>`).join('')}
+        ${R.items.map(x => `<div class="row">${thumbHtml(x.item, 'sm')}<span class="grow">${U.fmt(x.r.totalPieces)} × ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</span><b>${U.money(x.r.priceGross)}</b></div>`).join('')}
+        ${R.shared.map(x => `<div class="row muted"><span class="grow">${U.esc(x.name)}</span><b>${U.money(x.cost)}</b></div>`).join('')}
       </div>
       <div class="row between est-mini-total"><span>Spolu približne</span><span>${U.money(R.priceGross)}</span></div>
       <span class="muted small">Približný odhad.${R.hours > 0 ? ` Čas tlače spolu približne ${U.duration(R.hours * 60)}.` : ''}</span>
@@ -293,7 +299,7 @@
     return `<ol class="wiz-steps" aria-label="Kroky kalkulačky">${STEPS.map(([n, t, d]) => {
       const done = cur === 'preview' || n < cur, now = n === cur;
       return `<li class="${done ? 'done' : ''} ${now ? 'now' : ''}"${now ? ' aria-current="step"' : ''}><button type="button" data-act="step" data-to="${n}"${now ? ' disabled' : ''}>
-        <span class="n" aria-hidden="true">${done ? FM.icons.check : n}</span><span class="t"><b>${t}</b><small>${done ? 'hotovo' : d}</small></span></button></li>`;
+        <span class="n" aria-hidden="true">${done ? FM.icons.check : n}</span><span class="t"><b>${t}</b><small>${d}</small></span><b class="v" data-live="stepVal" data-arg="${n}">${V.stepVal(null, n)}</b></button></li>`;
     }).join('')}</ol>`;
   }
 
@@ -313,9 +319,9 @@
     subtitle() {
       if (this.editing && this.editing.status !== 'quote') return `Upravuješ záznam z ${U.date(this.editing.date)}`;
       const q = this.q;
-      const lead = !q ? '' : q.items.length > 1 ? `Nacenenie${q.forWhom ? ' · ' + U.esc(q.forWhom) : ''} · ${veci(q.items.length)} · ` : (this.job && this.job.name ? U.esc(this.job.name) + ' · ' : '');
+      const lead = !q ? '' : q.items.length > 1 ? `Nacenenie${q.forWhom ? ' pre: ' + U.esc(q.forWhom) : ''}, ${veci(q.items.length)}, ` : (this.job && this.job.name ? U.esc(this.job.name) + ', ' : '');
       const what = this.step === 'preview' ? 'náhľad odhadu' : `krok ${this.step} z 3`;
-      return `${this.editing ? 'Upravuješ odhad z ' + U.date(this.editing.date) + ' · ' : ''}${lead}${what}`;
+      return `${this.editing ? 'Upravuješ odhad z ' + U.date(this.editing.date) + ', ' : ''}${lead}${what}`;
     },
     actions() {
       return this.editing
@@ -393,17 +399,39 @@
         const body = this.step === 1 ? this.step1(r) : this.step === 2 ? this.step2(r) : this.step3();
         const aside = this.step === 3
           ? `<aside class="wiz-aside" aria-label="Odhad ceny" data-live="estAside">${this.estAside()}</aside>`
-          : `<aside class="panel wiz-aside" aria-label="Súhrn" data-live="sumAside">${this.sumAside(r)}</aside>`;
-        root.innerHTML = `<div class="wiz">${stepperHtml(this.step)}<div class="wiz-body"><section class="panel wiz-card" data-card aria-label="${STEPS[this.step - 1][1]}">${body}</section>${aside}</div></div>`;
+          : `<aside class="panel wiz-aside sum" aria-label="Súhrn" data-live="sumAside">${this.sumAside(r)}</aside>`;
+        root.innerHTML = `<div class="wiz">${stepperHtml(this.step)}<div class="wiz-body"><section class="${this.step === 2 ? 'wiz-stack' : 'panel wiz-card'}" data-card aria-label="${STEPS[this.step - 1][1]}">${body}</section>${aside}</div></div>`;
       }
       this.bind();
+    },
+
+    /** Čo je v kroku vyplnené (vpravo v pruhu krokov). */
+    stepVal(r, n) {
+      const R = this.qres;
+      if (!R) return '';
+      if (Number(n) === 1) return this.q.items.length > 1 ? veci(this.q.items.length) : this.job.name || U.n(this.job.timeMin) > 0 ? kusy(R.totalPieces) : '';
+      if (Number(n) === 2) return R.hours > 0 ? U.duration(R.hours * 60) : '';
+      return R.priceGross > 0 ? U.money(R.priceGross) : '';
     },
 
     /** Prepočet bez prekreslenia (kurzor ostane v políčku). */
     refresh() {
       if (!this.root) return;
       this.compute();
-      this.root.querySelectorAll('[data-live]').forEach(el => { const fn = this[el.dataset.live]; if (fn) el.innerHTML = fn.call(this, this.result, el.dataset.arg); });
+      const ae = document.activeElement;
+      this.root.querySelectorAll('[data-live]').forEach(el => {
+        const fn = this[el.dataset.live];
+        if (!fn) return;
+        // políčko, do ktorého sa práve píše, si nechá text aj kurzor
+        const typing = ae && ae.dataset && ae.dataset.px && el.contains(ae) ? { px: ae.dataset.px, v: ae.value, a: ae.selectionStart, b: ae.selectionEnd } : null;
+        // tlačidlo alebo odkaz, na ktorom je kurzor z klávesnice (Tab), ho má aj po prekreslení
+        const at = !typing && ae && ae.dataset && ae.dataset.act && el.contains(ae) ? `[data-act="${ae.dataset.act}"]${ae.dataset.i !== undefined ? `[data-i="${ae.dataset.i}"]` : ''}` : '';
+        this._swap = !!typing;
+        el.innerHTML = fn.call(this, this.result, el.dataset.arg);
+        this._swap = false;
+        if (at) { const n = el.querySelector(at); if (n) n.focus({ preventScroll: true }); }
+        if (typing) { const n = el.querySelector(`[data-px="${typing.px}"]`); if (n) { n.value = typing.v; this._keepSel = true; n.focus(); this._keepSel = false; try { n.setSelectionRange(typing.a, typing.b); } catch (e) { /* */ } } }
+      });
       const sub = document.querySelector('#topbar .sub'); if (sub) sub.innerHTML = this.subtitle();
     },
 
@@ -455,13 +483,13 @@
     itemsSec() {
       const q = this.q, multi = this.multi;
       return `<div class="items-sec">
-          <div class="row between wrap" style="gap:8px"><h3>Veci v nacenení <span class="muted" style="font-weight:400">· ${q.items.length}</span></h3><span class="muted small">${multi ? 'Kliknutím vyberieš vec, ktorú upravuješ.' : 'Naceňuješ viac vecí pre jedného človeka? Pridaj ďalšiu.'}</span></div>
+          <div class="row between wrap" style="gap:4px 12px;align-items:baseline"><h3>Veci v nacenení</h3><span class="muted small">${multi ? 'Kliknutím vyberieš vec, ktorú upravuješ.' : 'Naceňuješ viac vecí pre jedného človeka? Pridaj ďalšiu.'}</span></div>
           <ul class="item-tiles">
             ${q.items.map((it, i) => `<li class="item-tile ${i === q.cur ? 'on' : ''}">
-              <button type="button" class="item-pick" data-act="item" data-i="${i}" aria-pressed="${i === q.cur}">${thumbHtml(it)}<span class="t"><b data-live="tileName" data-arg="${i}">${this.tileName(null, i)}</b><small>${kusy(it.pieces)} · ${U.n(it.timeMin) > 0 ? U.duration(it.timeMin) + ' na dosku' : 'bez času'}</small>${i === q.cur && multi ? '<small class="cur">upravuješ</small>' : ''}</span></button>
+              <button type="button" class="item-pick" data-act="item" data-i="${i}" aria-pressed="${i === q.cur}">${thumbHtml(it)}<span class="t"><b data-live="tileName" data-arg="${i}">${this.tileName(null, i)}</b><small>${kusy(it.pieces)}<br>${U.n(it.timeMin) > 0 ? U.duration(it.timeMin) + (it.runs > 1 ? ' na dosku' : '') : 'bez času'}</small></span></button>
               ${multi ? `<button type="button" class="btn ghost icon" data-act="del-item" data-i="${i}" aria-label="Odobrať vec ${U.esc(it.name || String(i + 1))}">${FM.icons.x}</button>` : ''}
             </li>`).join('')}
-            ${q.items.length < MAX_ITEMS ? `<li><button type="button" class="item-add" data-act="add-item">${FM.icons.plus}<span><b>Pridať vec</b><small>súbor zo slicera alebo ručne</small></span></button></li>` : ''}
+            ${q.items.length < MAX_ITEMS ? `<li><button type="button" class="item-add" data-act="add-item">${FM.icons.plus}<span><b>Pridať vec</b><small>súbor alebo ručne</small></span></button></li>` : ''}
           </ul>
         </div>`;
     },
@@ -480,30 +508,34 @@
           <label class="field">Názov nacenenia<input class="input" data-j="title" value="${U.esc(q.title)}" placeholder="nepovinné, napr. Darčeky na Vianoce"></label>
         </div>` : ''}
         ${canMulti ? this.itemsSec() : ''}
-        ${multi ? `<div class="item-head"><span class="small">Vec ${q.cur + 1} z ${q.items.length}</span><h3 class="cond" data-live="curName">${this.curName()}</h3></div>` : ''}
-        <div class="img-main ${main ? '' : 'empty'}" data-drop>
-          ${main ? `<img src="${main.src}" alt="Hlavný obrázok"><span class="img-tag">Hlavný obrázok · ${main.kind === 'file' ? 'náhľad zo súboru' : 'fotka'}</span>`
-            : `<button type="button" class="img-empty" data-act="pick-file">${FM.icons.upload}<b>Pretiahni sem ${canMulti ? 'súbory zo slicera' : 'súbor zo slicera'} alebo obrázok</b><span>.gcode.3mf, .3mf, .gcode – alebo fotka (JPG, PNG)</span></button>`}
-        </div>
-        <div class="thumbs">
-          ${j.images.map((im, i) => `<div class="thumb ${im.id === j.mainImage ? 'on' : ''}"><button type="button" class="thumb-pick" data-act="img-main" data-id="${im.id}" aria-pressed="${im.id === j.mainImage}" aria-label="Obrázok ${i + 1}${im.id === j.mainImage ? ' – hlavný' : ' – nastaviť ako hlavný'}"><img src="${im.src}" alt=""></button><button type="button" class="thumb-x" data-act="img-del" data-id="${im.id}" aria-label="Odstrániť obrázok ${i + 1}">${FM.icons.x}</button></div>`).join('')}
-          ${j.images.length < MAX_IMAGES ? `<button type="button" class="thumb add" data-act="add-photo">${FM.icons.camera}<span>Fotka</span></button>` : ''}
-          <span class="muted small thumbs-hint">${multi ? 'Fotku pretiahni na obrázok alebo ju vlož cez Ctrl+V – pridá sa k vybranej veci.' : 'Obrázok pretiahni sem, vyber zo súborov alebo vlož cez Ctrl+V. Hlavný obrázok uvidíš v Histórii aj na odhade, ktorý pošleš.'}</span>
-          <input type="file" accept="image/*" multiple hidden data-photo-input>
-        </div>
-        ${loaded ? `<div class="file-box ok">
-            <span class="file-ok" aria-hidden="true">${FM.icons.check}</span>
-            <div class="grow"><b class="break">${U.esc(j.fileName)}</b><div class="small">${plates ? `V súbore sú ${dosky(plates.length)} – vyber, ktorú naceňuješ${canMulti ? ', alebo pridaj ďalšiu ako samostatnú vec' : ''}.` : `Zo slicera: ${U.duration(j.timeMin)} · ${U.grams(j.filaments.reduce((a, f) => a + U.n(f.grams), 0))}`}</div></div>
-            <button type="button" class="btn" data-act="replace-file">Iný súbor</button>
-            ${plates ? `<div class="plates" role="group" aria-label="Doska">${plates.map((pl, i) => `<button type="button" class="btn plate ${pl.index === pm.index ? 'on' : ''}" aria-pressed="${pl.index === pm.index}" data-act="plate" data-i="${i}">Doska ${pl.index} · ${U.duration(pl.timeS / 60)} · ${U.grams(pl.weightG)}</button>`).join('')}
-              ${canMulti ? plates.filter(pl => pl.index !== pm.index).map(pl => `<button type="button" class="btn dashed plate-add" data-act="plate-item" data-i="${plates.indexOf(pl)}">${FM.icons.plus}Doska ${pl.index} ako ďalšia vec</button>`).join('') : ''}</div>` : ''}
-          </div>`
-          : `<div class="file-box"><span class="muted grow">Máš súbor zo slicera? Vyplní čas, gramy, farby aj náhľad.${canMulti ? ' Môžeš vybrať aj viac súborov naraz.' : ''}</span><button type="button" class="btn" data-act="pick-file">${FM.icons.file}Načítať zo slicera</button></div>`}
-        <label class="field">${multi ? 'Názov veci' : 'Názov zákazky'}<input class="input input-lg" data-j="name" value="${U.esc(j.name)}" placeholder="napr. Držiak na slúchadlá"></label>
-        <div class="${multi ? 'grid2' : 'grid3'}">
-          ${multi ? '' : `<label class="field">Pre koho<input class="input" data-j="forWhom" value="${U.esc(q.forWhom)}" placeholder="nepovinné"></label>`}
-          <label class="field">Tlačiareň<select class="input" data-j="printerId">${ui.printerOptions(j.printerId, true)}</select></label>
-          <div class="field"><span>Koľko kusov chceš</span>${stepperInput('pieces', j.pieces, 'Počet kusov')}</div>
+        <div class="model-cols">
+          <div class="model-pic">
+            <div class="img-main wall ${main ? '' : 'empty'}" data-drop>
+              ${main ? `<img src="${main.src}" alt="Hlavný obrázok"><span class="img-tag">Hlavný obrázok, ${main.kind === 'file' ? 'náhľad zo súboru' : 'fotka'}</span>`
+                : `<button type="button" class="img-empty" data-act="pick-file">${FM.icons.upload}<b>Pretiahni sem ${canMulti ? 'súbory zo slicera' : 'súbor zo slicera'} alebo obrázok</b><span>.gcode.3mf, .3mf, .gcode – alebo fotka (JPG, PNG)</span></button>`}
+            </div>
+            <div class="thumbs">
+              ${j.images.map((im, i) => `<div class="thumb ${im.id === j.mainImage ? 'on' : ''}"><button type="button" class="thumb-pick" data-act="img-main" data-id="${im.id}" aria-pressed="${im.id === j.mainImage}" aria-label="Obrázok ${i + 1}${im.id === j.mainImage ? ' – hlavný' : ' – nastaviť ako hlavný'}"><img src="${im.src}" alt=""></button><button type="button" class="thumb-x" data-act="img-del" data-id="${im.id}" aria-label="Odstrániť obrázok ${i + 1}">${FM.icons.x}</button></div>`).join('')}
+              ${j.images.length < MAX_IMAGES ? `<button type="button" class="thumb add" data-act="add-photo">${FM.icons.camera}<span>Fotka</span></button>` : ''}
+              <span class="muted small thumbs-hint">${multi ? 'Fotku pretiahni na obrázok alebo ju vlož cez Ctrl+V – pridá sa k vybranej veci.' : 'Obrázok pretiahni sem, vyber zo súborov alebo vlož cez Ctrl+V. Hlavný obrázok uvidíš v Histórii aj na odhade, ktorý pošleš.'}</span>
+              <input type="file" accept="image/*" multiple hidden data-photo-input>
+            </div>
+          </div>
+          <div class="model-form">
+            ${multi ? `<div class="item-head"><span class="muted">Vec ${q.cur + 1} z ${q.items.length}</span><h3 class="cond" data-live="curName">${this.curName()}</h3></div>` : ''}
+            ${loaded ? `<div class="file-box ok">
+                <span class="file-ok" aria-hidden="true">${FM.icons.file}</span>
+                <div class="grow"><b class="break">${U.esc(j.fileName)}</b><div class="small">${plates ? `V súbore sú ${dosky(plates.length)} – vyber, ktorú naceňuješ${canMulti ? ', alebo pridaj ďalšiu ako samostatnú vec' : ''}.` : `Zo slicera: ${U.duration(j.timeMin)}, ${U.grams(j.filaments.reduce((a, f) => a + U.n(f.grams), 0))}`}</div></div>
+                <button type="button" class="btn ghost" data-act="replace-file">Iný súbor</button>
+                ${plates ? `<div class="plates" role="group" aria-label="Doska">${plates.map((pl, i) => `<button type="button" class="btn plate ${pl.index === pm.index ? 'on' : ''}" aria-pressed="${pl.index === pm.index}" data-act="plate" data-i="${i}">Doska ${pl.index}, ${U.duration(pl.timeS / 60)}, ${U.grams(pl.weightG)}</button>`).join('')}
+                  ${canMulti ? plates.filter(pl => pl.index !== pm.index).map(pl => `<button type="button" class="btn dashed plate-add" data-act="plate-item" data-i="${plates.indexOf(pl)}">${FM.icons.plus}Doska ${pl.index} ako ďalšia vec</button>`).join('') : ''}</div>` : ''}
+              </div>`
+              : `<div class="file-box"><span class="muted grow">Máš súbor zo slicera? Vyplní čas, gramy, farby aj náhľad.${canMulti ? ' Môžeš vybrať aj viac súborov naraz.' : ''}</span><button type="button" class="btn" data-act="pick-file">${FM.icons.file}Načítať zo slicera</button></div>`}
+            <label class="field">${multi ? 'Názov veci' : 'Názov zákazky'}<input class="input input-lg" data-j="name" value="${U.esc(j.name)}" placeholder="napr. Držiak na slúchadlá"></label>
+            ${multi ? '' : `<label class="field">Pre koho<input class="input" data-j="forWhom" value="${U.esc(q.forWhom)}" placeholder="nepovinné"></label>`}
+            <label class="field">Tlačiareň<select class="input" data-j="printerId">${ui.printerOptions(j.printerId, true)}</select></label>
+            <div class="field"><span>Koľko kusov chceš</span>${stepperInput('pieces', j.pieces, 'Počet kusov')}</div>
+          </div>
         </div>
         <div class="wiz-foot">
           <span class="muted small grow">${multi ? 'Materiál a čas nastavíš v ďalšom kroku pre každú vec zvlášť – prepínaš ich hore.' : 'Nemáš súbor zo slicera? Čas a gramy zadáš ručne v ďalšom kroku.'}</span>
@@ -515,19 +547,31 @@
     filCard(f, i) {
       const s = f.spoolId ? FM.store.spool(f.spoolId) : null;
       const ppk = U.n(f.pricePerKg) > 0 ? U.n(f.pricePerKg) : FM.calc.spoolPricePerKg(s || { material: f.material }, settings());
-      const where = s ? (s.ams ? `${M.slotLabel(s.ams.unit, s.ams.tray)} na ${U.esc(FM.store.printerName(s.ams.printerId))}` : (s.location ? U.esc(s.location) : 'v sklade')) : '';
-      const color = s ? s.colorHex : f.colorHex;
+      const where = s ? (s.ams ? `${M.slotLabel(s.ams.unit, s.ams.tray).replace('·', ', slot ')} na ${U.esc(FM.store.printerName(s.ams.printerId))}` : (s.location ? U.esc(s.location) : 'v sklade')) : '';
       return `<div class="fil-card" data-fil="${i}">
-        <span class="fil-sw" style="background:${U.esc(color || '#8E9196')}" aria-hidden="true"></span>
+        <span class="fil-spool">${this.filSpool(f)}</span>
         <div class="fil-main">
           ${ui.spoolPicker(f.spoolId, { f: 'spoolId', cls: 'grow' })}
-          ${s ? `<span class="muted small">Na cievke ${U.grams(s.remaining)} · ${where} · ${U.money(ppk)}/kg</span>`
-            : `<div class="row" style="gap:8px"><select class="input" data-f="material" style="width:120px" aria-label="Materiál">${ui.materialOptions(M.materialBase(f.material))}</select><input type="color" class="input color-in" data-f="colorHex" value="${U.esc((f.colorHex || '#8E9196').slice(0, 7))}" aria-label="Farba"><span class="muted small">${U.money(ppk)}/kg</span></div>`}
+          ${s ? `<span class="muted small">Na cievke ${U.grams(ui.remainingNow(s))}, ${where}, ${U.money(ppk)} za kg</span>`
+            : `<div class="row" style="gap:8px"><select class="input" data-f="material" style="width:120px" aria-label="Materiál">${ui.materialOptions(M.materialBase(f.material))}</select><input type="color" class="input color-in" data-f="colorHex" value="${U.esc((f.colorHex || '#8E9196').slice(0, 7))}" aria-label="Farba"><span class="muted small">${U.money(ppk)} za kg</span></div>`}
         </div>
         <div class="input-unit fil-g"><input class="input" data-f="grams" data-num value="${nv(f.grams)}" placeholder="0" aria-label="Spotreba filamentu ${i + 1} v gramoch"><span>g</span></div>
+        <div class="fil-left" data-live="filLeft" data-arg="${i}">${this.filLeft(null, i)}</div>
         <b class="fil-cost" data-live="filCost" data-arg="${i}">${this.filCost(null, i)}</b>
         <button type="button" class="btn ghost icon" data-act="del-fil" data-i="${i}" aria-label="Odstrániť filament ${i + 1}">${FM.icons.trash}</button>
       </div>`;
+    },
+    filSpool(f) {
+      const s = f.spoolId ? FM.store.spool(f.spoolId) : null;
+      return FM.spoolEdge(s ? s.colorHex : f.colorHex || '#8E9196', s ? (s.netWeight ? ui.remainingNow(s) / s.netWeight : 0) : 0.8, { w: 40, h: 80, flange: FM.flangeOf(s), colors: s && s.colors });
+    },
+    /** Koľko na cievke ostane po tejto tlači. */
+    filLeft(r, i) {
+      const f = this.job.filaments[Number(i)], s = f && f.spoolId ? FM.store.spool(f.spoolId) : null;
+      if (!s) return '';
+      const net = U.n(s.netWeight) || 1000, have = ui.remainingNow(s), use = U.n(f.grams) * FM.calc.jobScale(this.job), left = have - use;
+      const pc = v => Math.max(0, Math.min(100, v / net * 100)).toFixed(1);
+      return `<span class="lvl" aria-hidden="true"><i style="width:${pc(Math.max(0, left))}%"></i><i class="use" style="width:${pc(Math.min(use, have))}%"></i></span><small class="${left < -0.5 ? 'bad-text' : ''}">${left < -0.5 ? `chýba <b>${U.grams(-left)}</b>` : `po tlači ostane <b>${U.grams(left)}</b>`}</small>`;
     },
     filCost(r, i) {
       const f = this.job.filaments[Number(i)];
@@ -536,19 +580,23 @@
       const ppk = U.n(f.pricePerKg) > 0 ? U.n(f.pricePerKg) : FM.calc.spoolPricePerKg(s || { material: f.material }, settings());
       return U.money(U.n(f.grams) / 1000 * ppk * FM.calc.jobScale(this.job));
     },
-    filTotal(r) {
+    filTotal(r) { return `${U.grams(r.grams)}, ${U.money(r.material)}`; },
+    filPer(r) {
       const per = this.job.filaments.reduce((a, f) => a + U.n(f.grams), 0) + U.n(this.job.purgeG);
-      return `Spolu <b>${U.grams(r.grams)} · ${U.money(r.material)}</b>${r.runs !== 1 && per > 0 ? `<span class="muted small"> (1 doska ${U.grams(per)})</span>` : ''}`;
+      return r.runs !== 1 && per > 0 ? `1 doska ${U.grams(per)}, spolu ${dosky(r.plates)}` : '';
     },
+    printTotal(r) { return U.money(r.energy + r.machine); },
+    laborTotal(r) { return U.money(r.labor); },
+    extrasTotal(r) { return U.money(r.extras); },
     platesInfo(r) {
-      return `${kusy(r.totalPieces)} na ${r.plates === 1 ? '1 doske' : dosky(r.plates)} · tlač spolu ${U.duration(r.hours * 60)}`;
+      return `${kusy(r.totalPieces)} na ${r.plates === 1 ? '1 doske' : dosky(r.plates)}, tlač spolu ${U.duration(r.hours * 60)}`;
     },
     laborInfo(r) {
       const rate = U.n(this.job.overrides.laborRate !== undefined && this.job.overrides.laborRate !== '' ? this.job.overrides.laborRate : settings().laborRate);
-      return `Spolu ${U.fmt(r.laborMin)} min · pri ${U.money(rate)}/h je to <b>${U.money(r.labor)}</b> <button type="button" class="link" data-act="rate-edit">zmeniť sadzbu</button>`;
+      return `Spolu ${U.fmt(r.laborMin)} min, pri ${U.money(rate)}/h je to <b>${U.money(r.labor)}</b> <button type="button" class="link" data-act="rate-edit">zmeniť sadzbu</button>`;
     },
     energyInfo(r) {
-      return r.energyMeasured ? `${U.fmt(r.energyKWh, 2)} kWh · ${U.money(r.energy)}` : `${Math.round(r.powerW)} W · ${U.fmt(r.energyKWh, 2)} kWh · ${U.money(r.energy)}`;
+      return r.energyMeasured ? `${U.fmt(r.energyKWh, 2)} kWh, ${U.money(r.energy)}` : `${Math.round(r.powerW)} W, ${U.fmt(r.energyKWh, 2)} kWh, ${U.money(r.energy)}`;
     },
     recentExtras() {
       const have = new Set(this.job.extras.map(e => (e.name || '').trim().toLowerCase()));
@@ -582,54 +630,56 @@
       const recent = this.recentExtras();
       const purgeField = this.showPurge || U.n(j.purgeG) > 0 || (j.source !== '3mf' && j.filaments.length > 1);
       const next = multi && q.cur < q.items.length - 1 ? q.items[q.cur + 1] : null;
+      const head = (t, live) => `<div class="card-head"><h3>${t}</h3><b data-live="${live}">${this[live](r)}</b></div>`;
       return `
-        ${multi ? this.itemSwitch() : ''}
-        <div><h2 class="wiz-h">${multi ? `${U.esc(j.name || 'Vec ' + (q.cur + 1))} – z čoho a ako dlho?` : 'Z čoho a ako dlho?'}</h2><p class="muted">${j.source === '3mf' || j.source === 'gcode' ? `Filamenty a čas tlače sú zo súboru${j.fileName ? ' ' + U.esc(j.fileName) : ''} – cievky som spároval so skladom podľa materiálu a farby. Skontroluj ich a doplň svoju prácu${multi ? ' pri tejto veci' : ''}.` : 'Vyber cievky, zadaj gramy a čas tlače jednej dosky. Potom doplň svoju prácu.'}</p></div>
-        <div class="wiz-sec">
-          <h3>Filamenty</h3>
+        <div class="panel wiz-head">
+          ${multi ? this.itemSwitch() : ''}
+          <div><h2 class="wiz-h">${multi ? `${U.esc(j.name || 'Vec ' + (q.cur + 1))} – z čoho a ako dlho?` : 'Z čoho a ako dlho?'}</h2><p class="muted">${j.source === '3mf' || j.source === 'gcode' ? `Filamenty a čas tlače sú zo súboru${j.fileName ? ' ' + U.esc(j.fileName) : ''} – cievky som spároval so skladom podľa materiálu a farby. Skontroluj ich a doplň svoju prácu${multi ? ' pri tejto veci' : ''}.` : 'Vyber cievky, zadaj gramy a čas tlače jednej dosky. Potom doplň svoju prácu.'}</p></div>
+        </div>
+        <div class="panel wiz-sec">
+          ${head('Filamenty', 'filTotal')}
           <div class="stack tight" data-fils>${j.filaments.map((f, i) => this.filCard(f, i)).join('') || '<p class="muted">Pridaj aspoň jeden filament.</p>'}</div>
           <div class="row wrap" style="gap:12px">
             <button type="button" class="btn dashed" data-act="add-fil">${FM.icons.plus}Pridať filament</button>
             ${purgeField ? `<label class="field inline">Odpad pri výmene farieb<div class="input-unit" style="width:110px"><input class="input" data-j="purgeG" data-num value="${nv(j.purgeG)}" placeholder="0"><span>g</span></div></label>`
               : `<span class="muted small grow">Odpad pri výmene farieb je v súbore už započítaný. <button type="button" class="link" data-act="show-purge">Zadať ručne</button></span>`}
-            <span class="grow"></span>
-            <span data-live="filTotal">${this.filTotal(r)}</span>
+            <span class="grow"></span><span class="muted small" data-live="filPer">${this.filPer(r)}</span>
           </div>
         </div>
-        <div class="wiz-sec wiz-two">
-          <div class="stack tight">
-            <h3>Tlač</h3>
-            <div class="field"><span>Čas tlače jednej dosky</span><div class="row" style="gap:8px"><div class="input-unit grow"><input class="input" data-j="th" data-num value="${h || ''}" placeholder="0" aria-label="Hodiny"><span>h</span></div><div class="input-unit grow"><input class="input" data-j="tm" data-num value="${m || ''}" placeholder="0" aria-label="Minúty"><span>min</span></div></div></div>
+        <div class="wiz-two">
+          <div class="panel stack">
+            ${head('Tlač', 'printTotal')}
+            <div class="field"><span>Čas tlače jednej dosky</span><div class="row" style="gap:12px"><div class="input-unit grow"><input class="input" data-j="th" data-num value="${h || ''}" placeholder="0" aria-label="Hodiny"><span>h</span></div><div class="input-unit grow"><input class="input" data-j="tm" data-num value="${m || ''}" placeholder="0" aria-label="Minúty"><span>min</span></div></div></div>
             <div class="field"><span>Zmestí sa na jednu dosku</span>${stepperInput('quantity', j.quantity, 'Kusov na jednu dosku')}</div>
             <p class="info-line" data-live="platesInfo">${this.platesInfo(r)}</p>
+            <fieldset class="wiz-energy">
+              <legend>Elektrina</legend>
+              <label class="check"><input type="radio" name="energy-mode" value="estimate" ${measured ? '' : 'checked'}><span>Odhad podľa tlačiarne <span class="muted" data-live="energyInfo">${this.energyInfo(r)}</span></span></label>
+              <label class="check"><input type="radio" name="energy-mode" value="measured" ${measured ? 'checked' : ''}><span>Namerané zásuvkou</span></label>
+              ${measured ? `<div class="input-unit" style="width:140px"><input class="input" data-j="energyKWh" data-num value="${nv(j.energyKWh)}" placeholder="0" aria-label="Namerané kWh"><span>kWh</span></div>` : ''}
+              ${s.tariff && s.tariff.mode === 'dual' ? `<label class="field">Začiatok tlače (nízka tarifa)<input class="input" type="datetime-local" data-j="startAt" value="${U.toLocalInput(j.startAt)}"></label>` : ''}
+            </fieldset>
           </div>
-          <div class="stack tight">
-            <h3>Tvoja práca</h3>
+          <div class="panel stack">
+            ${head('Tvoja práca', 'laborTotal')}
             <label class="field">${multi ? 'Príprava (raz za túto vec)' : 'Príprava (raz za zákazku)'}<div class="input-unit"><input class="input" data-j="prepMin" data-num value="${nv(j.prepMin)}" placeholder="0"><span>min</span></div></label>
             <label class="field">Dokončovanie (na kus)<div class="input-unit"><input class="input" data-j="postMin" data-num value="${nv(j.postMin)}" placeholder="0"><span>min</span></div></label>
             <p class="info-line" data-live="laborInfo">${this.laborInfo(r)}</p>
             ${this.showRate || j.overrides.laborRate !== undefined ? `<label class="field">${multi ? 'Hodinová sadzba pre túto vec' : 'Hodinová sadzba pre túto zákazku'}<div class="input-unit"><input class="input" data-j="ov.laborRate" data-num value="${j.overrides.laborRate === undefined ? '' : String(j.overrides.laborRate).replace('.', ',')}" placeholder="${U.fmt(s.laborRate, 2)}"><span>€/h</span></div></label>` : ''}
           </div>
         </div>
-        <fieldset class="wiz-energy">
-          <legend>Elektrina</legend>
-          <label class="check"><input type="radio" name="energy-mode" value="estimate" ${measured ? '' : 'checked'}><span>Odhad podľa tlačiarne <span class="muted" data-live="energyInfo">${this.energyInfo(r)}</span></span></label>
-          <label class="check"><input type="radio" name="energy-mode" value="measured" ${measured ? 'checked' : ''}><span>Namerané zásuvkou</span></label>
-          ${measured ? `<div class="input-unit" style="width:140px"><input class="input" data-j="energyKWh" data-num value="${nv(j.energyKWh)}" placeholder="0" aria-label="Namerané kWh"><span>kWh</span></div>` : ''}
-          ${s.tariff && s.tariff.mode === 'dual' ? `<label class="field inline">Začiatok tlače (nízka tarifa)<input class="input" type="datetime-local" data-j="startAt" value="${U.toLocalInput(j.startAt)}"></label>` : ''}
-        </fieldset>
-        <div class="wiz-sec">
-          <h3>${multi ? 'Doplnky k tejto veci' : 'Doplnky a balenie'}</h3>
+        <div class="panel wiz-sec">
+          ${head(multi ? 'Doplnky k tejto veci' : 'Doplnky a balenie', 'extrasTotal')}
           <div class="stack tight" data-extras>${j.extras.map((e, i) => this.extraRow(e, i, 'item')).join('')}</div>
-          <div class="row wrap" style="gap:8px">
+          <div class="row wrap" style="gap:8px 10px">
             <button type="button" class="btn sup-pick-btn ${this.pick && this.pick.scope === 'item' ? 'on' : ''}" data-act="pick-open" data-scope="item" aria-expanded="${!!(this.pick && this.pick.scope === 'item')}">${FM.icons.magnet}Vybrať zo skladu doplnkov</button>
             <button type="button" class="btn dashed" data-act="add-extra">${FM.icons.plus}Pridať ručne</button>
-            ${multi ? '<span class="muted small" style="margin-left:6px">Balenie pre celé nacenenie pridáš v kroku Cena.</span>' : ''}
-            ${recent.length ? `<span class="muted small" style="margin-left:6px">Naposledy použité:</span>${recent.map(x => `<button type="button" class="chip" data-act="recent-extra" data-name="${U.esc(x.name)}" data-cost="${x.cost}" data-per="${x.per}" data-supply="${x.supplyId}" data-qty="${x.qty}">+ ${U.esc(x.name)} · ${U.money(x.cost)}</button>`).join('')}` : ''}
+            ${multi ? '<span class="muted small">Balenie pre celé nacenenie pridáš v kroku Cena.</span>' : ''}
           </div>
+          ${recent.length ? `<div class="row wrap" style="gap:8px"><span class="muted small">Naposledy použité:</span>${recent.map(x => `<button type="button" class="chip" data-act="recent-extra" data-name="${U.esc(x.name)}" data-cost="${x.cost}" data-per="${x.per}" data-supply="${x.supplyId}" data-qty="${x.qty}">+ ${U.esc(x.name)} ${U.money(x.cost)}</button>`).join('')}</div>` : ''}
           ${this.pickerHtml('item')}
         </div>
-        <div class="wiz-foot">
+        <div class="wiz-foot plain">
           <button type="button" class="btn lg" data-act="prev">Späť</button><span class="grow"></span>
           ${next ? `<button type="button" class="btn lg next-item" data-act="next-item">${thumbHtml(next, 'xs')}Ďalšia vec: ${U.esc(next.name || 'Vec ' + (q.cur + 2))}</button>` : ''}
           <button type="button" class="btn primary lg" data-act="next">Ďalej: Cena</button>
@@ -638,57 +688,55 @@
 
     sumAside(r) {
       const j = this.job, q = this.q, R = this.qres;
-      const per = j.filaments.reduce((a, f) => a + U.n(f.grams), 0);
-      const kv = `<dl class="kv aside-kv">
-          ${this.multi ? '' : `<dt class="k">Model</dt><dd class="v">${j.timeMin ? U.duration(j.timeMin) : '–'} · ${U.grams(per)}</dd>`}
-          <dt class="k">Filamenty</dt><dd class="v">${U.grams(r.grams)} · ${U.money(r.material)}</dd>
-          <dt class="k">Tlač</dt><dd class="v">${dosky(r.plates)} · ${U.duration(r.hours * 60)}</dd>
-          <dt class="k">Práca</dt><dd class="v">${U.fmt(r.laborMin)} min · ${U.money(r.labor)}</dd>
-          <dt class="k">Doplnky</dt><dd class="v">${U.money(r.extras)}</dd>
-        </dl>`;
+      const row = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+      const kv = `<dl class="aside-kv">
+          ${row('Filamenty', `${U.grams(r.grams)}, ${U.money(r.material)}`)}${row('Tlač', `${dosky(r.plates)}, ${U.duration(r.hours * 60)}`)}
+          ${row('Práca', `${U.fmt(r.laborMin)} min, ${U.money(r.labor)}`)}${row('Doplnky', U.money(r.extras))}</dl>`;
       if (!this.multi) {
         const main = mainImg(j);
-        return `<div class="aside-img">${main ? `<img src="${main.src}" alt="">` : FM.icons.box}</div>
-          <div><div class="aside-name">${U.esc(j.name || 'Bez názvu')}</div><div class="muted">${kusy(r.totalPieces)} · ${U.esc(FM.store.printerName(j.printerId))}</div></div>
-          ${kv}
-          <div class="aside-price"><span class="muted small">Odhad ceny</span><div class="big">${U.money(r.piecePrice)} <span>za kus</span></div><span class="muted small">Spolu ${U.money(R.priceGross)} · náklady ${U.money(R.cost)}</span></div>`;
+        return `<div class="aside-price"><span>Odhad ceny</span><b class="big">${U.money(r.piecePrice)}<small> za kus</small></b><span class="in">Spolu ${U.money(R.priceGross)}, náklady ${U.money(R.cost)}</span></div>
+          <div class="aside-body"><div class="aside-img wall">${main ? `<img src="${main.src}" alt="">` : FM.icons.cube}</div>
+          <div><h3>${U.esc(j.name || 'Bez názvu')}</h3><p class="muted">${kusy(r.totalPieces)}, ${U.esc(FM.store.printerName(j.printerId))}</p></div></div>
+          <div class="aside-sel">${kv}</div>`;
       }
-      return `<div><div class="aside-name">${q.forWhom ? 'Pre: ' + U.esc(q.forWhom) : U.esc(quoteName(q))}</div><div class="muted">${veci(q.items.length)} · ${kusy(R.totalPieces)}</div></div>
-        <ul class="aside-items" aria-label="Veci v nacenení">${R.items.map(x => `<li class="${x.i === q.cur ? 'on' : ''}"><button type="button" data-act="item" data-i="${x.i}" aria-pressed="${x.i === q.cur}">${thumbHtml(x.item, 'sm')}<span class="t"><b>${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</b><small>${kusy(x.r.totalPieces)} · ${U.duration(x.r.hours * 60)}</small></span><b>${U.money(x.r.priceGross)}</b></button></li>`).join('')}</ul>
-        ${R.shared.map(x => `<div class="row between small aside-shared"><span class="muted">${U.esc(x.name)} · raz</span><b>${U.money(x.cost)}</b></div>`).join('')}
-        <div class="aside-sel"><span class="muted small">Vybraná vec: ${U.esc(j.name || 'Vec ' + (q.cur + 1))}</span>${kv}</div>
-        <div class="aside-price"><span class="muted small">Odhad ceny spolu</span><div class="big">${U.money(R.priceGross)}</div><span class="muted small">${kusy(R.totalPieces)} · náklady ${U.money(R.cost)}</span></div>`;
+      return `<div class="aside-price"><span>Odhad ceny spolu</span><b class="big">${U.money(R.priceGross)}</b><span class="in">${kusy(R.totalPieces)}, náklady ${U.money(R.cost)}</span></div>
+        <div class="aside-body"><h3>${q.forWhom ? 'Pre: ' + U.esc(q.forWhom) : U.esc(quoteName(q))}</h3>
+        <ul class="aside-items" aria-label="Veci v nacenení">${R.items.map(x => `<li class="${x.i === q.cur ? 'on' : ''}"><button type="button" data-act="item" data-i="${x.i}" aria-pressed="${x.i === q.cur}">${thumbHtml(x.item, 'sm')}<span class="t"><b>${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</b><small>${kusy(x.r.totalPieces)}, ${U.duration(x.r.hours * 60)}</small></span><b>${U.money(x.r.priceGross)}</b></button></li>`).join('')}</ul>
+        ${R.shared.map(x => `<div class="row between small aside-shared"><span class="muted">${U.esc(x.name)}, raz</span><b>${U.money(x.cost)}</b></div>`).join('')}</div>
+        <div class="aside-sel"><span class="muted small">Vybraná vec: ${U.esc(j.name || 'Vec ' + (q.cur + 1))}</span>${kv}</div>`;
     },
 
     // ---------- Krok 3: Cena ----------
     qMarkup() { return pctOf(this.q.overrides); },
     hero() {
-      const R = this.qres, over = R.profit >= 0;
-      const extra = [R.vatRate ? `vrátane DPH ${Math.round(R.vatRate * 100)} %` : '', R.platformFee ? `vrátane poplatku platformy ${U.money(R.platformFee)}` : ''].filter(Boolean).join(' · ');
-      const side = `<span class="${over ? 'good' : 'bad'}">${over ? `Nad náklady ${U.money(R.profit)}` : `Pod nákladmi o ${U.money(-R.profit)}`} · náklady ${U.money(R.cost)}${this.multi ? '' : ` (${perGramText(R.costPerGram)} €/g)`}</span>
-          ${extra ? `<span class="muted small">${extra} (podľa Nastavení)</span>` : ''}`;
-      if (this.multi) {
-        return `<div><span class="lbl">Spolu za ${veci(this.q.items.length)}</span><div class="big">${U.money(R.priceGross)}</div></div>
-          <div class="hero-side"><span>${kusy(R.totalPieces)} · ${U.grams(R.grams)} · vychádza ${U.fmt(R.pricePerGram, 2)} €/g</span>${side}</div>`;
-      }
+      const R = this.qres, over = R.profit >= -0.004, multi = this.multi;
+      const extra = [R.vatRate ? `vrátane DPH ${Math.round(R.vatRate * 100)} %` : '', R.platformFee ? `vrátane poplatku platformy ${U.money(R.platformFee)}` : ''].filter(Boolean).join(', ');
+      const stat = (k, v) => `<div><dt>${k}</dt><dd>${v}</dd></div>`;
+      const pics = R.items.filter(x => imgSrc(x.item)).slice(0, 5);
       const r = R.items[0].r;
-      return `<div><span class="lbl">Výsledná cena</span><div class="big">${U.money(r.piecePrice)}<span>za kus</span></div></div>
-        <div class="hero-side">
-          <span>${R.totalPieces > 1 ? `Spolu za ${U.fmt(R.totalPieces)} ks <b>${U.money(R.priceGross)}</b> · ` : ''}vychádza ${U.fmt(R.pricePerGram, 2)} €/g</span>${side}
-        </div>`;
+      const main = multi ? `<p>Spolu za ${veci(this.q.items.length)}</p><b class="big">${U.money(R.priceGross)}</b>`
+        : `<p>Výsledná cena</p><b class="big">${U.money(r.piecePrice)}<small>za kus</small></b>${R.totalPieces > 1 || R.shared.length ? `<p class="sum">Spolu${R.totalPieces > 1 ? ` za ${U.fmt(R.totalPieces)} ks` : ''} <b>${U.money(R.priceGross)}</b></p>` : ''}`;
+      return `<div class="ph-main">${main}${pics.length ? `<div class="ph-pics">${pics.map(x => `<span title="${U.esc(x.item.name || '')}"><img src="${imgSrc(x.item)}" alt=""></span>`).join('')}</div>` : ''}</div>
+        <dl class="ph-stats">${stat('Kusov', `${U.fmt(R.totalPieces)} ks, ${U.grams(R.grams)}`)}${stat('Vychádza na', `${U.fmt(R.pricePerGram, 2)} €/g`)}${stat('Náklady', U.money(R.cost))}${stat('Náklad na 1 g', `${perGramText(R.costPerGram) || '0'} €/g`)}
+          <div class="over ${over ? '' : 'bad'}"><dt>${over ? 'Nad náklady dostaneš' : 'Pod nákladmi si o'}</dt><dd>${U.money(Math.abs(R.profit))}</dd></div>
+          ${extra ? `<div class="wide">${extra} (podľa Nastavení)</div>` : ''}</dl>`;
     },
     altResult(mode) {
       const q = JSON.parse(JSON.stringify(this.q));
       q.pricing = Object.assign({}, q.pricing, { mode });
+      if (q.items.length === 1) q.items[0].ownPricing = false;
       return FM.store.computeQuote(q);
     },
     /** Výsledok pre spoločnú cenu: v nacenení s viacerými vecami len veci bez vlastnej ceny. */
     commonOut(a) {
       const common = a.items.filter(x => !x.item.ownPricing);
-      if (!this.multi) { const r = a.items[0].r; return `Vyjde <b>${U.money(r.piecePrice)} za kus</b> · ${U.fmt(r.pricePerGram, 2)} €/g · navyše ${U.money(r.profit)}`; }
+      if (!this.multi) {
+        const r = a.items[0].r, out = `<b>${U.money(r.piecePrice)} za kus</b>, ${U.fmt(r.pricePerGram, 2)} €/g, navyše ${U.money(r.profit)}`;
+        return isManual(this.job) ? `Cenu si zadal ručne v tabuľke nižšie. S ${this.q.pricing.mode === 'perGram' ? 'cenou za gram' : 'prirážkou'} by vyšlo ${out}.` : `Vyjde ${out}`;
+      }
       if (!common.length) return '<span class="muted">Všetky veci majú vlastnú cenu.</span>';
       const profit = common.reduce((s, x) => s + x.r.profit, 0);
-      return `Platí pre ${common.length} z ${this.q.items.length} vecí · navyše <b>${U.money(profit)}</b>`;
+      return `Platí pre ${common.length} z ${this.q.items.length} vecí, navyše <b>${U.money(profit)}</b>`;
     },
     outMarkup() { return this.commonOut(this.altResult('markup')); },
     outGram() {
@@ -705,29 +753,34 @@
         : `Cena sa počíta z hmotnosti výtlačku (${U.grams(R.grams)}). Tvoj náklad je <b>${perGramText(R.costPerGram)} €/g</b> – filament, elektrina, stroj, práca aj doplnky.`;
     },
     markupVal() { return `${U.fmt(this.qMarkup())} %`; },
+    /** Veci s nákladmi a cenou; cena za kus aj spolu sa dá prepísať priamo v tabuľke. */
     itemsTable() {
-      const R = this.qres, n = this.q.items.length;
-      const items = R.items;
+      const R = this.qres, items = R.items, n = items.length, multi = this.multi;
       const sumCost = items.reduce((a, x) => a + x.r.cost, 0), sumPrice = items.reduce((a, x) => a + x.r.priceGross, 0);
-      return `<table class="items-table">
-        <thead><tr><th style="width:36%">Vec</th><th class="r" style="width:8%">Kusov</th><th class="r" style="width:12%">Náklady</th><th style="width:20%">Cena</th><th class="r" style="width:11%">Za kus</th><th class="r" style="width:13%">Spolu</th></tr></thead>
+      const inp = (x, f, v, l) => `<span class="px ${isManual(x.item) && (x.item.pricing.basis === 'total' ? 't' : 'u') === f ? 'on' : ''}"><input data-px="${f}${x.i}" inputmode="decimal" value="${cents(v)}" aria-label="${l}: ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}"><span>${curSign()}</span></span>`;
+      const low = items.filter(x => x.r.profit < -0.004);
+      return `<div class="table-scroll"><table class="items-table">
+        <thead><tr><th style="width:31%">Vec</th><th class="r" style="width:8%">Kusov</th><th class="r" style="width:11%">Náklady</th><th style="width:18%">Cena</th><th class="r" style="width:16%">Za kus</th><th class="r" style="width:16%">Spolu</th></tr></thead>
         <tbody>${items.map(x => {
-          const own = x.item.ownPricing, low = x.r.profit < 0;
+          const own = x.item.ownPricing, man = isManual(x.item);
           return `<tr class="${own ? 'own' : ''}">
-            <td><span class="est-row">${thumbHtml(x.item, 'sm')}<span><b>${U.esc(x.item.name || 'Vec ' + (x.i + 1))}</b><small class="muted">${dosky(x.r.plates)} · ${U.grams(x.r.grams)}</small></span></span></td>
+            <th scope="row"><span class="est-row">${thumbHtml(x.item, 'sm')}<span><b>${U.esc(x.item.name || (multi ? 'Vec ' + (x.i + 1) : 'Bez názvu'))}</b><small class="muted">${dosky(x.r.plates)}, ${U.grams(x.r.grams)}</small></span></span></th>
             <td class="r">${U.fmt(x.r.totalPieces)}</td>
             <td class="r muted">${U.money(x.r.cost)}</td>
-            <td><span class="price-mode">${modeText(x.job)} · ${own ? 'vlastná' : 'spoločná'}</span><button type="button" class="link" data-act="${own ? 'own-off' : 'own'}" data-i="${x.i}" aria-label="${own ? 'Zrušiť vlastnú cenu' : 'Zmeniť cenu'}: ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}">${own ? 'Zrušiť' : 'Zmeniť'}</button></td>
-            <td class="r">${U.money(x.r.piecePrice)}</td>
-            <td class="r"><b class="${low ? 'bad' : ''}">${U.money(x.r.priceGross)}</b></td>
+            <td><span class="price-mode">${man ? 'zadaná ručne' : `${modeText(x.job)}${multi ? (own ? ', vlastná' : ', spoločná') : ''}`}</span>${own
+              ? `<button type="button" class="link" data-act="own-off" data-i="${x.i}" aria-label="${multi ? 'Vrátiť spoločnú cenu' : 'Vrátiť prirážku'}: ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}">${multi ? 'Vrátiť spoločnú' : (this.q.pricing.mode === 'perGram' ? 'Vrátiť cenu za gram' : 'Vrátiť prirážku')}</button>`
+              : multi ? `<button type="button" class="link" data-act="own" data-i="${x.i}" aria-label="Zmeniť cenu: ${U.esc(x.item.name || 'Vec ' + (x.i + 1))}">Zmeniť</button>` : ''}</td>
+            <td>${inp(x, 'u', x.r.piecePrice, 'Cena za kus')}</td>
+            <td>${inp(x, 't', x.r.priceGross, 'Cena spolu')}</td>
           </tr>`;
         }).join('')}</tbody>
-        <tfoot><tr><td>${veci(n)}</td><td class="r"><b>${U.fmt(R.totalPieces)}</b></td><td class="r"><b>${U.money(sumCost)}</b></td><td></td><td></td><td class="r"><b>${U.money(sumPrice)}</b></td></tr></tfoot>
-      </table>`;
+        ${n > 1 ? `<tfoot><tr><th scope="row">${veci(n)}</th><td class="r">${U.fmt(R.totalPieces)}</td><td class="r">${U.money(sumCost)}</td><td></td><td></td><td class="r">${U.money(sumPrice)}</td></tr></tfoot>` : ''}
+      </table></div>
+      ${low.length ? `<p class="low-note">${low.map(x => `${U.esc(x.item.name || 'Vec ' + (x.i + 1))} je pod nákladmi o ${U.money(-x.r.profit)}`).join('. ')}.</p>` : ''}`;
     },
     ownPanel() {
       const i = this.ownOpen, it = this.q.items[i];
-      if (i === null || !it || !it.ownPricing) return '';
+      if (i === null || !it || !it.ownPricing || isManual(it)) return '';
       const mk = it.pricing.mode !== 'perGram';
       const x = this.qres.items[i];
       return `<div class="own-panel" role="group" aria-label="Vlastná cena pre vec ${U.esc(it.name || String(i + 1))}">
@@ -747,7 +800,7 @@
     ownInfo() {
       const x = this.qres.items[this.ownOpen];
       if (!x) return '';
-      return `Tvoj náklad je ${perGramText(x.r.costPerGram)} €/g. Vyjde <b>${U.money(x.r.piecePrice)} za kus</b> · ${x.r.profit >= 0 ? 'navyše ' + U.money(x.r.profit) : `<span class="bad-text">pod nákladmi o ${U.money(-x.r.profit)}</span>`}.`;
+      return `Tvoj náklad je ${perGramText(x.r.costPerGram)} €/g. Vyjde <b>${U.money(x.r.piecePrice)} za kus</b>, ${x.r.profit >= 0 ? 'navyše ' + U.money(x.r.profit) : `<span class="bad-text">pod nákladmi o ${U.money(-x.r.profit)}</span>`}.`;
     },
     costTable() {
       const r = this.qres;
@@ -772,12 +825,11 @@
     sharedSec() {
       const q = this.q;
       return `<div class="wiz-sec">
-          <h3>Za celé nacenenie</h3>
+          <div><h3>Za celé nacenenie</h3><p class="muted small">Pripočíta sa raz k súčtu, bez prirážky – napr. balenie pre všetky veci spolu alebo doprava.</p></div>
           <div class="stack tight" data-shared-list>${q.sharedExtras.map((e, i) => this.extraRow(e, i, 'shared')).join('')}</div>
           <div class="row wrap" style="gap:12px">
             <button type="button" class="btn sup-pick-btn ${this.pick && this.pick.scope === 'shared' ? 'on' : ''}" data-act="pick-open" data-scope="shared" aria-expanded="${!!(this.pick && this.pick.scope === 'shared')}">${FM.icons.magnet}Vybrať zo skladu doplnkov</button>
-            <button type="button" class="btn dashed" data-act="add-shared">${FM.icons.plus}Pridať ručne</button>
-            <span class="muted small grow">Pripočíta sa raz k súčtu, bez prirážky – napr. balenie pre všetky veci spolu.</span>
+            <button type="button" class="btn dashed" data-act="add-shared">${FM.icons.plus}Pridať položku s cenou ručne</button>
           </div>
           ${this.pickerHtml('shared')}
         </div>`;
@@ -792,9 +844,9 @@
       const per = shared ? '' : `<select class="input" data-e="per" aria-label="Ako sa účtuje"><option value="piece" ${e.per === 'piece' ? 'selected' : ''}>na kus</option><option value="job" ${e.per !== 'piece' ? 'selected' : ''}>${multi ? 'raz za túto vec' : 'za zákazku'}</option></select>`;
       if (e.supplyId) {
         const s = FM.store.supply(e.supplyId), unit = e.unit || (s && s.unit) || 'ks', SP = FM.supplies;
-        const stock = s ? `<span class="${M.supplyLow(s) ? 'warn-ink' : 'good-ink'}">zo skladu, ${SP.qty(s.remaining, s.unit)}${M.supplyLow(s) ? ' · dochádza' : ''}</span>` : '<span class="muted">už nie je v sklade</span>';
+        const stock = s ? `<span class="${M.supplyLow(s) ? 'warn-ink' : 'good-ink'}">zo skladu, ${SP.qty(s.remaining, s.unit)}${M.supplyLow(s) ? ', dochádza' : ''}</span>` : '<span class="muted">už nie je v sklade</span>';
         return `<div class="extra-row sup ${shared ? 'shared' : ''}" ${attr}>
-          <span class="sup-cell">${SP.icon(s ? s.category : '')}<span><b>${U.esc(e.name)}</b><small>${SP.unitMoney(e.unitPrice)}/${M.unitShort(unit)} · ${stock}</small></span></span>
+          <span class="sup-cell">${SP.icon(s ? s.category : '')}<span><b>${U.esc(e.name)}</b><small>${SP.unitMoney(e.unitPrice)} za ${M.unitShort(unit)}, ${stock}</small></span></span>
           <div class="input-unit"><input class="input" ${key}="qty" data-num inputmode="decimal" value="${nv(e.qty)}" placeholder="0" aria-label="Množstvo: ${U.esc(e.name)}"><span>${M.unitShort(unit)}</span></div>
           ${per}
           <b class="extra-cost" data-live="extraCost" data-arg="${scope}:${i}">${this.extraCost(null, scope + ':' + i)}</b>
@@ -803,12 +855,12 @@
       if (shared) {
         return `<div class="extra-row man shared" ${attr}>
           <input class="input" data-sx="name" value="${U.esc(e.name)}" placeholder="napr. obálka a balenie" aria-label="Názov doplnku za celé nacenenie">
-          <div class="input-unit"><input class="input" data-sx="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku za celé nacenenie"><span>${U.currency()}</span></div>
+          <div class="input-unit"><input class="input" data-sx="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku za celé nacenenie"><span>${curSign()}</span></div>
           ${del}</div>`;
       }
       return `<div class="extra-row man" ${attr}>
         <input class="input" data-e="name" value="${U.esc(e.name)}" placeholder="napr. magnety, závitové vložky, krabica" aria-label="Názov doplnku">
-        <div class="input-unit"><input class="input" data-e="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku"><span>${U.currency()}</span></div>
+        <div class="input-unit"><input class="input" data-e="cost" data-num value="${nv(e.cost)}" placeholder="0" aria-label="Cena doplnku"><span>${curSign()}</span></div>
         ${per}
         <b class="extra-cost" data-live="extraCost" data-arg="${scope}:${i}">${this.extraCost(null, scope + ':' + i)}</b>
         ${del}</div>`;
@@ -857,31 +909,26 @@
       const q = this.q, s = settings(), multi = this.multi;
       const mk = q.pricing.mode !== 'perGram', pct = this.qMarkup();
       const ov = q.overrides.failurePct;
-      const showShared = this.canMulti() && (multi || q.sharedExtras.length > 0);
       const st = this.editing ? this.editing.status : 'quote';
       return `
         <h2 class="wiz-h">Koľko to bude stáť?</h2>
         <div class="price-hero" data-live="hero">${this.hero()}</div>
-        <fieldset class="mode-cards">
-          <legend>${multi ? 'Spoločná cena pre všetky veci' : 'Ako určiť cenu'}</legend>
-          ${multi ? '<p class="muted small mode-hint">Platí pre každú vec, pri ktorej ju nezmeníš v tabuľke nižšie.</p>' : ''}
-          <div class="mode-card ${mk ? 'on' : ''}" data-mode-card="markup">
-            <label class="mode-title"><input type="radio" name="pricing-mode" value="markup" ${mk ? 'checked' : ''}>Prirážka k nákladom</label>
-            <span class="muted small">K nákladom pripočítaš percentá, napr. na opotrebenie a tvoj čas. 0 % znamená len náklady.</span>
-            <label class="range-label" for="calc-markup"><span>Prirážka</span><b data-live="markupVal">${this.markupVal()}</b></label>
+        <div class="price-mode-sec">
+          <div><h3>${multi ? 'Spoločná cena pre všetky veci' : 'Ako určiť cenu'}</h3>${multi ? '<p class="muted small">Platí pre každú vec, pri ktorej ju nezmeníš v tabuľke nižšie.</p>' : ''}</div>
+          <div class="switch" role="radiogroup" aria-label="Ako určiť cenu">
+            <label class="${mk ? 'on' : ''}"><input type="radio" name="pricing-mode" value="markup" ${mk ? 'checked' : ''}>Prirážka k nákladom</label>
+            <label class="${mk ? '' : 'on'}"><input type="radio" name="pricing-mode" value="perGram" ${mk ? '' : 'checked'}>Cena za 1 gram</label></div>
+          ${mk ? `<p class="muted small">K nákladom pripočítaš percentá, napr. na opotrebenie a tvoj čas. 0 % znamená len náklady.</p>
+            <div class="markup"><label class="range-label" for="calc-markup"><span>Prirážka</span><b data-live="markupVal">${this.markupVal()}</b></label>
             <input id="calc-markup" type="range" min="0" max="150" step="5" value="${pct}" data-j="ov.markupPct" data-num>
-            <div class="chips" role="group" aria-label="Rýchla voľba prirážky">${[0, 20, 40, 60, 100].map(v => `<button type="button" class="chip ${v === pct ? 'on' : ''}" data-act="markup" data-v="${v}" aria-pressed="${v === pct}">${v === 0 ? '0 % · len náklady' : v + ' %'}</button>`).join('')}</div>
-            <p class="mode-out" data-live="outMarkup">${this.outMarkup()}</p>
-          </div>
-          <div class="mode-card ${mk ? '' : 'on'}" data-mode-card="perGram">
-            <label class="mode-title"><input type="radio" name="pricing-mode" value="perGram" ${mk ? '' : 'checked'}>Cena za 1 gram</label>
-            <span class="muted small" data-live="cpgInfo">${this.cpgInfo()}</span>
-            <label class="field">Cena za 1 g<div class="input-unit"><input class="input" data-j="pricing.perGram" data-num value="${nv(q.pricing.perGram)}" placeholder="${perGramText(this.qres.costPerGram * 1.4)}"><span>€/g</span></div></label>
-            <p class="mode-out" data-live="outGram">${this.outGram()}</p>
-          </div>
-        </fieldset>
-        ${multi ? `<div class="wiz-sec"><h3>Veci v nacenení</h3><div class="table-scroll" data-live="itemsTable">${this.itemsTable()}</div>${this.ownPanel()}</div>` : ''}
-        ${showShared ? this.sharedSec() : ''}
+            <div class="chips" role="group" aria-label="Rýchla voľba prirážky">${[0, 20, 40, 60, 100].map(v => `<button type="button" class="chip ${v === pct ? 'on' : ''}" data-act="markup" data-v="${v}" aria-pressed="${v === pct}">${v === 0 ? '0 %, len náklady' : v + ' %'}</button>`).join('')}</div></div>
+            <p class="mode-out" data-live="outMarkup">${this.outMarkup()}</p>`
+          : `<p class="muted small" data-live="cpgInfo">${this.cpgInfo()}</p>
+            <label class="field" style="max-width:220px">Cena za 1 g<div class="input-unit"><input class="input" data-j="pricing.perGram" data-num value="${nv(q.pricing.perGram)}" placeholder="${perGramText(this.qres.costPerGram * 1.4)}"><span>€/g</span></div></label>
+            <p class="mode-out" data-live="outGram">${this.outGram()}</p>`}
+        </div>
+        <div class="wiz-sec"><div><h3>Veci v nacenení</h3><p class="muted small">Cenu za kus alebo spolu môžeš prepísať ručne priamo v tabuľke. Zvyšok sa prepočíta.</p></div><div data-live="itemsTable">${this.itemsTable()}</div>${multi ? this.ownPanel() : ''}</div>
+        ${this.canMulti() ? this.sharedSec() : ''}
         <div class="row wrap" style="gap:14px;align-items:flex-end">
           <label class="field" style="width:200px">Rezerva na zlyhanie<div class="input-unit"><input class="input" data-j="ov.failurePct" data-num value="${ov === undefined ? '' : String(ov).replace('.', ',')}" placeholder="${U.fmt(s.failurePct)}"><span>%</span></div></label>
           <p class="muted small grow" style="margin:0 0 8px">${multi ? 'Platí pre všetky veci v tomto nacenení. Predvolená hodnota je z Nastavení.' : 'Rezerva pokryje občasnú pokazenú tlač. Predvolená hodnota je z Nastavení, tu ju meníš len pre tento odhad.'}</p>
@@ -950,11 +997,11 @@
         } else if (k === 'ov.markupPct' || k === 'ov.failurePct') {
           const key = k.slice(3);
           if (t.value === '') delete q.overrides[key]; else q.overrides[key] = v;
-          if (key === 'markupPct') q.pricing.mode = 'markup';
+          if (key === 'markupPct') { q.pricing.mode = 'markup'; this.dropManual(); }
         } else if (k.startsWith('ov.')) {
           const key = k.slice(3);
           if (t.value === '') delete j.overrides[key]; else j.overrides[key] = v;
-        } else if (k === 'pricing.perGram') { q.pricing.perGram = v; q.pricing.mode = 'perGram'; }
+        } else if (k === 'pricing.perGram') { q.pricing.perGram = v; q.pricing.mode = 'perGram'; this.dropManual(); }
         else if (k === 'est.author') { q.estimate.author = t.value; this.saveAuthor(t.value); }
         else if (k === 'forWhom' || k === 'title' || k === 'notes') q[k] = t.value;
         else if (k === 'pieces' || k === 'quantity') j[k] = Math.max(1, Math.round(v || 1));
@@ -967,8 +1014,16 @@
         const t = e.target, j = this.job;
         if (t.dataset.j) {
           set(t);
-          if (t.dataset.j === 'ov.markupPct' || t.dataset.j === 'pricing.perGram') this.syncModeCards();
           if (t.dataset.j === 'ov.markupPct') root.querySelectorAll('[data-act="markup"]').forEach(b => { const on = U.n(b.dataset.v) === this.qMarkup(); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+          this.refresh(); return;
+        }
+        if (t.dataset.px) {
+          // cena prepísaná v tabuľke: platí tá, ktorú si zadal (za kus alebo spolu), druhá sa dopočíta
+          const it = q.items[Number(t.dataset.px.slice(1))];
+          if (!it) return;
+          // prázdne políčko = späť na spoločnú cenu
+          it.ownPricing = !!t.value.trim();
+          it.pricing = it.ownPricing ? { mode: 'manual', manual: priceIn(t.value), basis: t.dataset.px[0] === 't' ? 'total' : 'piece' } : { mode: 'markup' };
           this.refresh(); return;
         }
         if (t.dataset.own) {
@@ -982,7 +1037,7 @@
         if (row && t.dataset.f && t.dataset.f !== 'spoolId') {
           const f = j.filaments[Number(row.dataset.fil)];
           f[t.dataset.f] = t.dataset.num !== undefined ? U.n(t.value) : t.value;
-          if (t.dataset.f === 'colorHex') { const sw = row.querySelector('.fil-sw'); if (sw) sw.style.background = t.value; }
+          if (t.dataset.f === 'colorHex') { const sw = row.querySelector('.fil-spool'); if (sw) sw.innerHTML = this.filSpool(f); }
           this.refresh();
         } else if (ex && t.dataset.e) {
           const x = j.extras[Number(ex.dataset.extra)];
@@ -1017,7 +1072,7 @@
         if (t.dataset.j === 'printerId') { j.printerId = t.value; this.refresh(); return; }
         if (t.name === 'energy-mode') { j.energyMode = t.value; this.render(root); return; }
         if (t.name === 'pricing-mode') {
-          q.pricing.mode = t.value;
+          q.pricing.mode = t.value; this.dropManual();
           if (t.value === 'perGram' && !(U.n(q.pricing.perGram) > 0)) q.pricing.perGram = Math.ceil(this.qres.costPerGram * 1.4 * 100) / 100 || 0.15;
           this.render(root); return;
         }
@@ -1035,6 +1090,16 @@
         if (t.matches('[data-photo-input]')) { const files = [...t.files]; t.value = ''; this.addPhotos(files); }
       });
 
+      // klik do ceny označí celé číslo, Enter ju potvrdí
+      let picked = null;
+      host.addEventListener('focusin', e => { if (e.target.dataset && e.target.dataset.px && !this._keepSel) { e.target.select(); picked = e.target; } });
+      host.addEventListener('mouseup', e => { if (picked && e.target === picked) e.preventDefault(); picked = null; });
+      // po opustení políčka sa suma ukáže na dve desatinné miesta – až keď sa kurzor presunie ďalej
+      host.addEventListener('focusout', e => {
+        if (this._swap || !e.target.dataset || !e.target.dataset.px) return;
+        setTimeout(() => { if (this.root && this.root.contains(host)) this.refresh(); }, 0);
+      });
+      host.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.dataset && e.target.dataset.px) e.target.blur(); });
       host.addEventListener('click', e => {
         const b = e.target.closest('[data-act]');
         if (!b || !host.contains(b)) return;
@@ -1081,12 +1146,12 @@
         else if (act === 'show-purge') { this.showPurge = true; this.render(root); const p = root.querySelector('[data-j="purgeG"]'); if (p) p.focus(); }
         else if (act === 'rate-edit') { this.showRate = true; this.render(root); const p = root.querySelector('[data-j="ov.laborRate"]'); if (p) p.focus(); }
         else if (act === 'markup') {
-          q.overrides.markupPct = Number(b.dataset.v); q.pricing.mode = 'markup';
+          q.overrides.markupPct = Number(b.dataset.v); q.pricing.mode = 'markup'; this.dropManual();
           this.render(root);
         } else if (act === 'own') {
           const it = q.items[i];
           if (!it) return;
-          if (!it.ownPricing) {
+          if (!it.ownPricing || isManual(it)) {
             it.ownPricing = true;
             it.pricing = Object.assign({}, q.pricing);
             if (has(q.overrides.markupPct)) it.overrides.markupPct = q.overrides.markupPct; else delete it.overrides.markupPct;
@@ -1095,7 +1160,7 @@
           const inp = root.querySelector('[data-own]'); if (inp) inp.focus();
         } else if (act === 'own-off') {
           const it = q.items[i];
-          if (it) { it.ownPricing = false; delete it.overrides.markupPct; }
+          if (it) { it.ownPricing = false; it.pricing = { mode: 'markup' }; delete it.overrides.markupPct; }
           if (this.ownOpen === i) this.ownOpen = null;
           this.render(root);
         } else if (act === 'own-close') { this.ownOpen = null; this.render(root); }
@@ -1132,10 +1197,10 @@
       }
     },
 
-    syncModeCards() {
-      const mode = this.q.pricing.mode === 'perGram' ? 'perGram' : 'markup';
-      this.root.querySelectorAll('[data-mode-card]').forEach(c => c.classList.toggle('on', c.dataset.modeCard === mode));
-      this.root.querySelectorAll('input[name="pricing-mode"]').forEach(r => { r.checked = r.value === mode; });
+    /** Pri jednej veci nová prirážka alebo cena za gram nahradí ručne zadanú cenu. */
+    dropManual() {
+      if (this.multi || !isManual(this.job)) return;
+      this.job.ownPricing = false; this.job.pricing = { mode: 'markup' };
     },
 
     saveAuthor: U.debounce(v => { if (!FM.OFFLINE) FM.store.setSettings({ estimateAuthor: v }).catch(() => {}); }, 600),

@@ -190,6 +190,14 @@ function fakeCloud(mode) {
     assert.strictEqual(store.get('spools', red.id).remaining, 500);
   });
 
+  await test('spotreba z cloudu na P3C: sloty 37–43 patria do AMS 3P', async () => {
+    const c = Object.create(BambuCloud.prototype);
+    c.request = async () => ({ json: { hits: [{ id: 7, title: 'Dúha', deviceId: 'SN3', startTime: new Date().toISOString(), weight: 30, costTime: 600,
+      amsDetailMapping: [37, 40, 43, 28, 16].map(ams => ({ ams, amsId: 0, slotId: 0, targetColor: 'FF0000FF', targetFilamentType: 'PLA', weight: 6 })) }] } });
+    const r = await c.printInfo({ serial: 'SN3' }, { name: 'Dúha', startedAt: Date.now() - 60000, taskIds: ['7'] });
+    assert.deepStrictEqual(r.filaments.map(f => `${f.unit}|${f.tray}`), ['33|0', '33|3', '33|6', '32|0', '128|0']);
+  });
+
   await test('odpracované hodiny z celej histórie Bambu cloudu (stránkovanie, bez bežiacej tlače)', async () => {
     const day = 86400000, now = Date.now();
     const tasks = [{ id: 900, deviceId: 'SN1', startTime: new Date(now - 600000).toISOString(), endTime: new Date(now - 590000).toISOString(), costTime: 7200 }]; // práve tlačí

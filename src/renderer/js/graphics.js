@@ -1,4 +1,4 @@
-/* Filamentár – ikony, ilustrácia tlačiarne, cievky a jednoduché grafy (SVG) */
+/* Filamentár – ikony a jednoduché grafy (SVG); cievky a kresby tlačiarní sú v machines.js */
 (function () {
   const FM = window.FM;
   const U = FM.util;
@@ -63,215 +63,6 @@
     sun: ic('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6L6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>')
   };
 
-  // ---------- Cievka ----------
-  /** Cievka so zostatkom filamentu: plocha návinu zodpovedá zostávajúcej hmotnosti. */
-  FM.spoolSvg = (hex, fraction, opts) => {
-    opts = opts || {};
-    const f = Math.max(0, Math.min(1, Number(fraction) || 0));
-    const r0 = 15, rMax = 43;
-    const R = Math.sqrt(r0 * r0 + f * (rMax * rMax - r0 * r0));
-    let col = hex || '#999999';
-    let defs = '';
-    if (opts.colors && opts.colors.length > 1) {
-      const gid = 'spg' + Math.random().toString(36).slice(2, 9);
-      const n = opts.colors.length;
-      defs = `<defs><radialGradient id="${gid}" cx="50" cy="50" r="${R.toFixed(2)}" gradientUnits="userSpaceOnUse">${opts.colors.map((c, i) => `<stop offset="${(r0 / R + (1 - r0 / R) * i / (n - 1)).toFixed(3)}" stop-color="${c}"/>`).join('')}</radialGradient></defs>`;
-      col = `url(#${gid})`;
-    }
-    const light = !defs && U.luma(col) > 0.85;
-    const winds = [];
-    for (let r = r0 + 3; r < R - 1; r += 3.2) winds.push(`<circle class="wind" cx="50" cy="50" r="${r.toFixed(1)}"/>`);
-    return `<svg class="spool-svg" viewBox="0 0 100 100" aria-hidden="true">${defs}
-      <circle cx="50" cy="50" r="47" fill="var(--panel-2)"/>
-      ${f > 0 ? `<circle cx="50" cy="50" r="${R.toFixed(2)}" fill="${col}" ${light ? 'stroke="var(--line-strong)" stroke-width="1"' : ''}/>${winds.join('')}` : ''}
-      <circle class="flange" cx="50" cy="50" r="46.5"/>
-      <circle class="hub" cx="50" cy="50" r="${r0}"/>
-      <circle cx="50" cy="50" r="6" fill="var(--panel)" stroke="var(--line-strong)" stroke-width="1.5"/>
-      ${opts.rfid ? '<path d="M44 38a8 8 0 0 1 12 0M46.5 41a4.5 4.5 0 0 1 7 0" stroke="var(--ink-3)" stroke-width="1.6" fill="none" stroke-linecap="round"/>' : ''}
-    </svg>`;
-  };
-
-  // ---------- Tlačiareň ----------
-  const objPath = (cx, baseY, w, h) => {
-    // jednoduchá „váza“: širšia päta, pás, rozšírenie hore
-    const hw = w / 2;
-    return `M${cx - hw} ${baseY} L${cx - hw * 0.92} ${baseY - h * 0.18} C${cx - hw * 0.55} ${baseY - h * 0.45} ${cx - hw * 0.55} ${baseY - h * 0.62} ${cx - hw * 0.8} ${baseY - h} L${cx + hw * 0.8} ${baseY - h} C${cx + hw * 0.55} ${baseY - h * 0.62} ${cx + hw * 0.55} ${baseY - h * 0.45} ${cx + hw * 0.92} ${baseY - h * 0.18} L${cx + hw} ${baseY} Z`;
-  };
-
-  // Tmavá dielňa: ilustrácia je vždy na tmavom pozadí (svietiace obrysy, svetlo v komore, žiara trysky)
-  const DK = { line: '#7c9cff', box: '#1c2430', body: '#151b24', deep: '#10151d', edge: '#2c3747', plate: '#3a4557', heat: '#ff8a3d', screen: '#24345e' };
-
-  /** Jedna cievka (slot AMS alebo externá cievka na držiaku). */
-  function spoolDisk(cx, cy, t, active) {
-    if (!t || t.empty) return `<circle class="slot-empty" cx="${cx}" cy="${cy}" r="13"/>`;
-    if (t.unknown) return `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/><text class="slot-q" x="${cx}" y="${cy + 4}">?</text>`;
-    const frac = t.remain >= 0 ? t.remain / 100 : 0.75;
-    const rr = 4 + 9 * Math.sqrt(frac);
-    let s = `<circle class="slot" cx="${cx}" cy="${cy}" r="13"/>`;
-    // tmavý filament (čierny, tmavosivý) dostane svetlý okraj, aby nezanikol na tmavom pozadí
-    s += `<circle cx="${cx}" cy="${cy}" r="${rr.toFixed(1)}" fill="${t.color || '#aaaaaa'}"${U.luma(t.color || '#aaa') < 0.2 ? ' stroke="rgba(255,255,255,.3)" stroke-width="1"' : ''}/>`;
-    if (active) {
-      const k = Math.max(1.5, Math.min(5, rr - 4));
-      s += `<circle class="act-ring" cx="${cx}" cy="${cy}" r="14.6"/>`;
-      // aktívna cievka sa pri tlači točí
-      s += `<g class="spin" style="transform-origin:${cx}px ${cy}px"><path d="M${cx} ${cy - 3.2}v-${k.toFixed(1)}M${(cx + 2.8).toFixed(2)} ${cy + 1.6}l${(k * 0.87).toFixed(2)} ${(k * 0.5).toFixed(2)}M${(cx - 2.8).toFixed(2)} ${cy + 1.6}l-${(k * 0.87).toFixed(2)} ${(k * 0.5).toFixed(2)}" stroke="${U.luma(t.color || '#aaa') > 0.6 ? '#6f7b8d' : 'rgba(255,255,255,.55)'}" stroke-width="1.4" stroke-linecap="round"/></g>`;
-    }
-    return s + `<circle class="hub" cx="${cx}" cy="${cy}" r="3"/>`;
-  }
-
-  function amsRow(trays, x, y, w, trayNow) {
-    const n = 4, gap = 6;
-    const cw = (w - gap * (n + 1)) / n;
-    let s = `<rect class="ams-box" x="${x}" y="${y}" width="${w}" height="34" rx="6"/>`;
-    for (let i = 0; i < n; i++) {
-      const t = trays[i] || { empty: true };
-      const cx = +(x + gap + i * (cw + gap) + cw / 2).toFixed(2), cy = y + 17;
-      const active = !t.empty && trayNow !== null && trayNow !== undefined && String(t.global) === String(trayNow);
-      s += spoolDisk(cx, cy, t, active);
-    }
-    return s;
-  }
-
-  /** Zásobník nástrojov pri tlačiarňach s výmenou nástrojov (P3C, H3C) – farby podľa filamentov v AMS. */
-  function toolDock(n, X0, W, top, st) {
-    const colors = [];
-    (st.ams || []).forEach(u => (u.trays || []).forEach(t => colors.push(t.empty ? null : t.color)));
-    const span = W - 64;
-    const tw = Math.min(15, span / n - 4);
-    const gap = n > 1 ? (span - n * tw) / (n - 1) : 0;
-    let out = '';
-    for (let i = 0; i < n; i++) {
-      const x = X0 + 32 + i * (tw + gap);
-      const c = colors[i];
-      out += `<rect x="${x.toFixed(1)}" y="${top + 15}" width="${tw.toFixed(1)}" height="12" rx="2.5" fill="${c || DK.edge}" stroke="${DK.line}" stroke-width="1"/>`;
-    }
-    return out;
-  }
-
-  /** Výtlačok: plná farba filamentu so žiarou, orezaný podľa priebehu. */
-  const objShape = (d, color, clip) => {
-    const dark = U.luma(color) < 0.2; // tmavý výtlačok: svetlá žiara a obrys
-    return `<g clip-path="url(#${clip})"><path class="obj-glow" d="${d}" stroke="${dark ? '#9aa6b8' : color}"/><path d="${d}" fill="${color}"/><path class="obj-outline ${dark ? 'light' : ''}" d="${d}"/></g>`;
-  };
-
-  /**
-   * Výtlačok vo farbách po vrstvách: každý pás (od – do, podiel výšky) orezaný na svoju výšku.
-   * Spodný pás siaha až po podložku (aj keď sa aplikácia pripojila až počas tlače).
-   */
-  const objFill = (d, color, bands, bedY, maxH, objH, id) => {
-    if (!bands || !bands.length || (bands.length === 1 && bands[0].color === color)) return objShape(d, color, id);
-    const visTop = bedY - objH;
-    let defs = '', out = '';
-    bands.forEach((b, i) => {
-      const from = i === 0 ? 0 : Math.max(0, Math.min(1, Number(b.from) || 0));
-      const to = i + 1 < bands.length ? Math.max(from, Math.min(1, Number(bands[i + 1].from) || 0)) : 1;
-      const top = Math.max(bedY - maxH * to, visTop);
-      const bot = bedY - maxH * from + (i === 0 ? 1 : 0.4);
-      if (bot - top <= 0.05) return;
-      const cid = `${id}b${i}`;
-      defs += `<clipPath id="${cid}"><rect x="0" y="${top.toFixed(2)}" width="240" height="${(bot - top).toFixed(2)}"/></clipPath>`;
-      out += objShape(d, b.color || color, cid);
-    });
-    return `<defs>${defs}</defs>${out}`;
-  };
-
-  /**
-   * Ilustrácia tlačiarne – „tmavá dielňa“.
-   * @param model  názov modelu (určuje tvar)
-   * @param st     { gcodeState, percent, layer, totalLayers, nozzle, light, ams, trayNow, color }
-   */
-  FM.printerSvg = (model, st, opts) => {
-    opts = opts || {};
-    st = st || {};
-    const prof = FM.models.modelProfile(model);
-    const state = st.gcodeState || 'IDLE';
-    const running = state === 'RUNNING' || state === 'PREPARE';
-    const paused = state === 'PAUSE';
-    const failed = state === 'FAILED';
-    const progress = st.totalLayers > 0 ? st.layer / st.totalLayers : (U.n(st.percent) / 100);
-    const showObj = ['RUNNING', 'PAUSE', 'FINISH', 'FAILED', 'PREPARE'].includes(state) || opts.demoObject;
-    const p = Math.max(0, Math.min(1, showObj ? (state === 'FINISH' ? 1 : progress) : 0));
-    const color = st.color || '#2fa84f';
-    const hot = st.nozzle && st.nozzle.cur > 60;
-    const cls = ['printer-svg', running ? 'running' : '', paused ? 'running paused' : '', failed ? 'failed' : '', st.light === 'on' ? 'light-on' : ''].join(' ');
-    const trays = [];
-    const ams = (st.ams || [])[0];
-    if (ams) ams.trays.forEach(t => trays.push(Object.assign({ global: Number(ams.id) * 4 + Number(t.id) }, t)));
-    const vtLoaded = st.vt && !st.vt.empty ? st.vt : null;
-    // AMS podľa toho, čo hlási tlačiareň; keď nehlási žiadne AMS, ale externú cievku, platí cievka (aj keď je v úprave tlačiarne AMS)
-    const hasAms = opts.ams !== false && (ams || (opts.amsType && opts.amsType !== 'none' && !vtLoaded));
-    // tlačiareň bez AMS s externou cievkou na držiaku (napr. A1 mini): cievka vo farbe filamentu nad tlačiarňou
-    const ext = !hasAms && opts.ams !== false ? vtLoaded : null;
-    const extActive = !!ext && (running || paused);
-    const top = hasAms ? 44 : ext ? 34 : 4;
-    const id = 'c' + Math.random().toString(36).slice(2, 8);
-    const head = (x, y, w, h, tipY, dual) => `
-        <ellipse class="glow" cx="${dual ? 110 : 120}" cy="${tipY + 1}" rx="9" ry="3.5"/>
-        <rect class="head" x="${x}" y="${y}" width="${w}" height="${h}" rx="4"/>
-        <circle class="led" cx="${x + w / 2}" cy="${y + Math.min(12, h / 2)}" r="2.4"/>
-        ${dual
-          ? `<path class="nozzle ${hot ? 'hot' : ''}" d="M106 ${tipY - 6}h8l-2.5 5h-3z"/><path class="nozzle" d="M126 ${tipY - 6}h8l-2.5 5h-3z"/>`
-          : `<path class="nozzle ${hot ? 'hot' : ''}" d="M116 ${tipY - 6}h8l-2.5 5h-3z"/>`}`;
-
-    if (prof.kind === 'open') {
-      // Posuvná podložka (A1, A1 mini, A2L): gantry ide v Z hore, hlava v X
-      const mini = prof.size === 'mini';
-      const baseY = top + 178, bedY = baseY - 14;
-      const maxH = mini ? 70 : 84;
-      const objH = maxH * p;
-      const nozzleTipY = bedY - objH - 2;
-      const gantryY = nozzleTipY - 24;
-      const leftX = mini ? 40 : 30, rightX = mini ? 196 : 210;
-      return `<svg class="${cls}" viewBox="0 0 240 ${top + 206}" role="img" aria-label="Tlačiareň ${U.esc(model)}">
-        <defs><clipPath id="${id}"><rect x="0" y="${bedY - objH}" width="240" height="${objH + 1}"/></clipPath></defs>
-        ${hasAms ? amsRow(trays, 40, 4, 160, st.trayNow) : ''}
-        ${ext ? `<path class="thin" d="M${leftX + 2} ${top - 2}V${top + 4}"/>${spoolDisk(leftX + 2, top - 16, ext, extActive)}` : ''}
-        <rect class="frame" x="${leftX - 12}" y="${baseY}" width="${rightX - leftX + 24}" height="22" rx="6"/>
-        <rect class="screen" x="${rightX - 30}" y="${baseY + 6}" width="26" height="10" rx="2"/>
-        <rect class="frame" x="${leftX - 4}" y="${top + 4}" width="12" height="${baseY - top - 4}" rx="3"/>
-        ${mini ? '' : `<rect class="frame" x="${rightX - 8}" y="${top + 4}" width="12" height="${baseY - top - 4}" rx="3"/>`}
-        <rect x="46" y="${bedY}" width="148" height="7" rx="2" class="plate"/>
-        <path class="thin" d="M60 ${bedY + 7}v7M180 ${bedY + 7}v7"/>
-        ${objH > 0.5 ? objFill(objPath(120, bedY, 50, maxH), color, st.bands, bedY, maxH, objH, id) : ''}
-        <g class="gantry">
-          <rect class="frame" x="${leftX}" y="${gantryY}" width="${(mini ? rightX - 10 : rightX) - leftX}" height="9" rx="2"/>
-          <g class="toolhead">${head(104, gantryY - 6, 32, 26, gantryY + 26, false)}</g>
-        </g>
-      </svg>`;
-    }
-
-    // Uzavretá CoreXY (P1, P2, X1, X2D, H2): podložka klesá v Z, hlava sa hýbe v X/Y
-    const big = !!prof.big;
-    const W = big ? 220 : 200, X0 = (240 - W) / 2;
-    const H = 206;
-    const nozzleTipY = top + 62;
-    const maxH = 78;
-    const objH = maxH * p;
-    const bedY = nozzleTipY + objH + 2;
-    const dual = prof.kind === 'dual';
-    const openTop = prof.open;
-    const gid = id + 'g';
-    return `<svg class="${cls}" viewBox="0 0 240 ${top + H + 4}" role="img" aria-label="Tlačiareň ${U.esc(model)}">
-      <defs><clipPath id="${id}"><rect x="0" y="${bedY - objH}" width="240" height="${objH + 1}"/></clipPath>
-        <radialGradient id="${gid}" cx="120" cy="${top + 22}" r="${W * 0.6}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffd27a" stop-opacity=".34"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs>
-      ${hasAms ? amsRow(trays, X0 + 18, 4, W - 36, st.trayNow) : ''}
-      ${ext ? `<path class="thin" d="M${X0 + W - 30} ${top - 2}V${top}"/>${spoolDisk(X0 + W - 30, top - 16, ext, extActive)}` : ''}
-      <rect class="frame" x="${X0}" y="${top}" width="${W}" height="${H}" rx="9"/>
-      ${openTop ? '' : `<path class="thin" d="M${X0 + 6} ${top + 12}h${W - 12}"/>`}
-      <rect class="glass" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5"/>
-      <rect class="lit" x="${X0 + 12}" y="${top + 20}" width="${W - 24}" height="${H - 52}" rx="5" fill="url(#${gid})"/>
-      <path class="thin" d="M${X0 + 26} ${top + 26}V${top + H - 36}M${X0 + W - 26} ${top + 26}V${top + H - 36}"/>
-      <path class="line" d="M${X0 + 20} ${top + 34}h${W - 40}"/>
-      ${prof.tools ? toolDock(prof.tools, X0, W, top, st) : ''}
-      <rect x="${X0 + 36}" y="${bedY}" width="${W - 72}" height="6" rx="2" class="plate"/>
-      <path class="thin" d="M${X0 + 50} ${bedY + 6}V${top + H - 36}M${X0 + W - 50} ${bedY + 6}V${top + H - 36}"/>
-      ${objH > 0.5 ? objFill(objPath(120, bedY, big ? 58 : 52, maxH), color, st.bands, bedY, maxH, objH, id) : ''}
-      <g class="toolhead">${head(dual ? 98 : 104, top + 28, dual ? 44 : 32, nozzleTipY - top - 34, nozzleTipY, dual)}</g>
-      <rect class="frame" x="${X0 + 8}" y="${top + H - 26}" width="${W - 16}" height="18" rx="4" style="stroke-width:1.2"/>
-      <rect class="screen" x="${X0 + W - 56}" y="${top + H - 22}" width="40" height="10" rx="2"/>
-    </svg>`;
-  };
-
   // ---------- Grafy ----------
   FM.charts = {};
   /** Vodorovný segmentový pruh + legenda s hodnotami (zároveň slúži ako tabuľka). */
@@ -330,6 +121,13 @@
       });
     }, 0);
     return `<div class="chart" id="${id}"><svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${U.esc(opts.label || 'Graf')}">${grid}<line class="gridline" x1="${padL}" x2="${w}" y1="${h - padB}" y2="${h - padB}" style="stroke:var(--line-strong)"/>${bars}</svg><div class="tooltip hidden"></div></div>`;
+  };
+
+  /** Jednoduché stĺpce s hodnotou nad stĺpcom; posledný (aktuálny) je zvýraznený. */
+  FM.charts.columns = (data, opts) => {
+    opts = opts || {};
+    const max = Math.max(1e-9, ...data.map(d => Number(d.value) || 0));
+    return `<div class="colchart" role="img" aria-label="${U.esc((opts.label || 'Graf') + ': ' + data.map(d => `${d.title || d.label} ${(opts.full || opts.fmt || String)(d.value)}`).join(', '))}">${data.map((d, i) => `<div class="cc${i === data.length - 1 ? ' now' : ''}" title="${U.esc(`${d.title || d.label}: ${(opts.full || opts.fmt || String)(d.value)}${d.extra ? ', ' + d.extra : ''}`)}"><b>${U.esc(opts.fmt ? opts.fmt(d.value) : d.value)}</b><i style="height:${d.value > 0 ? Math.max(1.5, d.value / max * 100).toFixed(1) : 0}%"></i><span>${U.esc(d.label)}</span></div>`).join('')}</div>`;
   };
 
   function niceStep(raw) {

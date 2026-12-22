@@ -204,23 +204,27 @@
     const failure = failureRun * runs;
     const cost = material + energy + machine + failure + labor + extras;
 
-    // Cena: prirážka k nákladom v %, alebo cena za 1 g filamentu (€/g × gramy)
+    // Cena: prirážka k nákladom v %, cena za 1 g filamentu (€/g × gramy), alebo cena zadaná ručne (za kus / spolu)
     const gramsAll = (grams + purgeG) * runs;
     const perGramMode = job.pricing && job.pricing.mode === 'perGram';
+    const manualMode = !!job.pricing && job.pricing.mode === 'manual';
+    const manualGross = manualMode ? Math.max(0, num(job.pricing.manual)) * (job.pricing.basis === 'total' ? 1 : totalPieces) : 0;
     const perGram = perGramMode ? Math.max(0, num(job.pricing.perGram)) : 0;
-    const markup = perGramMode ? (cost > 0 ? perGram * gramsAll / cost - 1 : 0) : num(pick('markupPct')) / 100;
+    let markup = perGramMode ? (cost > 0 ? perGram * gramsAll / cost - 1 : 0) : num(pick('markupPct')) / 100;
     const fee = Math.min(0.9, Math.max(0, num(pick('platformFeePct')) / 100));
     const vatOn = !!pick('vatEnabled');
     const vatRate = vatOn ? num(pick('vatPct')) / 100 : 0;
     const priceNetRaw = perGramMode ? perGram * gramsAll : cost * (1 + markup);
     const beforeVatRaw = priceNetRaw / (1 - fee);
     const grossRaw = beforeVatRaw * (1 + vatRate);
-    const piecePrice = ceilTo(grossRaw / totalPieces, num(settings.roundPriceTo));
-    const priceGross = piecePrice * totalPieces;
+    // ručne zadaná cena je konečná suma (aj s DPH), nezaokrúhľuje sa
+    const piecePrice = manualMode ? manualGross / totalPieces : ceilTo(grossRaw / totalPieces, num(settings.roundPriceTo));
+    const priceGross = manualMode ? manualGross : piecePrice * totalPieces;
     const beforeVat = priceGross / (1 + vatRate);
     const vat = priceGross - beforeVat;
     const platformFee = beforeVat * fee;
     const profit = beforeVat - platformFee - cost;
+    if (manualMode) markup = cost > 0 ? (beforeVat - platformFee) / cost - 1 : 0;
 
     if (perGramMode && gramsAll > 0 && perGram < cost / gramsAll) warnings.push({ type: 'perGram', text: `Cena ${String(perGram).replace('.', ',')} €/g nepokryje ani náklady (${(cost / gramsAll).toFixed(3).replace('.', ',')} €/g).` });
     if (!(hours > 0) && !measured) warnings.push({ type: 'time', text: 'Chýba čas tlače – elektrina a opotrebenie sa nezapočítajú.' });
@@ -238,7 +242,7 @@
 
     return {
       runs, plates, pieces, perPlate: pieces, totalPieces, hours: hours * runs, hoursPerRun: hours,
-      pricingMode: perGramMode ? 'perGram' : 'markup', perGram,
+      pricingMode: manualMode ? 'manual' : perGramMode ? 'perGram' : 'markup', perGram,
       costPerGram: gramsAll > 0 ? cost / gramsAll : 0, pricePerGram: gramsAll > 0 ? priceGross / gramsAll : 0,
       grams: (grams + purgeG) * runs, gramsModel: grams * runs, purgeG: purgeG * runs,
       lines: lines.map(l => Object.assign({}, l, { grams: l.grams * runs, cost: round2(l.cost * runs) })),

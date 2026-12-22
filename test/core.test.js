@@ -23,6 +23,70 @@ async function test(name, fn) {
 const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠ ${b}`);
 
 (async () => {
+  await test('cena zadaná ručne: za kus, spolu, DPH, pod nákladmi a v nacenení', () => {
+    const settings = Object.assign({}, models.DEFAULT_SETTINGS, { failurePct: 0, laborRate: 0, roundPriceTo: 0.10 });
+    const job = pricing => ({ pieces: 3, quantity: 3, timeMin: 0, filaments: [{ material: 'PLA', grams: 100, pricePerKg: 20 }], pricing });
+    const calcJob = (pricing, st) => calc.computeJob(job(pricing), { settings: Object.assign({}, settings, st || {}) });
+    let r = calcJob({ mode: 'manual', manual: 1.25, basis: 'piece' });
+    assert.strictEqual(r.pricingMode, 'manual');
+    close(r.piecePrice, 1.25); close(r.priceGross, 3.75); close(r.cost, 2); close(r.profit, 1.75); close(r.markup, 0.875, 1e-9);
+    r = calcJob({ mode: 'manual', manual: 10, basis: 'total' });
+    assert.strictEqual(r.priceGross, 10, 'suma spolu ostane presne, bez zaokrúhlenia na 10 centov');
+    close(r.piecePrice, 3.33);
+    r = calcJob({ mode: 'manual', manual: 1, basis: 'total' });
+    close(r.profit, -1, 1e-9);
+    r = calcJob({ mode: 'manual', manual: '', basis: 'piece' });
+    assert.strictEqual(r.priceGross, 0);
+    r = calcJob({ mode: 'manual', manual: 12.3, basis: 'total' }, { vatEnabled: true, vatPct: 23 });
+    close(r.priceGross, 12.3); close(r.vat, 2.3); close(r.profit, 8);
+    // zmena počtu kusov: cena za kus drží kus, cena spolu drží sumu
+    const j = job({ mode: 'manual', manual: 10, basis: 'total' }); j.pieces = 5;
+    close(calc.computeJob(j, { settings }).piecePrice, 2);
+    // v nacenení má ručnú cenu len jedna vec, ostatné idú spoločnou prirážkou
+    const q = { pricing: { mode: 'markup' }, overrides: { markupPct: 50 }, sharedExtras: [{ name: 'Obálka', cost: 0.5 }],
+      items: [Object.assign(job({ mode: 'manual', manual: 5, basis: 'total' }), { ownPricing: true }), job({ mode: 'markup' })] };
+    const R = calc.computeQuote(q, () => ({ settings }));
+    close(R.items[0].r.priceGross, 5); close(R.items[1].r.priceGross, 3); close(R.priceGross, 8.5); close(R.profit, 4);
+  });
+
+  // ---------- Sloty AMS ----------
+  await test('sloty AMS 3P (P3C) a AMS 3H: čísla, názvy, obsadenosť a aktívny slot', () => {
+    const { summarize } = require('../src/main/bambu');
+    // plošné čísla tam a späť
+    [['0', '0', '0'], ['3', '3', '15'], ['32', '0', '28'], ['32', '8', '36'], ['33', '0', '37'], ['33', '6', '43'], ['128', '0', '128'], ['ext', '254', '254']].forEach(([u, t, g]) => {
+      assert.strictEqual(models.slotGlobal(u, t), g);
+      assert.deepStrictEqual(models.slotFromGlobal(g), { unit: u, tray: t });
+    });
+    assert.strictEqual(models.slotFromGlobal('255'), null);
+    assert.strictEqual(models.slotFromGlobal(null), null);
+    assert.strictEqual(models.slotLabel('33', '6'), 'AMS 3P·7');
+    assert.strictEqual(models.slotLabel('32', '0'), 'AMS 3H·1');
+    assert.strictEqual(models.slotLabel('1', '2'), 'AMS 2·3');
+    assert.strictEqual(models.slotLabel('129', '0'), 'AMS HT 2');
+    // P3C: jednotka 33, tray_now je len číslo slotu v nej, bity obsadenosti od 37
+    const tray = (id, c) => ({ id: String(id), tray_type: c ? 'PLA' : '', tray_color: c ? c + 'FF' : '' });
+    const bits = (2 ** 37 + 2 ** 38 + 2 ** 41 + 2 ** 42).toString(16);
+    const p3c = extra => summarize({ print: Object.assign({ gcode_state: 'RUNNING', ams: { tray_now: '4', tray_exist_bits: bits,
+      ams: [{ id: '33', humidity_raw: '27', temp: '33.0', tray: [tray(0, 'FF0000'), tray(1), tray(2, '00FF00'), tray(3), tray(4, '0000FF'), tray(5, 'FFFFFF'), tray(6)] }] } }, extra || {}) });
+    const st = p3c();
+    assert.strictEqual(st.ams[0].trays.length, 7);
+    assert.strictEqual(st.trayNow, '41', 'slot 5 v AMS 3P');
+    assert.deepStrictEqual(st.ams[0].trays.map(t => t.empty), [false, false, true, true, false, false, true]);
+    assert.strictEqual(st.ams[0].trays[1].unknown, true, 'v slote je cievka, tlačiareň ju nepozná');
+    assert.strictEqual(p3c({ device: { extruder: { info: [{ snow: (33 << 8) | 5 }] } } }).trayNow, '42', 'presný slot z extruder.info');
+    assert.strictEqual(p3c({ device: { extruder: { info: [{ snow: 0xFFFF }] } } }).trayNow, '41');
+    assert.strictEqual(p3c({ mapping: [0x2103, 65535] }).mapping[0].tray, '3');
+    // bežné AMS bez zmeny
+    const ams1 = summarize({ print: { ams: { tray_now: '3', tray_exist_bits: '9', ams: [{ id: '0', tray: [tray(0, 'FF0000'), tray(1), tray(2), tray(3)] }] } } });
+    assert.strictEqual(ams1.trayNow, '3');
+    assert.deepStrictEqual(ams1.ams[0].trays.map(t => t.empty), [false, true, true, false]);
+    // záznam tlače páruje slot rovnako
+    const { trayIndex, slotKey } = require('../src/main/tracker');
+    assert.strictEqual(trayIndex(st)['41'].color, '#0000FF');
+    assert.strictEqual(slotKey('33', '4'), '41');
+    assert.strictEqual(slotKey('ext', '254'), null, 'externá cievka má kľúč len cez trayIndex');
+  });
+
   // ---------- Výpočet ----------
   await test('výpočet nákladov – ručne overený príklad', () => {
     const settings = Object.assign({}, models.DEFAULT_SETTINGS, { tariff: { mode: 'single', price: 0.20 }, laborRate: 12, markupPct: 50, failurePct: 10, vatEnabled: true, vatPct: 23, platformFeePct: 0, roundPriceTo: 0 });
