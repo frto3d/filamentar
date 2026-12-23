@@ -584,6 +584,8 @@ function registerIpc() {
     if (collection === 'printers') preparePrinter(item);
     const before = item.id ? JSON.stringify(store.get(collection, item.id) || {}) : null;
     const saved = store.upsert(collection, item);
+    // zostatok zadaný ručne (váženie, úprava): ďalej sa údaj z AMS porovnáva s ním
+    if (collection === 'spools' && item.remaining !== undefined && (!before || Math.abs(Number(JSON.parse(before).remaining) - Number(saved.remaining)) >= 0.05)) { if (before || item.lastWeighed) models.amsRebase(saved); }
     if (collection === 'printers') {
       const b = before ? JSON.parse(before) : {};
       const connChanged = ['ip', 'serial', 'accessCode', 'connect', 'connection', 'readOnly'].some(k => b[k] !== saved[k]);
@@ -607,7 +609,7 @@ function registerIpc() {
     store.mutate(d => {
       // vrátiť predchádzajúci odpočet
       if (old && Array.isArray(old.deducted)) {
-        old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; });
+        old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) calc.returnGrams(sp, x.grams, old.deductedAt || old.created); });
       }
       job.deducted = [];
       // doplnky zo skladu (magnety, lepidlo …): vrátiť predchádzajúci odpočet, pri odpočte odpočítať znova
@@ -624,7 +626,8 @@ function registerIpc() {
           const sp = d.spools.find(s => s.id === f.spoolId);
           const g = Math.round(((Number(f.grams) || 0) * runs + (f === job.filaments[0] ? (Number(job.purgeG) || 0) * runs : 0)) * 10) / 10;
           if (!sp || g <= 0) return;
-          sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - g) * 10) / 10);
+          sp.ownRemaining = true;
+          if (!models.amsCovers(sp, job.deductedAt)) sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - g) * 10) / 10);
           job.deducted.push({ spoolId: sp.id, grams: g });
         });
       }
@@ -649,7 +652,7 @@ function registerIpc() {
   handle('job:remove', (e, id, opts) => {
     const old = store.get('jobs', id);
     if (old && opts && opts.restore && Array.isArray(old.deducted)) {
-      store.mutate(d => old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) sp.remaining = Math.round((Number(sp.remaining) + Number(x.grams)) * 10) / 10; }), 'spools');
+      store.mutate(d => old.deducted.forEach(x => { const sp = d.spools.find(s => s.id === x.spoolId); if (sp) calc.returnGrams(sp, x.grams, old.deductedAt || old.created); }), 'spools');
     }
     if (old && opts && opts.restore && (old.deductedSupplies || []).length) store.mutate(d => calc.restoreSupplies(d, old.deductedSupplies), 'supplies');
     return store.remove('jobs', id);
@@ -833,6 +836,7 @@ function registerIpc() {
         newId: prefix => uid(prefix || 'l')
       });
     }, 'spools');
+    if (changes && changes.jobs) store._emit('jobs');
     if (changes && changes.supplies) { store._emit('supplies'); if (changes.supplies.categories) store._emit('settings'); }
     store.save(true);
     tracker.checkLowStock();

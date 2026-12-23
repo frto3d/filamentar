@@ -1247,6 +1247,31 @@ table.list tfoot td { padding: 10px; border-top: 1px solid var(--line); }
 .sup-buys td { padding: 7px 0; border-bottom: 1px solid var(--panel-3); }
 .sup-buys .num { text-align: right; }
 .sup-buys tbody tr:last-child td { border-bottom: 0; }
+.sup-buys td { vertical-align: top; }
+.sup-buys td small { display: block; font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.sup-buys td.num { white-space: nowrap; padding-left: 8px; }
+.sup-buys .act { width: 60px; padding: 2px 0; text-align: right; white-space: nowrap; }
+.sup-buys .act .btn { width: 28px; height: 30px; min-height: 0; padding: 0; color: var(--ink-3); }
+.sup-buys .act .btn svg { width: 16px; height: 16px; }
+.sup-buys .act .btn:hover, .sup-buys .act .btn:focus-visible { color: var(--ink); }
+.sup-code { font-weight: 600; color: var(--ink-2); white-space: nowrap; }
+.sup-detail .kv dt { white-space: nowrap; }
+.sup-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.buy-form { display: flex; flex-direction: column; gap: 12px; }
+.cat-ic { flex: 0 0 40px; width: 40px; height: 40px; padding: 0; color: var(--ink-2); }
+.cat-ic svg { width: 20px; height: 20px; }
+.cat-ic[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+.ic-pal { display: grid; grid-template-columns: repeat(auto-fill, 42px); gap: 6px; padding: 10px; border-radius: 12px; background: var(--panel-2); }
+.ic-pal .btn { width: 42px; height: 42px; padding: 0; color: var(--ink-2); }
+.ic-pal .btn svg { width: 21px; height: 21px; }
+.ic-pal .btn.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.set-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.set-list li { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.set-list li:last-child { border-bottom: 0; }
+.set-list li > .grow { display: flex; flex-direction: column; min-width: 0; }
+.set-list small { font-size: 13px; color: var(--ink-3); overflow-wrap: anywhere; }
+.set-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 110px 40px; gap: 8px; align-items: center; }
 .sup-used { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
 .sup-used li { display: flex; justify-content: space-between; gap: 10px; }
 .sup-used .link { text-align: left; }

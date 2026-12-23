@@ -121,7 +121,7 @@
 
   /** Hľadanie farieb naprieč knižnicou podľa názvu, kódu, výrobcu alebo radu. */
   function search(query, custom, limit) {
-    const words = norm(query).split(/\s+/).filter(Boolean);
+    const words = M.fold(query).split(/\s+/).filter(Boolean);
     if (!words.length) return [];
     const out = [];
     const names = new Set(BUILTIN.map(b => norm(b.name)));
@@ -129,9 +129,9 @@
     for (const bn of names) {
       const brandName = (BRAND_INDEX.get(bn) || { name: (custom.find(x => norm(x.brand) === bn) || {}).brand }).name;
       for (const l of linesFor(brandName, custom)) {
-        const lineText = norm([brandName, M.productName(l.material, l.subtype), l.name].join(' '));
+        const lineText = M.fold([brandName, M.productName(l.material, l.subtype), l.name].join(' '));
         for (const c of l.colors) {
-          const text = lineText + ' ' + norm(c.name) + ' ' + norm(c.code);
+          const text = lineText + ' ' + M.fold(c.name) + ' ' + M.fold(c.code);
           if (words.every(w => text.includes(w))) {
             out.push({ line: l, color: c, exactCode: c.code && words.includes(norm(c.code)) });
             if (out.length >= (limit || 200)) return out;

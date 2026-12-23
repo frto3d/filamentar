@@ -18,10 +18,9 @@
     list() {
       const now = new Date();
       const from = this.period === 'month' ? new Date(now.getFullYear(), now.getMonth(), 1) : this.period === 'year' ? new Date(now.getFullYear(), 0, 1) : null;
-      const q = this.q.trim().toLowerCase();
       const out = FM.store.jobs().filter(j => j.status === 'quote')
         .filter(j => !from || new Date(j.date) >= from)
-        .filter(j => !q || words(j).some(x => (x || '').toLowerCase().includes(q)))
+        .filter(j => FM.models.matches(words(j), this.q))
         .map(j => ({ j, r: j.cost || FM.store.compute(j) }));
       if (this.sort === 'price') out.sort((a, b) => (b.r.priceGross || 0) - (a.r.priceGross || 0));
       else if (this.sort === 'who') out.sort((a, b) => (a.j.forWhom || '~').localeCompare(b.j.forWhom || '~', 'sk') || new Date(b.j.date) - new Date(a.j.date));

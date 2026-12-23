@@ -47,7 +47,6 @@
   /**
    * Živý odpočet: koľko gramov sa z ktorej cievky minulo v práve bežiacich tlačiach ({ id cievky: g }).
    * Počíta hlavný proces rovnako ako záznam na konci tlače; do skladu sa zapíše až po skončení.
-   * Cievky, ktorých zostatok počíta samo AMS, tu nie sú.
    */
   ui.liveUse = () => {
     const out = {};
@@ -447,8 +446,8 @@
     const search = el.querySelector('input');
     let items = [], active = 0;
     const render = () => {
-      const q = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      const match = s => { const t = [s.brand, M.productName(s.material, s.subtype), s.material, s.colorName, s.code, s.colorCode, s.location].join(' ').toLowerCase(); return q.every(w => t.includes(w)); };
+      const q = search.value.trim();
+      const match = s => M.matches([s.brand, M.productName(s.material, s.subtype), s.material, s.colorName, s.code, s.colorCode, s.location], q);
       const act = all.filter(s => s.status !== 'empty' && match(s)), empty = all.filter(s => s.status === 'empty' && match(s));
       // návrhy (napr. cievky, ktoré sedia na slot AMS) navrchu
       const sug = q.length ? [] : (wrap.dataset.suggest || '').split(',').map(id => act.find(s => s.id === id)).filter(Boolean);

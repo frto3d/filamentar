@@ -206,4 +206,72 @@ t('zmeny zo staršieho offline súboru (bez doplnkov) doplnky nemenia', () => {
   assert.strictEqual(JSON.stringify(d.supplies), before);
 });
 
-console.log(`${ok}/10 testov prešlo`);
+t('doplnky: opravený a zmazaný nákup sa prenesie, zmazaný sa starším súborom nevráti', () => {
+  const M = require('../src/shared/models.js');
+  const d = supData(), s0 = clone(MS.snapshotForOffline(d, '1')), st = offState(s0), m = st.supplies[0], buy = m.purchases[0];
+  const old = clone(MS.diffMobile(s0, offState(s0), 'x')); assert.strictEqual(old.count, 0);
+  const n0 = d.supplies[0].remaining, qty = Number(buy.qty);
+  assert.ok(!buy.at, 'nákup zo staršej verzie nemá čas zápisu, len dátum');
+  Object.assign(m, M.editPurchase(m, buy.id, { qty: qty + 7, total: 9 }, true, iso(10)));
+  const ch = clone(MS.diffMobile(s0, st, 'x'));
+  assert.deepStrictEqual(ch.supplies.changed[0].purchases.map(b => [b.id, b.qty]), [[buy.id, qty + 7]]);
+  assert.ok(MS.planChanges(d, ch).items.some(i => i.kind === 'purchase' && /opraví nákup/.test(i.detail)));
+  MS.applyChanges(d, ch, hooks()); MS.applyChanges(d, ch, hooks());
+  assert.strictEqual(d.supplies[0].remaining, n0 + 7); assert.strictEqual(d.supplies[0].purchases.length, 1);
+  assert.ok(Math.abs(d.supplies[0].unitPrice - 9 / (qty + 7)) < 1e-9);
+  // v offline súbore sa nákup zmaže
+  Object.assign(m, M.removePurchase(m, buy.id, iso(8)));
+  const ch2 = clone(MS.diffMobile(s0, st, 'x'));
+  assert.deepStrictEqual(ch2.supplies.changed[0].removedPurchases, [buy.id]);
+  MS.applyChanges(d, ch2, hooks());
+  assert.strictEqual(d.supplies[0].purchases.length, 0); assert.strictEqual(d.supplies[0].remaining, Math.max(0, n0 - qty));
+  // starší súbor s opraveným nákupom ho nevráti
+  MS.applyChanges(d, ch, hooks()); assert.strictEqual(d.supplies[0].purchases.length, 0); assert.strictEqual(d.supplies[0].remaining, Math.max(0, n0 - qty));
+  // po ručnom spočítaní stavu úprava staršieho nákupu stav nemení
+  const c = { id: 'x', remaining: 12, remainingAt: iso(20), unitPrice: 1, purchases: [{ id: 'a', at: iso(60), date: iso(60), qty: 10, total: 10 }] };
+  assert.strictEqual(M.editPurchase(c, 'a', { qty: 50 }, false).remaining, undefined);
+  assert.strictEqual(M.removePurchase(c, 'a').remaining, undefined);
+});
+
+t('doplnky: kód z poznámky do vlastného políčka, aj zo staršieho súboru zmien; ikony kategórií', () => {
+  const M = require('../src/shared/models.js');
+  const d = supData(); d.settings.supplyIcons = { Magnety: 'star' };
+  const s0 = clone(MS.snapshotForOffline(d, '1')), st = offState(s0);
+  const note = 'Kód CA001 (balenie 20 ks za 2,06 €). CyberBrick ZK004, diel č. 22';
+  st.supplies.push({ id: 'o-9', name: 'Magnet', variant: '4 × 2 mm', category: 'Magnety', unit: 'ks', remaining: 20, unitPrice: 0.103, note, purchases: [], created: iso(9), editedAt: iso(9), priceAt: iso(9) });
+  st.supplyIcons = { Magnety: 'magnet' };
+  const ch = clone(MS.diffMobile(s0, st, 'x'));
+  MS.applyChanges(d, ch, hooks());
+  const m = d.supplies.find(x => x.variant === '4 × 2 mm');
+  assert.deepStrictEqual([m.code, m.packQty, m.note], ['CA001', 20, 'CyberBrick ZK004, diel č. 22']);
+  assert.deepStrictEqual(d.settings.supplyIcons, { Magnety: 'magnet' });
+  assert.strictEqual(MS.planChanges(d, ch).active, 0, 'ten istý súbor už nič nemení');
+  const own = { note: 'Kód od dverí 1234' }; assert.strictEqual(M.liftSupplyCode(own), false); assert.strictEqual(own.note, 'Kód od dverí 1234');
+  assert.ok(M.matches(['Batéria Li-ion', '7,4 V'], 'bateria 7.4') && M.matches(['Magnet', '6 × 3 mm'], '6x3') && !M.matches(['Magnet'], 'lepidlo') && M.matches(['čokoľvek'], ''));
+});
+
+t('odhady z offline súboru: pridajú sa raz, dočasné id sa nahradia, zmena vo Filamentári má prednosť', () => {
+  const d = Object.assign(supData(), { jobs: [] }), s0 = clone(MS.snapshotForOffline(d, '1')), st = offState(s0);
+  assert.ok(!('jobs' in s0), 'zoznam odhadov z počítača v offline súbore nie je');
+  st.supplies.push({ id: 'o-1', name: 'LED', category: 'Svetlá', unit: 'ks', remaining: 2, unitPrice: 1, purchases: [], created: iso(9), editedAt: iso(9), priceAt: iso(9) });
+  st.jobs = [{ id: 'o-q1', name: 'Lampa', status: 'quote', forWhom: 'Zuzana', created: iso(8), updated: iso(8), cost: { priceGross: 12.5 }, deducted: [{ spoolId: 's1', grams: 5 }],
+    items: [{ name: 'A', filaments: [{ spoolId: 's1', grams: 5 }], extras: [{ supplyId: 'o-1', qty: 2 }] }, { name: 'B', filaments: [], extras: [] }], sharedExtras: [{ supplyId: 'o-1', qty: 1 }] },
+  { id: 'o-q2', name: 'Vytlačené', status: 'done' }];
+  const ch = clone(MS.diffMobile(s0, st, 'x'));
+  assert.strictEqual(ch.jobs.length, 1, 'prenášajú sa len odhady');
+  assert.ok(MS.planChanges(d, ch).items.some(i => i.group === 'jobs' && i.kind === 'add' && i.detail === 'odhad, 12,50 €, Zuzana, 2 veci'));
+  MS.applyChanges(d, ch, hooks()); MS.applyChanges(d, ch, hooks());
+  assert.strictEqual(d.jobs.length, 1);
+  const j = d.jobs[0], led = d.supplies.find(x => x.name === 'LED').id;
+  assert.ok(j.id && !/^o-/.test(j.id) && !j.tmpId && j.cost.priceGross === 12.5 && j.deducted.length === 0);
+  assert.deepStrictEqual([j.items[0].extras[0].supplyId, j.sharedExtras[0].supplyId], [led, led]);
+  // novšia úprava prepíše, kým sa odhad nezmenil vo Filamentári
+  Object.assign(st.jobs[0], { forWhom: 'Peter', updated: iso(5) });
+  MS.applyChanges(d, clone(MS.diffMobile(s0, st, 'x')), hooks()); assert.strictEqual(d.jobs[0].forWhom, 'Peter'); assert.strictEqual(d.jobs[0].id, j.id);
+  Object.assign(d.jobs[0], { notes: 'moje', updated: new Date(Date.now() + 5000).toISOString() });
+  Object.assign(st.jobs[0], { forWhom: 'Jana', updated: iso(2) });
+  MS.applyChanges(d, clone(MS.diffMobile(s0, st, 'x')), hooks()); assert.strictEqual(d.jobs[0].forWhom, 'Peter');
+  d.jobs = []; MS.applyChanges(d, ch, hooks()); assert.strictEqual(d.jobs.length, 0, 'zmazaný odhad sa nevráti');
+});
+
+console.log(`${ok}/13 testov prešlo`);

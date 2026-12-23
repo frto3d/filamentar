@@ -12,13 +12,17 @@
  *
  * Sklad doplnkov má tri samostatné časy: „editedAt“ (názov, kategória, hranica…), „priceAt“ (cena za jednotku)
  * a „remainingAt“ (Opraviť stav). Pri zlúčení platí novšia hodnota. Nákupy sa spoznajú podľa id a k stavu sa
- * pripočítajú, takže sa nestratí ani nákup z iného počítača, ani odpočet z tlačí vo Filamentári.
+ * pripočítajú, takže sa nestratí ani nákup z iného počítača, ani odpočet z tlačí vo Filamentári. Opravený nákup
+ * má čas „editedAt“, zmazaný ostane v zozname „removedPurchases“, aby ho nevrátil starší súbor zmien.
+ *
+ * Odhady uložené v offline sklade sa vo Filamentári objavia v Zozname 3D návrhov. Neskoršia úprava v offline sklade
+ * prepíše odhad, len keď sa medzitým nezmenil vo Filamentári.
  */
 (function (root, factory) {
-  const mod = factory();
+  const mod = factory(typeof module === 'object' && module.exports ? require('./models') : root.FM.models);
   if (typeof module === 'object' && module.exports) module.exports = mod;
   else { root.FM = root.FM || {}; root.FM.mobileSync = mod; }
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (models) {
   const SNAPSHOT_KIND = 'filamentar-sklad';
   const CHANGES_KIND = 'filamentar-zmeny';
   // polia cievky, ktoré sa v mobile dajú meniť (zostatok sa rieši zvlášť)
@@ -55,12 +59,12 @@
   // z tlačiarní len to, čo treba na výpočet ceny – bez IP adresy, prístupového kódu, sériového čísla a zásuvky
   const PRINTER_FIELDS = ['id', 'order', 'name', 'model', 'amsType', 'amsCount', 'purchasePrice', 'upgradesPrice', 'lifetimeHours', 'hoursOffset', 'maintenancePerHour', 'powerOverride'];
   // nastavenia pre kalkulačku a sklad – bez ciest k súborom v počítači
-  const SETTINGS_FIELDS = ['currency', 'theme', 'tariff', 'laborRate', 'markupPct', 'failurePct', 'vatEnabled', 'vatPct', 'platformFeePct', 'roundPriceTo', 'lowStockDefault', 'materials', 'supplyCategories'];
+  const SETTINGS_FIELDS = ['currency', 'theme', 'tariff', 'laborRate', 'markupPct', 'failurePct', 'vatEnabled', 'vatPct', 'platformFeePct', 'roundPriceTo', 'lowStockDefault', 'materials', 'supplyCategories', 'supplyIcons', 'supplySets', 'estimateAuthor'];
 
   // polia doplnku: opis (editedAt), cena (priceAt), stav (remainingAt) a nákupy
-  const SUP_INFO = ['name', 'variant', 'category', 'unit', 'minQty', 'shop', 'note'];
+  const SUP_INFO = ['name', 'variant', 'code', 'category', 'unit', 'packQty', 'minQty', 'shop', 'note'];
   const SUP_PRICE = ['unitPrice', 'priceFromBuy'];
-  const SUPPLY_FIELDS = ['id', 'remaining', 'purchases', 'created', 'updated', 'editedAt', 'priceAt', 'remainingAt'].concat(SUP_INFO, SUP_PRICE);
+  const SUPPLY_FIELDS = ['id', 'remaining', 'purchases', 'removedPurchases', 'created', 'updated', 'editedAt', 'priceAt', 'remainingAt'].concat(SUP_INFO, SUP_PRICE);
 
   /** Dáta pre samostatný offline súbor: sklad filamentov aj doplnkov, knižnica, tlačiarne pre kalkulačku a ceny. */
   function snapshotForOffline(data, appVersion) {
@@ -116,7 +120,10 @@
     (state.library || []).forEach(x => { if (baseLib.get(x.id) !== JSON.stringify(x)) out.library.push(x); });
     if (state.supplies) out.supplies = diffSupplies(base, state, now);
     const sup = out.supplies;
-    out.count = out.added.length + out.changed.length + out.deleted.length + out.library.length
+    // odhady vznikajú len v offline sklade (zo zoznamu vo Filamentári sa doň nič nekopíruje)
+    const jobs = (state.jobs || []).filter(j => j && j.id && j.status === 'quote').map(j => Object.assign({}, j, { id: undefined, tmpId: j.id, editedAt: j.updated || j.created || now }));
+    if (jobs.length) out.jobs = jobs;
+    out.count = out.added.length + out.changed.length + out.deleted.length + out.library.length + jobs.length
       + (sup ? sup.added.length + sup.changed.length + sup.deleted.length + (sup.categories ? 1 : 0) : 0);
     return out;
   }
@@ -141,7 +148,7 @@
       cur.add(s.id);
       const b = was.get(s.id);
       if (!b) {
-        out.added.push(Object.assign(pick(s, SUP_INFO.concat(SUP_PRICE)), { tmpId: s.id, remaining: round3(s.remaining), purchases: s.purchases || [], stock: countedStock(s),
+        out.added.push(Object.assign(pick(s, SUP_INFO.concat(SUP_PRICE)), { tmpId: s.id, remaining: round3(s.remaining), purchases: s.purchases || [], removedPurchases: s.removedPurchases || [], stock: countedStock(s),
           editedAt: s.editedAt || s.created || now, priceAt: s.priceAt || s.created || now }));
         return;
       }
@@ -150,18 +157,26 @@
       const info = diff(SUP_INFO), price = diff(['unitPrice']);
       if (info) { ch.fields = info; ch.editedAt = s.editedAt || now; }
       if (price) { ch.price = pick(s, SUP_PRICE); ch.priceAt = s.priceAt || now; }
-      const known = new Set((b.purchases || []).map(x => x.id));
-      const buys = (s.purchases || []).filter(x => !known.has(x.id));
+      const known = new Map((b.purchases || []).map(x => [x.id, x]));
+      const buys = (s.purchases || []).filter(x => !known.has(x.id) || (x.editedAt && x.editedAt !== known.get(x.id).editedAt));
       if (buys.length) ch.purchases = buys;
+      const gone = (s.removedPurchases || []).filter(id => known.has(id));
+      if (gone.length) ch.removedPurchases = gone;
       if (s.remainingAt && s.remainingAt !== b.remainingAt) ch.stock = countedStock(s);
-      if (ch.fields || ch.price || ch.purchases || ch.stock) out.changed.push(ch);
+      if (ch.fields || ch.price || ch.purchases || ch.removedPurchases || ch.stock) out.changed.push(ch);
     });
     was.forEach((b, id) => { if (!cur.has(id)) out.deleted.push({ id, title: supplyTitle(b) }); });
     const oldCats = (base && base.settings && base.settings.supplyCategories) || [];
+    const c = { added: [], removed: [] };
     if (state.supplyCategories && !same(state.supplyCategories, oldCats)) {
-      const c = { added: state.supplyCategories.filter(x => !oldCats.includes(x)), removed: oldCats.filter(x => !state.supplyCategories.includes(x)) };
-      if (c.added.length || c.removed.length) out.categories = c;
+      c.added = state.supplyCategories.filter(x => !oldCats.includes(x)); c.removed = oldCats.filter(x => !state.supplyCategories.includes(x));
     }
+    if (state.supplyIcons) {
+      const was = (base && base.settings && base.settings.supplyIcons) || {}, icons = {};
+      Object.keys(state.supplyIcons).forEach(k => { if (state.supplyIcons[k] !== was[k]) icons[k] = state.supplyIcons[k]; });
+      if (Object.keys(icons).length) c.icons = icons;
+    }
+    if (c.added.length || c.removed.length || c.icons) out.categories = c;
     return out;
   }
 
@@ -178,37 +193,49 @@
 
   /**
    * Čo sa s doplnkom stane po zlúčení. Nič nemení – náhľad aj zápis vychádzajú z toho istého výpočtu.
-   * @returns { set, purchases, from, to, stock, used, stale } set = polia na zápis, stale = čo je vo Filamentári novšie
+   * @returns { set, purchases, edited, removed, next, from, to, stock, used, stale } set = polia na zápis, next = nákupy po zlúčení, stale = čo je vo Filamentári novšie
    */
   function mergeSupply(data, s, ch) {
-    const m = { set: {}, purchases: [], from: round3(s.remaining), to: round3(s.remaining), stock: null, used: 0, stale: [] };
+    const m = { set: {}, purchases: [], edited: [], removed: [], next: [], from: round3(s.remaining), to: round3(s.remaining), stock: null, used: 0, stale: [] };
     if (ch.fields) {
-      const f = Object.keys(ch.fields).filter(k => SUP_INFO.includes(k) && !same(ch.fields[k], s[k]));
+      const src = Object.assign({}, ch.fields);
+      models.liftSupplyCode(src); // staršie súbory majú kód v poznámke
+      const f = Object.keys(src).filter(k => SUP_INFO.includes(k) && !same(src[k], s[k]));
       if (f.length && time(s.editedAt) >= time(ch.editedAt)) m.stale.push('údaje');
-      else if (f.length) { f.forEach(k => { m.set[k] = ch.fields[k]; }); m.set.editedAt = ch.editedAt; }
+      else if (f.length) { f.forEach(k => { m.set[k] = src[k]; }); m.set.editedAt = ch.editedAt; }
     }
     if (ch.price && !same(ch.price.unitPrice, s.unitPrice)) {
       if (time(s.priceAt) >= time(ch.priceAt)) m.stale.push('cena');
       else Object.assign(m.set, pick(ch.price, SUP_PRICE), { priceAt: ch.priceAt });
     }
-    const have = new Set((s.purchases || []).map(x => x.id));
-    m.purchases = (ch.purchases || []).filter(x => x && !have.has(x.id));
+    const have = new Map((s.purchases || []).map(x => [x.id, x])), gone = new Set(s.removedPurchases || []);
+    (ch.purchases || []).forEach(x => {
+      if (!x || !x.id || gone.has(x.id)) return; // vo Filamentári zmazaný nákup starší súbor nevráti
+      const o = have.get(x.id);
+      if (!o) m.purchases.push(x);
+      else if (time(x.editedAt) > time(o.editedAt)) m.edited.push({ from: o, to: x });
+    });
+    m.removed = (ch.removedPurchases || []).filter(id => have.has(id)).map(id => have.get(id));
+    const out = new Set(m.removed.map(x => x.id)), changed = new Map(m.edited.map(x => [x.to.id, x.to]));
+    m.next = m.purchases.concat((s.purchases || []).filter(x => !out.has(x.id)).map(x => changed.get(x.id) || x));
     if (ch.stock && time(s.remainingAt) < time(ch.stock.at)) {
       // spočítaný stav platí v čase „at“: potom sa odpočítajú tlače a pripočítajú neskoršie nákupy
-      const later = (s.purchases || []).concat(m.purchases).filter(x => time(x.at) > time(ch.stock.at));
+      const later = m.next.filter(x => time(x.at) > time(ch.stock.at));
       m.used = suppliesUsedAfter(data, s.id, ch.stock.at);
       m.stock = ch.stock;
       m.set.remainingAt = ch.stock.at;
       m.to = Math.max(0, round3(ch.stock.remaining - m.used + sumQty(later)));
     } else {
       if (ch.stock && !(time(s.remainingAt) === time(ch.stock.at))) m.stale.push('stav');
-      m.to = round3(m.from + sumQty(m.purchases));
+      const counts = x => models.purchaseCounts(s, x);
+      const fix = m.edited.filter(x => counts(x.from)).reduce((a, x) => a + (Number(x.to.qty) || 0) - (Number(x.from.qty) || 0), 0) - sumQty(m.removed.filter(counts));
+      m.to = Math.max(0, round3(m.from + sumQty(m.purchases) + fix));
     }
-    m.active = Object.keys(m.set).length > 0 || m.purchases.length > 0;
+    m.active = Object.keys(m.set).length > 0 || m.purchases.length > 0 || m.edited.length > 0 || m.removed.length > 0;
     return m;
   }
   /** Nový doplnok, ktorý už bol raz načítaný, sa ďalej zlučuje ako zmena. */
-  const addedAsChange = a => ({ fields: pick(a, SUP_INFO), editedAt: a.editedAt, price: pick(a, SUP_PRICE), priceAt: a.priceAt, purchases: a.purchases, stock: a.stock });
+  const addedAsChange = a => ({ fields: pick(a, SUP_INFO), editedAt: a.editedAt, price: pick(a, SUP_PRICE), priceAt: a.priceAt, purchases: a.purchases, removedPurchases: a.removedPurchases, stock: a.stock });
 
   const UNIT = { bal: 'bal.' };
   const curSign = data => { const c = (data.settings || {}).currency || 'EUR'; return { EUR: '€', CZK: 'Kč' }[c] || c; };
@@ -230,6 +257,10 @@
         const total = m.purchases.reduce((a, b) => a + (Number(b.total) || 0), 0);
         push({ kind: 'purchase', label, detail: `${m.purchases.length > 1 ? m.purchases.length + ' nákupy spolu ' : ''}${qtyText(sumQty(m.purchases), unit)}${total > 0 ? ` za ${total.toFixed(2).replace('.', ',')} ${curSign(data)}` : ''}${m.stock ? '' : `, na sklade ${qtyText(m.from, unit)} → ${qtyText(m.to, unit)}`}` });
       }
+      const moved = !m.stock && m.from !== m.to && !m.purchases.length ? `, na sklade ${qtyText(m.from, unit)} → ${qtyText(m.to, unit)}` : '';
+      const buyText = b => `${qtyText(b.qty, unit)}${Number(b.total) > 0 ? ` za ${Number(b.total).toFixed(2).replace('.', ',')} ${curSign(data)}` : ''}`;
+      m.edited.forEach((x, i) => push({ kind: 'purchase', label, detail: `opraví nákup: ${buyText(x.from)} → ${buyText(x.to)}${i === 0 ? moved : ''}` }));
+      m.removed.forEach((x, i) => push({ kind: 'purchase', label, detail: `zmaže nákup: ${buyText(x)}${i === 0 && !m.edited.length ? moved : ''}` }));
       if (m.stock) {
         const more = round3(m.to - Math.max(0, m.stock.remaining - m.used));
         const why = [m.used ? `mínus ${qtyText(m.used, unit)} z tlačí potom` : '', more > 0 ? `plus ${qtyText(more, unit)} z nákupov potom` : ''].filter(Boolean).join(', ');
@@ -255,7 +286,7 @@
     });
     if (sup.categories) {
       const c = nextCategories(data, sup.categories);
-      if (c.added.length || c.removed.length) push({ kind: 'category', label: 'Kategórie doplnkov', detail: [c.added.length ? 'pridá ' + c.added.join(', ') : '', c.removed.length ? 'odstráni ' + c.removed.join(', ') : ''].filter(Boolean).join('; ') });
+      if (c.active) push({ kind: 'category', label: 'Kategórie doplnkov', detail: [c.added.length ? 'pridá ' + c.added.join(', ') : '', c.removed.length ? 'odstráni ' + c.removed.join(', ') : '', c.icons ? 'zmení ikonu: ' + Object.keys(c.icons).join(', ') : ''].filter(Boolean).join('; ') });
     }
   }
 
@@ -263,7 +294,10 @@
     const now = ((data.settings || {}).supplyCategories || []).slice();
     const added = (c.added || []).filter(x => !now.includes(x));
     const removed = (c.removed || []).filter(x => now.includes(x) && x !== 'Iné');
-    return { added, removed, list: now.filter(x => !removed.includes(x)).concat(added) };
+    const had = (data.settings || {}).supplyIcons || {}, icons = {};
+    Object.keys(c.icons || {}).forEach(k => { if (had[k] !== c.icons[k]) icons[k] = c.icons[k]; });
+    const n = Object.keys(icons).length;
+    return { added, removed, icons: n ? icons : null, active: added.length + removed.length + n > 0, list: now.filter(x => !removed.includes(x)).concat(added) };
   }
 
   function applySupplies(data, changes, hooks) {
@@ -277,7 +311,8 @@
       const m = mergeSupply(data, s, ch);
       if (!m.active) return;
       Object.assign(s, m.set);
-      if (m.purchases.length) s.purchases = m.purchases.concat(s.purchases || []);
+      if (m.purchases.length || m.edited.length || m.removed.length) s.purchases = m.next;
+      if (m.removed.length) s.removedPurchases = (s.removedPurchases || []).concat(m.removed.map(x => x.id)).slice(-200);
       s.remaining = m.to;
       s.updated = now; n++;
     };
@@ -285,6 +320,8 @@
       if (map[a.tmpId]) { const known = byId(map[a.tmpId]); if (known) change(known, addedAsChange(a)); return; }
       const s = Object.assign(pick(a, SUP_INFO.concat(SUP_PRICE)), { id: hooks.newId ? hooks.newId('d') : 'd' + rid(), created: now, updated: now, remaining: round3(a.remaining),
         purchases: (a.purchases || []).slice(), editedAt: a.editedAt, priceAt: a.priceAt });
+      if ((a.removedPurchases || []).length) s.removedPurchases = a.removedPurchases.slice(-200);
+      models.liftSupplyCode(s);
       if (a.stock) s.remainingAt = a.stock.at;
       data.supplies.push(s); map[a.tmpId] = s.id; n++;
     });
@@ -292,8 +329,53 @@
     (sup.deleted || []).forEach(d => { const i = data.supplies.findIndex(s => s.id === d.id); if (i >= 0) { data.supplies.splice(i, 1); n++; } });
     if (sup.categories) {
       const c = nextCategories(data, sup.categories);
-      if (c.added.length || c.removed.length) { data.settings = Object.assign({}, data.settings, { supplyCategories: c.list }); n++; }
+      if (c.active) {
+        data.settings = Object.assign({}, data.settings, { supplyCategories: c.list }, c.icons ? { supplyIcons: Object.assign({}, data.settings.supplyIcons, c.icons) } : {});
+        n++;
+      }
     }
+    return n;
+  }
+
+  // ---------- Odhady z offline skladu ----------
+  /** Odhad so skutočnými id cievok a doplnkov namiesto dočasných z offline skladu. Cena ostáva, ako bola v offline súbore. */
+  function realIds(job, map) {
+    const fix = (o, k) => { if (o && o[k] && map[o[k]]) o[k] = map[o[k]]; };
+    const one = j => { (j.filaments || []).forEach(f => fix(f, 'spoolId')); (j.extras || []).forEach(e => fix(e, 'supplyId')); };
+    one(job); (job.items || []).forEach(one); (job.sharedExtras || []).forEach(e => fix(e, 'supplyId'));
+    return job;
+  }
+  /** Čo s odhadom: 'add' (nový), 'edit' (novšia úprava z offline skladu), alebo dôvod, prečo ostáva bez zmeny. */
+  function quoteState(data, j) {
+    const id = ((data.meta || {}).mobileMap || {})[j.tmpId];
+    if (!id) return { kind: 'add' };
+    const cur = (data.jobs || []).find(x => x.id === id);
+    if (!cur) return { kind: 'skip', why: 'načítaný už skôr, vo Filamentári je zmazaný' };
+    if (!(time(j.editedAt) > time(cur.offlineAt))) return { kind: 'skip', why: 'už načítaný', cur };
+    if (cur.status !== 'quote' || time(cur.updated) > time(cur.importedAt) + 1000) return { kind: 'skip', why: 'vo Filamentári si ho medzitým zmenil', cur };
+    return { kind: 'edit', cur };
+  }
+  function planJobs(data, changes, items) {
+    (changes.jobs || []).forEach(j => {
+      const q = quoteState(data, j), price = j.cost && Number(j.cost.priceGross);
+      const about = ['odhad', price > 0 ? `${price.toFixed(2).replace('.', ',')} ${curSign(data)}` : '', j.forWhom || '', (j.items || []).length > 1 ? `${j.items.length} ${j.items.length < 5 ? 'veci' : 'vecí'}` : ''].filter(Boolean).join(', ');
+      items.push({ group: 'jobs', kind: q.kind, code: '', label: j.name || 'Bez názvu', detail: q.kind === 'add' ? about : q.kind === 'edit' ? 'novšia úprava: ' + about : q.why });
+    });
+  }
+  function applyJobs(data, changes, hooks) {
+    data.jobs = data.jobs || [];
+    const map = data.meta.mobileMap, now = new Date().toISOString();
+    let n = 0;
+    (changes.jobs || []).forEach(src => {
+      const q = quoteState(data, src);
+      if (q.kind === 'skip') return;
+      const j = realIds(JSON.parse(JSON.stringify(src)), map);
+      delete j.tmpId; delete j.editedAt; delete j.id;
+      const id = q.cur ? q.cur.id : (hooks.newId ? hooks.newId('j') : 'j' + rid());
+      Object.assign(j, { id, status: 'quote', deducted: [], deductedSupplies: [], needsReview: false, created: (q.cur && q.cur.created) || src.created || now, updated: now, importedAt: now, offlineAt: src.editedAt });
+      if (q.cur) data.jobs[data.jobs.indexOf(q.cur)] = j; else data.jobs.push(j);
+      map[src.tmpId] = id; n++;
+    });
     return n;
   }
 
@@ -354,6 +436,7 @@
     });
     (changes.library || []).forEach(x => items.push({ kind: 'library', code: '', label: [x.brand, x.material, x.subtype].filter(Boolean).join(' '), detail: `${(x.colors || []).length} ${(x.colors || []).length === 1 ? 'farba' : 'farieb'} do tvojej knižnice` }));
     planSupplies(data, changes, items);
+    planJobs(data, changes, items);
     const already = (meta.mobileImports || []).includes(changes.id);
     const counts = {};
     items.forEach(i => { counts[i.kind] = (counts[i.kind] || 0) + 1; });
@@ -378,6 +461,7 @@
       s.remaining = Math.max(0, round1(remaining - used));
       s.remainingObservedAt = at;
       s.lastWeighed = at;
+      models.amsRebase(s);
       if (s.remaining > 0 && s.status === 'empty') s.status = 'active';
       return true;
     };
@@ -411,6 +495,7 @@
       } else { data.library.push(Object.assign({}, x, { id: hooks.newId ? hooks.newId() : 'l' + rid(), created: now, updated: now })); applied++; }
     });
     applied += applySupplies(data, changes, hooks);
+    applied += applyJobs(data, changes, hooks);
     meta.mobileImports = (meta.mobileImports || []).filter(id => id !== changes.id).concat([changes.id]).slice(-50);
     return { applied, plan };
   }
@@ -418,7 +503,7 @@
   const LABELS = { brand: 'výrobcu', material: 'materiál', subtype: 'variant', colorName: 'názov farby', colorHex: 'odtieň', colorCode: 'kód farby', colors: 'farby',
     netWeight: 'hmotnosť', tareWeight: 'prázdnu cievku', price: 'cenu', purchaseDate: 'dátum nákupu', shop: 'obchod', shopUrl: 'odkaz', location: 'umiestnenie',
     lowThreshold: 'hranicu upozornenia', diameter: 'priemer', status: 'stav', notes: 'poznámku', noRebuy: 'nekupovať znova' };
-  const SUP_LABELS = { name: 'názov', variant: 'veľkosť', category: 'kategóriu', unit: 'jednotku', minQty: 'hranicu upozornenia', shop: 'obchod', note: 'poznámku', unitPrice: 'cenu za jednotku' };
+  const SUP_LABELS = { name: 'názov', variant: 'veľkosť', code: 'kód', packQty: 'kusy v balení', category: 'kategóriu', unit: 'jednotku', minQty: 'hranicu upozornenia', shop: 'obchod', note: 'poznámku', unitPrice: 'cenu za jednotku' };
   function fieldLabel(k) { return LABELS[k] || k; }
 
   return { SNAPSHOT_KIND, CHANGES_KIND, FIELDS, PRINTER_FIELDS, snapshotForMobile, snapshotForOffline, normalizeSnapshot, diffMobile, planChanges, applyChanges, consumedAfter, fieldLabel };

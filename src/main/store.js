@@ -71,6 +71,13 @@ class Store {
       const m = /^AMS 3([34])·(\d)$/.exec(s.location || '');
       if (m) s.location = models.slotLabel(Number(m[1]) + 29, Number(m[2]) - 1);
     });
+    // od 1.24 gramy odpočítava vždy Filamentár: cievky, z ktorých už odpočítaval, neprepíše prvý údaj z AMS
+    if (!d.meta.gramsV124) {
+      const own = new Set((d.jobs || []).flatMap(j => (Array.isArray(j.deducted) ? j.deducted : []).map(x => x.spoolId)));
+      d.spools.forEach(s => { if (own.has(s.id)) s.ownRemaining = true; });
+      d.meta.gramsV124 = true;
+    }
+    d.supplies.forEach(models.liftSupplyCode); // kód a veľkosť balenia z poznámky do vlastných políčok
     return d;
   }
 

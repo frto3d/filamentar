@@ -418,16 +418,22 @@
     };
   }
 
+  /** Vráti gramy cievke (zmazaný, upravený alebo presunutý záznam). when = kedy sa odpočítali. */
+  function returnGrams(sp, g, when) {
+    if (models.amsCovers(sp, when)) return; // zostatok medzitým opravilo AMS – omyl v ňom už nie je
+    sp.remaining = Math.round((num(sp.remaining) + num(g)) * 10) / 10;
+    if (sp.status === 'empty' && sp.remaining > 0) sp.status = 'active';
+  }
+
   /**
    * Presun spotreby zo zle priradenej cievky na správnu (alebo na žiadnu, keď toId chýba).
-   * V zvolených záznamoch zmení cievku, gramy vráti pôvodnej cievke a odpočíta správnej
-   * (cievke, ktorá berie zostatok z AMS, sa neodpočítava) a prepočíta náklady. Mení d na mieste.
+   * V zvolených záznamoch zmení cievku, gramy vráti pôvodnej cievke a odpočíta správnej a prepočíta náklady.
+   * Keď sa zostatok po tej tlači už opravil podľa AMS, je v ňom spotreba započítaná a nemení sa. Mení d na mieste.
    */
   function moveSpoolUsage(d, fromId, toId, jobIds) {
     const r1 = v => Math.round(v * 10) / 10;
     const from = d.spools.find(s => s.id === fromId) || null;
     const to = toId ? d.spools.find(s => s.id === toId) || null : null;
-    const toSynced = !!(to && to.rfid && to.syncRemain !== false);
     let grams = 0, jobs = 0;
     d.jobs.filter(j => jobIds.includes(j.id)).forEach(j => {
       let hit = false;
@@ -437,9 +443,11 @@
         if (x.spoolId !== fromId) { nd.push(x); return; }
         hit = true;
         const g = num(x.grams);
-        if (from) { from.remaining = r1(num(from.remaining) + g); if (from.status === 'empty' && from.remaining > 0) from.status = 'active'; }
+        if (from) returnGrams(from, g, j.deductedAt || j.finishedAt || j.date);
         grams += g;
-        if (to && !toSynced) { to.remaining = Math.max(0, r1(num(to.remaining) - g)); nd.push({ spoolId: to.id, grams: g }); }
+        if (!to) return;
+        if (!models.amsCovers(to, j.startAt || j.date)) to.remaining = Math.max(0, r1(num(to.remaining) - g));
+        nd.push({ spoolId: to.id, grams: g });
       });
       if (!hit) return;
       j.deducted = nd;
@@ -494,5 +502,5 @@
     });
   }
 
-  return { computeJob, computeQuote, quoteItemJob, quoteSummary, isQuote, jobScale, extraCost, jobPieces, supplyUsage, deductSupplies, restoreSupplies, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
+  return { computeJob, computeQuote, quoteItemJob, quoteSummary, isQuote, jobScale, extraCost, jobPieces, supplyUsage, deductSupplies, restoreSupplies, printerHours, maintenancePlan, resolveSlots, moveSpoolUsage, returnGrams, sliceProgress, spoolPricePerKg, lowTariffFraction, electricityPrice, parseWindows, dryingCost, consumptionByKey, spoolKey, num, round2, ceilTo };
 });

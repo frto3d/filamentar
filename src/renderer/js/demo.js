@@ -147,7 +147,7 @@
     // živý odpočet ako v aplikácii: cievka v slote, gramy podľa priebehu
     use: simFil.map(f => {
       const sp = data.spools.find(s => s.status !== 'archived' && s.ams && s.ams.printerId === pid && String(s.ams.unit) === f.unit && String(s.ams.tray) === f.tray);
-      return { spoolId: sp ? sp.id : null, grams: Math.round(f.usedG * sim[pid].percent / 100 * 10) / 10, deduct: !!(sp && data.settings.autoDeduct && !(sp.rfid && sp.syncRemain !== false)) };
+      return { spoolId: sp ? sp.id : null, grams: Math.round(f.usedG * sim[pid].percent / 100 * 10) / 10, deduct: !!(sp && data.settings.autoDeduct) };
     })
   } : null);
 

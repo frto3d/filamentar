@@ -253,6 +253,8 @@
     roundPriceTo: 0.10,
     estimateAuthor: '',   // meno pod „Pripravil“ na odhade ceny (nepovinné)
     supplyCategories: ['Magnety', 'Lepidlá', 'Svetlá', 'Kabeláž', 'Skrutky a vložky', 'Balenie', 'Iné'],
+    supplyIcons: {},   // vlastná ikona kategórie: { názov: kľúč ikony }
+    supplySets: [],    // zostavy doplnkov do kalkulačky: [{ id, name, items: [{ supplyId, qty, per }] }]
     lowStockDefault: 200,
     autoDeduct: true,
     autoJobPrepMin: 0,
@@ -363,10 +365,90 @@
   /** Doplnok dochádza: zostatok pod nastavenou hranicou. */
   const supplyLow = s => !!s && !s.archived && Number(s.minQty) > 0 && Number(s.remaining) < Number(s.minQty);
 
+  // ---------- Hľadanie ----------
+  /** Text na porovnanie: malé písmená, bez dĺžňov a mäkčeňov, „×“ ako x, desatinná čiarka ako bodka. */
+  const fold = t => String(t === undefined || t === null ? '' : t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/×/g, 'x').replace(/(\d),(?=\d)/g, '$1.');
+  const tight = t => t.replace(/\s*x\s*/g, 'x'); // „6x3“ nájde aj „6 × 3“
+  /** Sedí každé slovo hľadania? parts = texty, v ktorých sa hľadá. Prázdne hľadanie sedí vždy. */
+  function matches(parts, query) {
+    const words = fold(query).split(/\s+/).filter(Boolean);
+    if (!words.length) return true;
+    const h = fold([].concat(parts).filter(v => v !== undefined && v !== null && v !== '').join(' ')), ht = tight(h);
+    return words.every(w => h.includes(w) || ht.includes(tight(w)));
+  }
+
+  // ---------- Kódy a nákupy doplnkov ----------
+  const num3 = v => Math.round((Number(v) || 0) * 1000) / 1000;
+  const at = v => (v ? new Date(v).getTime() : 0) || 0;
+  /** Poznámka „Kód CA001 (balenie 20 ks za 2,06 €). …“ – kód a veľkosť balenia majú vlastné políčka. Zmení s, vráti true. */
+  const CODE_NOTE = /^Kód ([A-Z]{1,4}\d{2,5}) \(balenie (\d+(?:,\d+)?)[^)]*\)\.\s*/;
+  function liftSupplyCode(s) {
+    const m = s && !s.code && typeof s.note === 'string' ? CODE_NOTE.exec(s.note) : null;
+    if (!m) return false;
+    s.code = m[1];
+    if (!(Number(s.packQty) > 0)) s.packQty = Number(m[2].replace(',', '.'));
+    s.note = s.note.slice(m[0].length);
+    return true;
+  }
+  /** Posledný nákup podľa dátumu, pri rovnakom dni ten neskôr zapísaný. */
+  const lastPurchase = list => (list || []).slice().sort((a, b) => at(b.date) - at(a.date) || at(b.at) - at(a.at))[0] || null;
+  /** Nákup mení stav, len keď je zapísaný po poslednom spočítaní („Opraviť stav“) – spočítaný stav už obsahuje všetko predtým. */
+  const purchaseCounts = (s, b) => !at(s.remainingAt) || at(b.at || b.date) > at(s.remainingAt);
+  /** Úprava nákupu: polia doplnku na uloženie. usePrice = cenu z nákupu použiť v kalkulácii. */
+  function editPurchase(s, id, next, usePrice, now) {
+    const old = (s.purchases || []).find(b => b.id === id);
+    if (!old) return null;
+    now = now || new Date().toISOString();
+    const b = Object.assign({}, old, next, { id, at: old.at, editedAt: now });
+    const out = { id: s.id, purchases: s.purchases.map(x => (x.id === id ? b : x)) };
+    if (purchaseCounts(s, old)) out.remaining = Math.max(0, num3(Number(s.remaining) + (Number(b.qty) || 0) - (Number(old.qty) || 0)));
+    if (usePrice && Number(b.qty) > 0 && Number(b.total) > 0) Object.assign(out, { unitPrice: b.total / b.qty, priceFromBuy: true, priceAt: now });
+    return out;
+  }
+  /** Zmazanie nákupu. Id ostane zapísané, aby ho nevrátil starší súbor zmien z offline skladu. */
+  function removePurchase(s, id, now) {
+    const old = (s.purchases || []).find(b => b.id === id);
+    if (!old) return null;
+    now = now || new Date().toISOString();
+    const rest = s.purchases.filter(b => b.id !== id);
+    const out = { id: s.id, purchases: rest, removedPurchases: (s.removedPurchases || []).filter(x => x !== id).concat(id).slice(-200) };
+    if (purchaseCounts(s, old)) out.remaining = Math.max(0, num3(Number(s.remaining) - (Number(old.qty) || 0)));
+    // cena bola z tohto nákupu: vráti sa cena z predchádzajúceho, bez nákupov ostane doterajšia
+    if (s.priceFromBuy !== false && (lastPurchase(s.purchases) || {}).id === id) {
+      const prev = lastPurchase(rest.filter(b => Number(b.qty) > 0 && Number(b.total) > 0));
+      Object.assign(out, prev ? { unitPrice: prev.total / prev.qty, priceFromBuy: true } : { priceFromBuy: false }, { priceAt: now });
+    }
+    return out;
+  }
+
+  // ---------- Zostatok originálnej cievky podľa AMS ----------
+  /*
+   * AMS hlási zostatok v celých percentách (pri 1 kg po 10 g). Gramy preto počíta Filamentár z tlačí a údaj z AMS
+   * slúži na kontrolu: spool.amsRef = { pct, g } je bod, v ktorom platilo „AMS hlási pct, na cievke je g gramov“,
+   * spool.amsPct posledný spracovaný údaj, spool.amsAt čas, keď sa zostatok naposledy opravil podľa AMS,
+   * spool.ownRemaining = zostatok pozná Filamentár (z tlačí alebo váženia) skôr, než sa AMS prvý raz ozvalo.
+   */
+  const amsTracked = s => !!(s && s.rfid && s.syncRemain !== false);
+  /** Koľko má na cievke byť podľa poklesu percent od posledného známeho bodu (null = nevie). */
+  function amsEstimate(s, pct) {
+    if (!s || !s.amsRef || !Number.isFinite(Number(s.amsRef.g)) || !Number.isFinite(Number(s.amsRef.pct))) return null;
+    return Math.max(0, Math.round((Number(s.amsRef.g) - (Number(s.amsRef.pct) - pct) / 100 * (Number(s.netWeight) || 1000)) * 10) / 10);
+  }
+  /** Zostatok zadal človek (váženie, úprava, import): od tejto chvíle sa údaj z AMS porovnáva s ním. */
+  function amsRebase(s) {
+    if (s && Number.isFinite(Number(s.amsPct)) && s.amsPct !== null && s.amsPct !== undefined) s.amsRef = { pct: Number(s.amsPct), g: Number(s.remaining) || 0 };
+    else if (s) { delete s.amsRef; s.ownRemaining = true; } // AMS sa ešte neozvalo: prvý údaj sa priradí k tejto hodnote
+  }
+  /** Zostatok sa po čase „when“ opravil podľa AMS, takže spotreba spred neho je v ňom už započítaná. */
+  const amsCovers = (s, when) => amsTracked(s) && at(s.amsAt) > 0 && at(s.amsAt) >= at(when);
+
   return {
     PRINTER_MODELS, AMS_TYPES, MATERIALS, SPOOL_TARES, defaultTareType, tareByKey, tareTypeOf, isBambu, slotSig, slotLabel, unitLabel, slotGlobal, slotFromGlobal, RACK_AMS, slotText, hmsInfo, colorDistance, slotMatchesSpool, colorRank, maintTasks, maintSeries, BRANDS, SUBTYPES, COLOR_PRESETS,
     DEFAULT_SETTINGS, STATE_LABELS, SPEED_LEVELS,
     modelProfile, materialTable, materialBase, printerPowerW, defaultPrinter, connectionOf, productName, spoolTitle,
-    SUPPLY_UNITS, supplyUnit, unitShort, supplyTitle, supplyLow
+    SUPPLY_UNITS, supplyUnit, unitShort, supplyTitle, supplyLow,
+    fold, matches,
+    liftSupplyCode, lastPurchase, purchaseCounts, editPurchase, removePurchase,
+    amsTracked, amsEstimate, amsRebase, amsCovers
   };
 });

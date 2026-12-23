@@ -28,12 +28,35 @@ function slotKey(unit, tray) {
   return Number.isFinite(Number(unit)) ? models.slotGlobal(unit, tray) : null;
 }
 
+const AMS_TOLERANCE_G = 10;
+
 /**
- * Zostatok cievky počíta samo AMS: originálna cievka s RFID, zostatok sa preberá z AMS a tlačiareň má
- * zapnuté „Update remaining capacity“ (inak AMS hlási stále rovnaké percentá a gramy odpočítava Filamentár).
+ * Zostatok originálnej cievky podľa AMS. Gramy odpočítava Filamentár z tlačí, percentá z AMS (presnosť 1 % = 10 g pri 1 kg)
+ * sú kontrola: zostatok sa podľa nich opraví, len keď sa rozchádzajú o viac ako 10 g – napr. keď sa tlačilo bez Filamentára.
+ *  - spracuje sa len nový údaj; keď AMS percentá nemení (nepočíta), gramy z tlačí platia ďalej,
+ *  - porovnáva sa pokles od bodu, v ktorom sa údaje naposledy zosúladili, takže odvážená hodnota sa neprepíše.
+ * @param tolerance bez automatického odpočtu 2 g – vtedy zostatok sleduje len AMS
+ * @returns true, keď sa zostatok zmenil
  */
-function amsCounts(sp, state) {
-  return !!(sp && sp.rfid && sp.syncRemain !== false && !(state && state.remainTracking === false));
+function applyAmsRemain(sp, pct, tolerance, now) {
+  if (!models.amsTracked(sp) || !(pct >= 0 && pct <= 100) || sp.amsPct === pct) return false;
+  const net = Number(sp.netWeight) || 1000;
+  const tol = Math.max(tolerance, tolerance < AMS_TOLERANCE_G ? tolerance : net / 100);
+  const cur = Number(sp.remaining) || 0;
+  sp.amsPct = pct;
+  let est = models.amsEstimate(sp, pct);
+  if (est === null) {
+    // prvý údaj: hodnota z tlačí alebo váženia má prednosť, inak platí AMS (nová cievka, prvé vloženie)
+    const raw = Math.round(pct / 100 * net), agree = Math.abs(raw - cur) <= tol;
+    est = agree || sp.ownRemaining || sp.lastWeighed ? cur : raw;
+    sp.amsRef = { pct, g: est };
+    if (agree) sp.amsAt = new Date(now || Date.now()).toISOString(); // doteraz ho správne viedlo AMS
+  }
+  if (Math.abs(est - cur) <= tol) return false;
+  sp.remaining = est;
+  sp.amsAt = new Date(now || Date.now()).toISOString();
+  if (est > 0 && sp.status === 'empty') sp.status = 'active';
+  return true;
 }
 
 function trayIndex(state) {
@@ -59,6 +82,7 @@ class JobTracker {
     this.fetchCloudInfo = deps.fetchCloudInfo || null;
     this.fetchImage = deps.fetchImage || (async () => null);
     this.last = {};
+    this.closing = new Set(); // tlačiarne, pri ktorých sa práve zapisuje koniec tlače (čaká sa na súbor alebo zásuvku)
     Object.values(this.store.data.runtime.active || {}).forEach(a => { delete a.finishing; });
   }
 
@@ -321,7 +345,7 @@ class JobTracker {
 
   /**
    * Živý odpočet: koľko sa doteraz minulo z ktorej cievky (v poradí filamentov tlače).
-   * deduct = po skončení sa odpočíta zo skladu (nie pri cievke, ktorej zostatok počíta samo AMS).
+   * deduct = po skončení sa odpočíta zo skladu.
    * Do skladu sa nezapisuje nič – to až na konci tlače.
    */
   liveUse(printer, act, state, prog) {
@@ -330,7 +354,7 @@ class JobTracker {
     const fracOf = f => { const x = prog.filaments.find(y => String(y.id) === String(f.id)); return x ? x.frac : 0; };
     return this.mapFilaments(printer, act, state, fracOf, true).map(f => {
       const sp = f.spoolId ? this.store.data.spools.find(s => s.id === f.spoolId) : null;
-      return { spoolId: f.spoolId, grams: f.grams, deduct: !!(sp && settings.autoDeduct && !amsCounts(sp, state)) };
+      return { spoolId: f.spoolId, grams: f.grams, deduct: !!(sp && settings.autoDeduct) };
     });
   }
 
@@ -339,6 +363,12 @@ class JobTracker {
     if (!act) return null;
     if (act.finishing) return null;
     act.finishing = true;
+    // kým sa gramy neodpočítajú, údaj z AMS sa neporovnáva – inak by sa tá istá spotreba započítala dvakrát
+    this.closing.add(printer.id);
+    try { return await this.writeJob(printer, state, status, act); } finally { this.closing.delete(printer.id); }
+  }
+
+  async writeJob(printer, state, status, act) {
     if (!act.slice && (!act.sliceTried || printer.connection === 'cloud')) { act.sliceTried = false; await this.loadSlice(printer, act); }
     if (this.store.data.runtime.active[printer.id] === act) delete this.store.data.runtime.active[printer.id];
     const settings = this.store.data.settings;
@@ -403,8 +433,8 @@ class JobTracker {
       filaments.forEach(f => {
         const sp = spools.find(s => s.id === f.spoolId);
         if (!sp || f.grams <= 0) return;
-        if (amsCounts(sp, state)) return; // zostatok počíta AMS (originálna cievka, zapnuté „Update remaining capacity“)
         sp.remaining = Math.max(0, Math.round((Number(sp.remaining) - f.grams) * 10) / 10);
+        sp.ownRemaining = true;
         sp.updated = new Date().toISOString();
         job.deducted.push({ spoolId: sp.id, grams: f.grams });
       });
@@ -445,7 +475,7 @@ class JobTracker {
 
   /**
    * Synchronizácia AMS → sklad:
-   *  - RFID cievka Bambu Lab sa sleduje podľa svojho kódu (aj pri presune) a preberá zostatok z AMS,
+   *  - RFID cievka Bambu Lab sa sleduje podľa svojho kódu (aj pri presune) a zostatok sa kontroluje podľa AMS (applyAmsRemain),
    *  - novú RFID cievku alebo vymenenú cievku bez RFID priradí sama, keď v sklade sedí jediná;
    *    keď sedí viac, uloží návrh do slotu (printer.amsPending) a dá vedieť,
    *  - keď sa obsah slotu zmení alebo je slot prázdny, staré priradenie zruší (nech sa z nej neodpočítava).
@@ -464,7 +494,7 @@ class JobTracker {
     const pr = this.store.data.printers.find(x => x.id === printer.id) || printer;
     const pending = Object.assign({}, pr.amsPending || {});
     const conflicts = Object.assign({}, pr.amsConflict || {});
-    let changed = false, pendingChanged = false, conflictChanged = false;
+    let changed = false, touched = false, pendingChanged = false, conflictChanged = false;
     const dropConflict = key => { if (conflicts[key]) { delete conflicts[key]; conflictChanged = true; } };
     const notes = [];
     const pname = printer.name || printer.model;
@@ -558,9 +588,14 @@ class JobTracker {
           else suggest(t, sig, list);
         }
         sp = spools.find(s => s.rfid && s.rfid === t.uid && s.status !== 'archived');
-        if (sp && sp.syncRemain !== false && t.remain >= 0 && t.remain <= 100) {
-          const g = Math.round(t.remain / 100 * (Number(sp.netWeight) || t.weight || 1000));
-          if (Math.abs(g - Number(sp.remaining)) >= 2) { sp.remaining = g; changed = true; }
+        // počas tlače percentá klesajú kvôli nej – gramy sa zapíšu až na jej konci, údaj z AMS sa porovná potom
+        const counting = this.store.data.settings.autoDeduct;
+        if (sp && !(counting && (this.active(printer.id) || this.closing.has(printer.id)))) {
+          const before = Number(sp.remaining) || 0, pct0 = sp.amsPct;
+          if (applyAmsRemain(sp, t.remain, counting ? AMS_TOLERANCE_G : 2, now)) {
+            changed = true;
+            if (counting) this.log(printer, `${label(t)}: zostatok ${sp.code || ''} opravený podľa AMS, ${Math.round(before)} g → ${Math.round(sp.remaining)} g.`);
+          } else if (sp.amsPct !== pct0) touched = true;
         }
         return;
       }
@@ -600,6 +635,7 @@ class JobTracker {
     if (pendingChanged) { pr.amsPending = pending; this.store._emit('printers'); changed = true; }
     if (conflictChanged) { pr.amsConflict = conflicts; this.store._emit('printers'); changed = true; }
     if (changed) { this.store.save(); this.store._emit('spools'); this.checkLowStock(); }
+    else if (touched) this.store.save();
     // keď tlačiareň po zmene slotu nič ďalšie nepošle (cez cloud pri nečinnosti bežné), dokončiť to aj tak
     clearTimeout(this.slotTimers.get(printer.id));
     if (recheck) this.slotTimers.set(printer.id, setTimeout(() => {
@@ -661,4 +697,4 @@ class JobTracker {
   }
 }
 
-module.exports = { JobTracker, trayIndex, colorDist, slotKey, amsCounts };
+module.exports = { JobTracker, trayIndex, colorDist, slotKey, applyAmsRemain };

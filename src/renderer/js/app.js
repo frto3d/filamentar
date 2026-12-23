@@ -6,7 +6,8 @@
   const NAV = OFFLINE ? [
     ['inventory', 'Sklad filamentov', 'spool'],
     ['supplies', 'Sklad doplnkov', 'magnet'],
-    ['calculator', 'Kalkulačka', 'calc']
+    ['calculator', 'Kalkulačka', 'calc'],
+    ['estimates', 'Zoznam 3D návrhov', 'cube']
   ] : [
     ['dashboard', 'Prehľad', 'dashboard'],
     ['calculator', 'Kalkulačka', 'calc'],
@@ -54,7 +55,7 @@
    */
   FM.go = (name, params, opts) => {
     opts = opts || {};
-    if (OFFLINE && !NAV.some(n => n[0] === name)) name = 'inventory'; // offline súbor má len sklady a kalkulačku
+    if (OFFLINE && !NAV.some(n => n[0] === name)) name = 'inventory'; // offline súbor má len sklady, kalkulačku a odhady
     const view = document.getElementById('view');
     if (current) scrollMem[current] = view.scrollTop;
     if (opts.nav) backStack.length = 0;

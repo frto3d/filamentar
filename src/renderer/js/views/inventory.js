@@ -32,11 +32,11 @@
     async mobile() {
       const m = U.modal({
         title: 'Offline súbor', wide: true,
-        body: `<p class="muted">Jeden súbor, v ktorom je sklad filamentov, sklad doplnkov, knižnica filamentov a kalkulačka ceny tlače. Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači. Funguje úplne offline: bez internetu, bez inštalácie, bez GitHubu aj bez Claude.</p>
+        body: `<p class="muted">Jeden súbor, v ktorom je sklad filamentov, sklad doplnkov, knižnica filamentov a kalkulačka ceny tlače s ukladaním odhadov. Otvoríš ho dvojklikom v prehliadači na ľubovoľnom počítači. Funguje úplne offline: bez internetu, bez inštalácie, bez GitHubu aj bez Claude.</p>
           <div class="mob-steps">
             <div class="mob-step"><b>1. Vytvor offline súbor</b><p class="muted small">V súbore budú aktuálne cievky, doplnky aj s nákupmi, tvoja knižnica, tlačiarne (len údaje pre výpočet ceny, bez IP adresy a prístupového kódu) a ceny z Nastavení.</p>
               <button class="btn" data-mob="html">${FM.icons.download}Vytvoriť offline súbor</button></div>
-            <div class="mob-step"><b>2. Importuj zmeny</b><p class="muted small">V offline súbore klikni na „Exportovať zmeny“ a súbor so zmenami načítaj tu. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň medzitým spotrebovala. Nákupy doplnkov sa pripočítajú k tomu, čo máš v sklade.</p>
+            <div class="mob-step"><b>2. Importuj zmeny</b><p class="muted small">V offline súbore klikni na „Exportovať zmeny“ a súbor so zmenami načítaj tu. Pred zápisom uvidíš, čo sa zmení. Zostatok odvážený v offline súbore sa zníži o to, čo tlačiareň medzitým spotrebovala. Nákupy doplnkov sa pripočítajú k tomu, čo máš v sklade, a uložené odhady pribudnú do Zoznamu 3D návrhov.</p>
               <button class="btn primary" data-mob="changes">${FM.icons.upload}Importovať zmeny</button></div>
           </div>`,
         actions: [{ label: 'Zavrieť' }]
@@ -66,8 +66,8 @@
       const NAME = { purchase: 'Nákup', category: 'Kategórie', add: 'Pridať', edit: 'Upraviť', remaining: 'Zostatok', delete: 'Vymazať', library: 'Knižnica', skip: 'Bez zmeny', missing: 'Chýba' };
       const item = i => `<div class="mob-item ${i.kind} ${i.conflict ? 'conflict' : ''}"><span class="badge ${i.kind === 'delete' || i.kind === 'missing' ? 'warn' : i.kind === 'skip' ? '' : 'accent'}">${FM.icons[ICON[i.kind]] || ''}${NAME[i.kind] || i.kind}</span>
         <div><b>${U.esc(i.code ? i.code + ' · ' : '')}${U.esc(i.label)}</b><div class="muted small">${U.esc(i.detail)}</div></div></div>`;
-      const sup = plan.items.filter(i => i.group === 'supplies'), fil = plan.items.filter(i => i.group !== 'supplies');
-      const rows = (fil.length ? (sup.length ? '<h3 class="mob-h">Filamenty</h3>' : '') + fil.map(item).join('') : '') + (sup.length ? '<h3 class="mob-h">Doplnky</h3>' + sup.map(item).join('') : '');
+      const parts = [['Filamenty', plan.items.filter(i => !i.group)], ['Doplnky', plan.items.filter(i => i.group === 'supplies')], ['Odhady', plan.items.filter(i => i.group === 'jobs')]].filter(x => x[1].length);
+      const rows = parts.map(([h, list]) => (parts.length > 1 || h !== 'Filamenty' ? `<h3 class="mob-h">${h}</h3>` : '') + list.map(item).join('')).join('');
       U.modal({
         title: 'Zmeny z offline súboru', wide: true,
         body: `${plan.already ? '<div class="note small">Tento súbor si už načítal. Zapíše sa len to, čo sa medzitým nezapísalo.</div>' : ''}
@@ -139,7 +139,7 @@
         if (this.filter === 'empty' && s.status !== 'empty') return false;
         if (this.filter === 'archived' && s.status !== 'archived') return false;
         if (this.mat && this.view !== 'shelf' && M.materialBase(s.material) !== this.mat) return false;
-        if (q && ![s.code, s.brand, s.material, s.subtype, s.colorName, s.colorCode, s.location, s.notes].join(' ').toLowerCase().includes(q)) return false;
+        if (!M.matches([s.code, s.brand, s.material, s.subtype, s.colorName, s.colorCode, s.location, s.notes], q)) return false;
         return true;
       });
       const sorters = {
@@ -195,6 +195,7 @@
         const s = FM.store.spool(b.dataset.id);
         if (b.dataset.spoolAct === 'weigh') this.weigh(s);
         if (b.dataset.spoolAct === 'edit') this.edit(s);
+        if (b.dataset.spoolAct === 'copy') this.edit(null, copyPreset(s));
         if (b.dataset.spoolAct === 'dry') this.dry(s);
         if (b.dataset.spoolAct === 'calc') FM.go('calculator', { spoolId: s.id });
       };
@@ -263,7 +264,7 @@
       const printers = FM.store.printers();
       const loc = s.ams ? `${FM.store.printerName(s.ams.printerId)} · ${String(s.ams.unit) === 'ext' ? 'Externá cievka' : M.slotLabel(s.ams.unit, s.ams.tray).replace('·', ', slot ')}` : '';
       U.modal({
-        title: plan ? (opts.item ? 'Upraviť plán nákupu' : 'Naplánovať nákup') : buy ? 'Kúpené – pridať do skladu' : isNew ? 'Nová cievka' : `Cievka ${s.code}`, wide: true,
+        title: plan ? (opts.item ? 'Upraviť plán nákupu' : 'Naplánovať nákup') : buy ? 'Kúpené – pridať do skladu' : preset && preset.copyOf ? `Kópia cievky ${preset.copyOf.code || ''}` : isNew ? 'Nová cievka' : `Cievka ${s.code}`, wide: true,
         body: `<div class="grid3">
             ${FM.libPicker.html(s)}
             <label class="field">Filament na cievke (nová)<div class="input-unit"><input class="input" name="netWeight" data-num value="${s.netWeight}"><span>g</span></div></label>
@@ -280,7 +281,7 @@
             <label class="field ${hp}">Stav<select class="input" name="status"><option value="active" ${s.status === 'active' ? 'selected' : ''}>Aktívna</option><option value="empty" ${s.status === 'empty' ? 'selected' : ''}>Prázdna</option><option value="archived" ${s.status === 'archived' ? 'selected' : ''}>Archivovaná</option></select></label>
             <label class="field ${hp}">RFID značka<input class="input" name="rfid" value="${U.esc(s.rfid)}" placeholder="doplní sa z AMS"></label>
             <label class="field">Priemer<select class="input" name="diameter"><option ${Number(s.diameter) !== 2.85 ? 'selected' : ''}>1.75</option><option ${Number(s.diameter) === 2.85 ? 'selected' : ''}>2.85</option></select></label>
-            <label class="check span3 ${s.rfid && !plan ? '' : 'hidden'}"><input type="checkbox" name="syncRemain" ${s.syncRemain !== false ? 'checked' : ''}> Zostatok preberať z AMS (originálne Bambu cievky hlásia percentá)</label>
+            <label class="check span3 ${s.rfid && !plan ? '' : 'hidden'}"><input type="checkbox" name="syncRemain" ${s.syncRemain !== false ? 'checked' : ''}> Zostatok kontrolovať podľa AMS (opraví sa, len keď sa líši o viac ako 10 g)</label>
             ${isNew ? `<label class="field">${plan ? 'Počet kusov' : buy ? 'Koľko kusov si kúpil' : 'Počet rovnakých cievok'}<div class="input-unit"><input class="input" name="count" data-num value="${opts.item ? Math.max(1, Number(opts.item.qty) || 1) : 1}"><span>ks</span></div></label>` : ''}
             <label class="field ${isNew ? 'span2' : 'span3'}">Poznámka<input class="input" name="notes" value="${U.esc(s.notes)}"></label>
           </div>`,
@@ -320,14 +321,6 @@
             U.toast('Odpojená z AMS', s.rfid ? 'Ak je táto originálna cievka stále v AMS, aplikácia ju podľa RFID znova priradí.' : `${s.code} už nie je priradená k slotu.`, 'good');
           });
           el.querySelector('[name=rfid]').addEventListener('input', e => el.querySelector('[name=syncRemain]').closest('label').classList.toggle('hidden', !e.target.value));
-          // ručne zmenený zostatok by AMS hneď prepísal – preberanie vypnúť (viditeľne, dá sa vrátiť)
-          const remIn = el.querySelector('[name=remaining]'), syncCb = el.querySelector('[name=syncRemain]');
-          if (remIn && syncCb) remIn.addEventListener('input', () => {
-            if (!el.querySelector('[name=rfid]').value || !syncCb.checked) return;
-            syncCb.checked = false;
-            const hint = remIn.closest('label').querySelector('.hint');
-            if (hint) hint.textContent = 'Preberanie zostatku z AMS sa vypne, aby sa tvoja hodnota neprepísala.';
-          });
         },
         actions: plan ? [
           { label: 'Zrušiť' },
@@ -352,6 +345,7 @@
             if (f.remaining > 0 && f.status === 'empty') f.status = 'active';
             if (!(f.remaining > 0) && f.status === 'active' && !isNew) f.status = 'empty';
             const item = Object.assign({}, spool || {}, f);
+            delete item.copyOf;
             // nová cievka zo slotu AMS: priradiť k slotu; keď sa farba či materiál líšia od toho, čo hlási tlačiareň, ručne
             let slotAms = null;
             if (isNew && preset && preset.ams) {
@@ -394,17 +388,14 @@
     },
 
     weigh(s) {
-      // originálna Bambu cievka preberá zostatok z AMS – odvážená hodnota by sa hneď prepísala
       const amsSync = !!s.rfid && s.syncRemain !== false;
-      const inAms = s.ams && s.ams.printerId ? FM.store.printer(s.ams.printerId) : null;
       U.modal({
         title: `Odvážiť ${s.code}`,
         body: `<p class="muted">Polož cievku aj s filamentom na váhu. Od hmotnosti sa odpočíta prázdna cievka.</p>
           <div class="grid2"><label class="field">Hmotnosť na váhe<div class="input-unit"><input class="input" name="gross" data-num placeholder="${Math.round(Number(s.remaining) + Number(s.tareWeight || 0))}"><span>g</span></div></label>
           <label class="field">Prázdna cievka<div class="input-unit"><input class="input" name="tare" data-num value="${s.tareWeight || 0}"><span>g</span></div>${M.tareByKey(M.tareTypeOf(s)) ? `<span class="hint">${U.esc(M.tareByKey(M.tareTypeOf(s)).label)}</span>` : ''}</label></div>
           <div class="note" data-res>Teraz evidované: <b>${U.grams(s.remaining)}</b></div>
-          ${amsSync ? `<div class="note warn small">Zostatok tejto cievky sa preberá z AMS${inAms ? ` (${U.esc(inAms.name || inAms.model)})` : ''} – AMS hlási len odhad v percentách a pri ďalšej správe z tlačiarne by tvoju hodnotu prepísal.</div>
-          <label class="check"><input type="checkbox" name="stopSync" checked> Prestať preberať zostatok z AMS (ďalej sa odpočíta podľa tlačí)</label>` : ''}`,
+          ${amsSync ? '<p class="muted small" style="margin:0">Od tejto hodnoty sa budú odpočítavať gramy z tlačí. AMS hlási len celé percentá, preto slúži na kontrolu a odváženú hodnotu neprepíše.</p>' : ''}`,
         onOpen: el => el.addEventListener('input', () => {
           const f = U.formData(el);
           el.querySelector('[data-res]').innerHTML = f.gross ? `Filamentu zostáva: <b>${U.grams(Math.max(0, f.gross - f.tare))}</b> (doteraz ${U.grams(s.remaining)})` : `Teraz evidované: <b>${U.grams(s.remaining)}</b>`;
@@ -414,9 +405,8 @@
           if (!f.gross) return false;
           const rem = Math.max(0, Math.round((f.gross - f.tare) * 10) / 10);
           const patch = { id: s.id, remaining: rem, tareWeight: f.tare, status: rem > 0 ? (s.status === 'archived' ? 'archived' : 'active') : 'empty', lastWeighed: new Date().toISOString() };
-          if (amsSync && f.stopSync) patch.syncRemain = false;
           await FM.store.save('spools', patch);
-          U.toast('Zostatok uložený', `${s.code}: ${U.grams(rem)}${amsSync && !f.stopSync ? ' – pri ďalšej správe z AMS sa môže prepísať' : ''}`, amsSync && !f.stopSync ? 'warn' : 'good');
+          U.toast('Zostatok uložený', `${s.code}: ${U.grams(rem)}`, 'good');
         } }]
       });
     },
@@ -450,6 +440,10 @@
 
     // ---------- Nákupný zoznam ----------
     renderShopping(body) {
+      // doplnok zo skladu: terajší názov a kód, odkaz na obchod je tlačidlo (staršie položky mali adresu v texte)
+      const supOf = it => (it.supplyId ? FM.store.supply(it.supplyId) : null);
+      const listText = it => { const s = supOf(it); return s ? `${U.esc(M.supplyTitle(s))} <span class="muted small">doplnok${s.code ? ' · ' + U.esc(s.code) : ''}</span>` : U.esc(it.supplyId ? String(it.text || '').replace(/\s*\(doplnok(, [^)]*)?\)\s*$/, '') : it.text); };
+      const listUrl = it => { const s = supOf(it); return s && !it.done && /^https?:\/\//i.test(s.shop || '') ? s.shop : ''; };
       const sug = suggestions();
       const lowSup = !FM.supplies ? [] : FM.store.lowSupplies();
       const supListed = new Set((FM.state.data.shopping || []).filter(x => !x.done && x.supplyId).map(x => x.supplyId));
@@ -495,7 +489,7 @@
             <div class="split small" style="margin-bottom:14px"><span class="muted">Plánované spolu</span><b>${planQty} ks${planSum > 0 ? ` · ≈ ${U.money(planSum)}` : ''}</b></div>`
             : '<p class="muted small" style="margin-top:0">Filament, ktorý ešte nemáš, si naplánuj tu alebo v Knižnici filamentov. Keď ho kúpiš, jedným klikom ho pridáš do skladu.</p>'}
           <div class="row" style="margin-bottom:12px"><input class="input" data-new-item placeholder="napr. PETG čierna 2 kg"><button class="btn" data-add-item>${FM.icons.plus}Pridať</button></div>
-          <div class="stack tight">${manual.length ? manual.map(it => `<div class="row"><label class="check grow"><input type="checkbox" data-done="${it.id}" ${it.done ? 'checked' : ''}><span style="${it.done ? 'text-decoration:line-through;color:var(--ink-3)' : ''}">${U.esc(it.text)}</span></label>${it.supplyId && !it.done && FM.store.supply(it.supplyId) ? `<button class="btn ghost sm" data-sup-buy="${it.supplyId}" data-shop-done="${it.id}">${FM.icons.check}Kúpené</button>` : ''}<button class="btn ghost sm icon" data-del-item="${it.id}" aria-label="Odstrániť">${FM.icons.x}</button></div>`).join('') : '<p class="muted small">Zoznam je prázdny.</p>'}</div>
+          <div class="stack tight">${manual.length ? manual.map(it => `<div class="row"><label class="check grow"><input type="checkbox" data-done="${it.id}" ${it.done ? 'checked' : ''}><span style="${it.done ? 'text-decoration:line-through;color:var(--ink-3)' : ''}">${listText(it)}</span></label>${listUrl(it) ? `<button class="btn ghost sm" data-url="${U.esc(listUrl(it))}">${FM.icons.external}Obchod</button>` : ''}${it.supplyId && !it.done && FM.store.supply(it.supplyId) ? `<button class="btn ghost sm" data-sup-buy="${it.supplyId}" data-shop-done="${it.id}">${FM.icons.check}Kúpené</button>` : ''}<button class="btn ghost sm icon" data-del-item="${it.id}" aria-label="Odstrániť">${FM.icons.x}</button></div>`).join('') : '<p class="muted small">Zoznam je prázdny.</p>'}</div>
           ${manual.some(i => i.done) ? '<button class="btn sm ghost section-gap" data-clear-done>Odstrániť kúpené</button>' : ''}
         </div></div>`;
       const addItem = async (text) => { if (!text) return; await FM.store.save('shopping', { text, done: false }); this.render(this.root); };
@@ -635,6 +629,10 @@
   V.planned = () => (FM.state.data.shopping || []).filter(x => x.kind === 'filament');
   V.sameFilament = sameFilament;
 
+  /** Kópia cievky: všetko o filamente, nič z toho, čo patrí len pôvodnej (kód, RFID, slot, zostatok, tlače). */
+  function copyPreset(s) {
+    return Object.assign(rebuyPreset(s), { location: s.ams ? '' : s.location || '', notes: s.notes || '', noRebuy: !!s.noRebuy, copyOf: s });
+  }
   function rebuyPreset(s) {
     return { brand: s.brand, material: s.material, subtype: s.subtype, colorName: s.colorName, colorHex: s.colorHex, colorCode: s.colorCode || '', colors: s.colors || null, netWeight: s.netWeight, remaining: s.netWeight, tareWeight: s.tareWeight, tareType: M.tareTypeOf(s), price: s.price, shop: s.shop, shopUrl: s.shopUrl, lowThreshold: s.lowThreshold, diameter: s.diameter, location: '', purchaseDate: U.today(), rfid: '', status: 'active', notes: '' };
   }
@@ -683,7 +681,7 @@
       ${low || s.status !== 'active' || s.noRebuy || s.rfid ? `<div class="row wrap" style="gap:6px;margin-top:10px">${s.status === 'empty' ? '<span class="badge">Prázdna</span>' : ''}${s.status === 'archived' ? '<span class="badge">Archív</span>' : ''}${low ? `<span class="badge warn">${FM.icons.warn}Dochádza</span>` : ''}${s.noRebuy ? '<span class="badge" title="Pri tejto cievke sa neupozorňuje na dokúpenie">Nekupujem znova</span>' : ''}${s.rfid ? '<span class="badge">RFID</span>' : ''}</div>` : ''}
       <dl class="sd-kv">${kv.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>
       <div class="sd-act"><button class="btn primary" data-spool-act="weigh" data-id="${s.id}">${FM.icons.scale}Odvážiť</button><button class="btn" data-spool-act="calc" data-id="${s.id}">${FM.icons.calc}Naceniť</button>
-        ${FM.OFFLINE ? '' : `<button class="btn" data-spool-act="dry" data-id="${s.id}">${FM.icons.heat}Sušenie</button>`}<button class="btn" data-spool-act="edit" data-id="${s.id}">${FM.icons.edit}Upraviť</button></div>
+        ${FM.OFFLINE ? '' : `<button class="btn" data-spool-act="dry" data-id="${s.id}">${FM.icons.heat}Sušenie</button>`}<button class="btn" data-spool-act="edit" data-id="${s.id}">${FM.icons.edit}Upraviť</button><button class="btn" data-spool-act="copy" data-id="${s.id}" title="Nová cievka s rovnakými údajmi, zmeníš len to, čo treba">${FM.icons.copy}Kópia</button></div>
       ${jobs.length ? `<h3>Čo z nej vzniklo</h3><div class="sd-jobs">${jobs.slice(0, 5).map(j => `<button type="button" data-job="${j.id}">${ui.printTile(j.thumbnail, 'sm')}<span class="grow" title="${U.esc(j.name)}">${U.nm(j.name)}</span><span class="muted">${U.grams(gramsOf(j))}</span></button>`).join('')}</div>${jobs.length > 5 ? `<p class="muted small" style="margin:6px 0 0">a ${jobs.length - 5} ${U.plural(jobs.length - 5, 'ďalšia tlač', 'ďalšie tlače', 'ďalších tlačí')}</p>` : ''}` : ''}`;
   }
 
@@ -719,6 +717,7 @@
         ${FM.OFFLINE ? '' : `<button class="btn sm" data-spool-act="dry" data-id="${s.id}" title="Zapísať sušenie">${FM.icons.heat}Sušenie</button>`}
         <button class="btn sm icon" data-spool-act="calc" data-id="${s.id}" title="Použiť v kalkulačke" aria-label="Použiť v kalkulačke">${FM.icons.calc}</button>
         <button class="btn sm icon" data-spool-act="edit" data-id="${s.id}" title="Upraviť" aria-label="Upraviť">${FM.icons.edit}</button>
+        <button class="btn sm icon" data-spool-act="copy" data-id="${s.id}" title="Kópia: nová cievka s rovnakými údajmi" aria-label="Kópia cievky ${U.esc(s.code || '')}">${FM.icons.copy}</button>
       </div>
     </div>`;
   }
@@ -730,7 +729,7 @@
         <td>${s.ams ? slotOf(s) : U.esc(s.location || '')}</td>
         <td class="num" data-live-t="${s.id}">${tableWeight(s, use)}</td><td class="num">${U.money(FM.calc.spoolPricePerKg(s, FM.store.settings()))}</td>
         <td class="num">${d !== null ? d + ' dní' : '–'}</td>
-        <td class="right nowrap"><button class="btn sm ghost" data-spool-act="weigh" data-id="${s.id}" aria-label="Odvážiť">${FM.icons.scale}</button><button class="btn sm ghost" data-spool-act="edit" data-id="${s.id}" aria-label="Upraviť">${FM.icons.edit}</button></td></tr>`; }).join('')}
+        <td class="right nowrap"><button class="btn sm ghost" data-spool-act="weigh" data-id="${s.id}" aria-label="Odvážiť">${FM.icons.scale}</button><button class="btn sm ghost" data-spool-act="edit" data-id="${s.id}" aria-label="Upraviť">${FM.icons.edit}</button><button class="btn sm ghost" data-spool-act="copy" data-id="${s.id}" aria-label="Kópia" title="Kópia: nová cievka s rovnakými údajmi">${FM.icons.copy}</button></td></tr>`; }).join('')}
     </tbody></table></div>`;
   }
 })();

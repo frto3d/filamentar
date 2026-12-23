@@ -128,7 +128,7 @@
         const box = q('swatches');
         st.found = [];
         if (line && line.colors.length) {
-          const list = line.colors.map((c, i) => [c, i]).filter(([c]) => !term || norm(c.name).includes(term) || norm(c.code).includes(term));
+          const list = line.colors.map((c, i) => [c, i]).filter(([c]) => M.matches([c.name, c.code], term));
           let html = list.map(([c, i]) => tile(c, i)).join('');
           if (!list.length && term) html = '';
           if (term && list.length < 3) {

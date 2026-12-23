@@ -729,9 +729,9 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     const use = tracker.liveUse(printer, act, run, calc.sliceProgress(act.slice, run, null));
     assert.deepStrictEqual(use.map(u => [u.spoolId, u.grams, u.deduct]), [[black.id, 4.3, true], [red.id, 0.8, true]]);
     assert.strictEqual(store.get('spools', black.id).remaining, 1000, 'počas tlače sa do skladu nezapisuje');
-    // AMS zostatok počíta samo (zapnuté „Update remaining capacity“): originálna cievka sa neodpočítava
+    // aj keď zostatok počíta aj AMS (zapnuté „Update remaining capacity“), gramy odpočítava Filamentár
     const tracked = tracker.liveUse(printer, act, Object.assign({}, run, { remainTracking: true }), calc.sliceProgress(act.slice, run, null));
-    assert.deepStrictEqual(tracked.map(u => u.deduct), [false, true]);
+    assert.deepStrictEqual(tracked.map(u => u.deduct), [true, true]);
     // vypnutý odpočet zo skladu: nič sa neodpočíta ani naživo
     store.data.settings.autoDeduct = false;
     assert.deepStrictEqual(tracker.liveUse(printer, act, run, calc.sliceProgress(act.slice, run, null)).map(u => u.deduct), [false, false]);
@@ -833,9 +833,9 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.strictEqual(job.status, 'done');
     assert.strictEqual(job.energyMode, 'measured'); close(job.energyKWh, 0.15, 0.001);
     assert.strictEqual(job.filaments.length, 2);
-    // Červená 14.21 g → RFID cievka (zostatok berieme z AMS, neodpočítava sa), biela 4.25 g → najbližší slot
+    // Červená 14.21 g → RFID cievka (tiež po gramoch), biela 4.25 g → najbližší slot
     assert.strictEqual(job.filaments[0].spoolId, red.id);
-    assert.strictEqual(store.get('spools', red.id).remaining, 800);
+    assert.strictEqual(store.get('spools', red.id).remaining, 785.8);
     assert.ok(job.cost.cost > 0 && job.timeMin >= 79);
     assert.ok(job.thumbnail);
     assert.ok(notes.some(n => n.startsWith('Hotovo: Test')), notes.join(' | '));
@@ -945,10 +945,99 @@ const close = (a, b, eps = 0.011) => assert.ok(Math.abs(a - b) <= eps, `${a} ≠
     assert.ok(Math.abs(d.jobs[0].cost.material - 1.2) < 0.01, 'náklady podľa novej cievky');
     assert.strictEqual(d.jobs[1].filaments[0].spoolId, 'a', 'neoznačený záznam ostane');
     calc.moveSpoolUsage(d, 'a', 'c', ['j2']);
-    assert.deepStrictEqual(d.spools.map(s => s.remaining), [550, 760, 300], 'cievke so zostatkom z AMS sa neodpočítava');
-    assert.deepStrictEqual(d.jobs[1].deducted, []);
+    assert.deepStrictEqual(d.spools.map(s => s.remaining), [550, 760, 290], 'aj originálnej cievke sa odpočítajú gramy');
+    assert.deepStrictEqual(d.jobs[1].deducted, [{ spoolId: 'c', grams: 10 }]);
     calc.moveSpoolUsage(d, 'c', null, ['j2']);
+    assert.strictEqual(d.spools[2].remaining, 300);
     assert.strictEqual(d.jobs[1].filaments[0].spoolId, null); assert.strictEqual(d.jobs[1].needsReview, true);
+    // zostatok správnej cievky už medzitým opravilo AMS: tie isté gramy sa neodpočítajú druhý raz
+    Object.assign(d.spools[2], { remaining: 290, amsAt: '2026-12-02T10:00:00Z' });
+    d.jobs.push({ id: 'j3', printerId: 'p', status: 'done', date: '2026-12-01T10:00:00Z', startAt: '2026-12-01T10:00:00Z', timeMin: 30, quantity: 1, runs: 1, filaments: [{ spoolId: 'a', grams: 10 }], deducted: [{ spoolId: 'a', grams: 10 }] });
+    calc.moveSpoolUsage(d, 'a', 'c', ['j3']);
+    assert.deepStrictEqual(d.spools.map(s => s.remaining), [560, 760, 290]);
+    calc.moveSpoolUsage(d, 'c', null, ['j3']);
+    assert.strictEqual(d.spools[2].remaining, 290, 'a ani sa nevrátia');
+  });
+
+  await test('zostatok originálnej cievky: gramy z tlačí, percentá AMS len ako kontrola nad 10 g', async () => {
+    const { Store } = require('../src/main/store');
+    const { JobTracker } = require('../src/main/tracker');
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'fm-'))); store.load();
+    const printer = store.upsert('printers', Object.assign(models.defaultPrinter('P2S'), { name: 'P2S', connection: 'lan', ip: '1.2.3.4', serial: 'P2', accessCode: 'x' }));
+    const UID = 'ABCD0000000000000000000000000036';
+    const sp = store.upsert('spools', { code: 'F-036', brand: 'Bambu Lab', material: 'PLA', subtype: 'Matte', colorHex: '#1B1B1D', netWeight: 1000, remaining: 1000, price: 20, rfid: UID, status: 'active', ams: { printerId: printer.id, unit: '0', tray: '0' } });
+    const logs = [];
+    const tr = new JobTracker({ store, notify: () => {}, log: (p, t) => logs.push(t), readPlug: async () => null, fetchPrintFile: async () => ({ ok: false }), parse3mf: () => null });
+    let pct = 100;
+    const st = (gs, extra) => Object.assign({ gcodeState: gs, percent: 0, subtaskName: 'Stojan', startTime: null, gcodeFile: '', trayNow: '0', remainTracking: true,
+      ams: [{ id: '0', trays: [{ id: '0', empty: false, type: 'PLA', color: '#1B1B1D', remain: pct, uid: UID, weight: 1000 }] }], vt: null }, extra || {});
+    const left = () => store.get('spools', sp.id).remaining;
+    const send = async (gs, extra) => { const s = st(gs, extra); tr.syncAms(printer, s); await tr.handleUpdate(printer, s); };
+    const print = async (name, g, during, after) => {
+      await send('RUNNING', { subtaskName: name });
+      const act = store.data.runtime.active[printer.id];
+      act.slice = { v: 2, source: 'cloud', timeS: 3600, weightG: g, filaments: [{ id: 1, of: 1, type: 'PLA', color: '#1B1B1D', usedG: g, unit: '0', tray: '0' }] };
+      act.sliceTried = true; act.lastTick = Date.now() - 60000;
+      if (during !== undefined) pct = during;
+      await send('RUNNING', { subtaskName: name, percent: 60 });
+      await send('FINISH', { subtaskName: name, percent: 100 });
+      if (after !== undefined) pct = after;
+      await send('FINISH', { subtaskName: name, percent: 100 });
+      await send('IDLE', { subtaskName: name });
+    };
+    await send('IDLE');
+    assert.strictEqual(left(), 1000);
+    // AMS počas tlače klesne na 98 %, z tlače je 14,2 g – platia gramy
+    await print('A', 14.2, 98);
+    assert.strictEqual(left(), 985.8);
+    assert.deepStrictEqual(store.data.jobs[store.data.jobs.length - 1].deducted, [{ spoolId: sp.id, grams: 14.2 }]);
+    // údaj z AMS mešká a zmení sa až po tlači: nič sa neprepíše ani neodpočíta dvakrát
+    await print('B', 120, undefined, 86);
+    assert.strictEqual(left(), 865.8);
+    // tlačilo sa bez Filamentára: AMS klesne o 20 %, zostatok sa opraví podľa neho
+    pct = 66; await send('IDLE');
+    assert.strictEqual(left(), 660);
+    assert.ok(logs.some(t => /opravený podľa AMS, 866 g → 660 g/.test(t)), logs.join('\n'));
+    // odvážená hodnota sa neprepíše, ďalej sa sleduje pokles od nej
+    store.upsert('spools', { id: sp.id, remaining: 700, lastWeighed: new Date().toISOString() }); models.amsRebase(store.get('spools', sp.id));
+    await send('IDLE'); assert.strictEqual(left(), 700);
+    await print('C', 30, 63);
+    assert.strictEqual(left(), 670);
+    pct = 53; await send('IDLE');
+    assert.strictEqual(left(), 570, 'o 10 % menej bez tlače = o 100 g menej, od odváženej hodnoty');
+    // AMS percentá nemení: gramy z tlačí platia ďalej, aj keď sa údaj doplní neskôr
+    await print('D', 50);
+    await send('IDLE'); assert.strictEqual(left(), 520);
+    pct = 48; await send('IDLE'); assert.strictEqual(left(), 520);
+    // koniec tlače čaká na zásuvku a medzitým príde nový údaj z AMS: spotreba sa odpočíta len raz
+    let release; tr.readPlug = () => new Promise(r => { release = r; });
+    printer.plug = { type: 'shelly', ip: '192.168.1.9' };
+    tr.syncAms(printer, st('RUNNING', { subtaskName: 'E' }));
+    const starting = tr.handleUpdate(printer, st('RUNNING', { subtaskName: 'E' }));
+    while (!release) await new Promise(r => setTimeout(r, 1));
+    release({ totalKWh: 1 }); await starting; release = null;
+    const act = store.data.runtime.active[printer.id];
+    Object.assign(act, { slice: { v: 2, source: 'cloud', timeS: 3600, weightG: 40, filaments: [{ id: 1, of: 1, type: 'PLA', color: '#1B1B1D', usedG: 40, unit: '0', tray: '0' }] }, sliceTried: true, lastTick: Date.now() - 60000 });
+    await tr.handleUpdate(printer, st('RUNNING', { subtaskName: 'E', percent: 90 }));
+    const ending = tr.handleUpdate(printer, st('FINISH', { subtaskName: 'E', percent: 100 }));
+    while (!release) await new Promise(r => setTimeout(r, 1));
+    pct = 44; tr.syncAms(printer, st('FINISH', { subtaskName: 'E', percent: 100 }));
+    release({ totalKWh: 1.2 }); await ending;
+    printer.plug = null;
+    await send('IDLE');
+    assert.strictEqual(left(), 480);
+    // bez automatického odpočtu vedie zostatok AMS ako doteraz
+    store.data.settings.autoDeduct = false;
+    pct = 43; await send('IDLE'); assert.strictEqual(left(), 470);
+    // cievka, o ktorej Filamentár nič nevie, preberie prvý údaj z AMS; tá s vlastným odpočtom nie
+    store.data.settings.autoDeduct = true;
+    const { applyAmsRemain } = require('../src/main/tracker');
+    const fresh = { rfid: 'N', netWeight: 1000, remaining: 1000 }; applyAmsRemain(fresh, 62, 10); assert.strictEqual(fresh.remaining, 620);
+    const own = { rfid: 'O', netWeight: 1000, remaining: 620, ownRemaining: true }; applyAmsRemain(own, 100, 10); assert.strictEqual(own.remaining, 620);
+    const off = { rfid: 'P', netWeight: 1000, remaining: 620, syncRemain: false }; applyAmsRemain(off, 30, 10); assert.strictEqual(off.remaining, 620);
+    // kilová aj štvrťkilová cievka: krok AMS je 1 % hmotnosti, hranica najmenej 10 g
+    const small = { rfid: 'S', netWeight: 250, remaining: 250 }; applyAmsRemain(small, 100, 10); small.remaining = 242; applyAmsRemain(small, 95, 10); assert.strictEqual(small.remaining, 242);
+    applyAmsRemain(small, 80, 10); assert.strictEqual(small.remaining, 200);
   });
 
   await test('odpracované hodiny tlačiarne: cloud, história, ručne a bežiaca tlač', () => {

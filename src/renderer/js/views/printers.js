@@ -539,13 +539,14 @@
         .sort((a, b) => when(b) - when(a));
       if (!jobs.length) return;
       const total = jobs.reduce((a, j) => a + grams(j), 0);
-      const toSynced = to && to.rfid && to.syncRemain !== false;
+      // zostatok sa po týchto tlačiach už opravil podľa AMS – gramy sú v ňom započítané
+      const toSynced = !!to && jobs.every(j => FM.models.amsCovers(to, j.startAt || j.date));
       U.modal({
         title: to ? `Presunúť spotrebu na ${to.code}?` : `Vrátiť spotrebu cievke ${from.code}?`,
         body: `<p>${since ? 'Od priradenia (' + U.esc(U.date(from.ams.since)) + ')' : 'Za posledných 14 dní'} sa cievke <b>${U.esc(from.code)}</b> ${U.esc(FM.store.spoolLabel(from))} pripísalo <b>${U.grams(total)}</b> v ${jobs.length} ${U.plural(jobs.length, 'tlači', 'tlačiach', 'tlačiach')} na tejto tlačiarni.
           ${to ? `Presunúť ich na <b>${U.esc(to.code)}</b> ${U.esc(FM.store.spoolLabel(to))}? ${U.esc(from.code)} dostane odpočítané gramy späť${toSynced ? '' : `, ${U.esc(to.code)} sa odpočítajú`} a náklady v záznamoch sa prepočítajú.` : `Vrátiť gramy späť na ${U.esc(from.code)}? Záznamy ostanú bez cievky, označené na kontrolu.`}</p>
           ${since ? '' : '<p class="muted small">Kedy bola cievka priradená, nie je známe – odznač tlače, ktoré boli naozaj z inej cievky.</p>'}
-          ${toSynced ? `<p class="muted small">Zostatok ${U.esc(to.code)} sa berie z AMS, preto sa mu gramy neodpočítajú – presunú sa len záznamy.</p>` : ''}
+          ${toSynced ? `<p class="muted small">Zostatok ${U.esc(to.code)} sa po týchto tlačiach už opravil podľa AMS, preto sa mu gramy neodpočítajú znova – presunú sa len záznamy.</p>` : ''}
           <div class="stack tight">${jobs.map(j => `<label class="check"><input type="checkbox" value="${j.id}" checked><span class="grow">${U.esc(j.name || 'Tlač')} <span class="muted small">· ${U.esc(U.date(j.finishedAt || j.date))}</span></span><b>${U.grams(grams(j))}</b></label>`).join('')}</div>`,
         actions: [{ label: 'Nechať tak' }, { label: to ? 'Presunúť' : 'Vrátiť', kind: 'primary', onClick: async el => {
           const ids = U.$$('input[type=checkbox]:checked', el).map(c => c.value);

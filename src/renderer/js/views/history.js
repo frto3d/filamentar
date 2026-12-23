@@ -28,7 +28,6 @@
 
     list() {
       const [a, b] = this.range();
-      const q = this.q.toLowerCase();
       return FM.store.jobs().filter(j => {
         const d = new Date(j.date);
         if (d < a || d >= b) return false;
@@ -37,7 +36,7 @@
         if (this.status === 'failed' && !['failed', 'cancelled'].includes(j.status)) return false;
         if (this.status === 'plan' && !['planned', 'quote'].includes(j.status)) return false;
         if (this.status === 'review' && !j.needsReview) return false;
-        if (q && !`${j.name} ${j.notes || ''}`.toLowerCase().includes(q)) return false;
+        if (!FM.models.matches([j.name, j.notes], this.q)) return false;
         return true;
       }).sort((x, y) => new Date(y.date) - new Date(x.date));
     },
