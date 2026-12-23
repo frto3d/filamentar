@@ -93,7 +93,12 @@
       "category": "public.app-category.productivity",
       "icon": "build/icon.png",
       "artifactName": "Filamentar-${version}-${arch}.${ext}",
-      "identity": null
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "NSLocalNetworkUsageDescription": "Filamentár číta stav tlačiarní a smart zásuviek v tvojej domácej sieti."
+      }
     },
     "dmg": {
       "title": "Filamentár ${version}"

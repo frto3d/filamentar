@@ -28,8 +28,9 @@ function notesText(notes) {
   return raw.replace(/<\/(p|li|h\d)>/gi, '\n').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, 1500);
 }
 
-function humanize(err) {
+function humanize(err, mac) {
   const m = String(err && err.message || err || '');
+  if (mac && /\b404\b|Cannot find latest/i.test(m)) return 'Na GitHube teraz nie je novšia verzia pre Mac.';
   if (/\b404\b/.test(m)) return 'Na GitHube sa nenašla žiadna zverejnená verzia.';
   if (/ENOTFOUND|ECONNREFUSED|ETIMEDOUT|net::ERR_|ENETUNREACH|EAI_AGAIN/i.test(m)) return 'Aktualizácie sa nepodarilo skontrolovať – počítač je asi bez internetu.';
   if (/404|No published versions|Cannot find latest/i.test(m)) return 'Na GitHube zatiaľ nie je zverejnená žiadna verzia.';
@@ -69,14 +70,14 @@ function setupUpdater({ send, notify, beforeInstall, autoUpdater: injected, isPa
     emit({ state: 'ready', version: info.version, percent: 100, notes: notesText(info.releaseNotes) || state.notes });
     notify('Nová verzia Filamentára je pripravená', `Verzia ${info.version} sa nainštaluje po reštarte aplikácie.`);
   });
-  autoUpdater.on('error', err => emit({ state: 'error', error: humanize(err), checkedAt: Date.now() }));
+  autoUpdater.on('error', err => emit({ state: 'error', error: humanize(err, mac), checkedAt: Date.now() }));
 
   let checking = false;
   api.check = async () => {
     if (checking || state.state === 'downloading' || state.state === 'ready') return api.state();
     checking = true;
     try { await autoUpdater.checkForUpdates(); }
-    catch (e) { emit({ state: 'error', error: humanize(e), checkedAt: Date.now() }); }
+    catch (e) { emit({ state: 'error', error: humanize(e, mac), checkedAt: Date.now() }); }
     finally { checking = false; }
     return api.state();
   };

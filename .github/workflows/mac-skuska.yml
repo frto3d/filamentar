@@ -1,0 +1,77 @@
+# Skúšobná verzia pre Mac: zostaví ju na Macu od GitHubu, naozaj ju nainštaluje a spustí. Nič nezverejňuje do vydaní.
+# Spustí sa, keď sa zmení tento súbor, alebo ručne (Actions → Skúšobná verzia pre Mac → Run workflow).
+name: Skúšobná verzia pre Mac
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mac-skuska.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, os: macos-26 }
+          - { arch: x64, os: macos-26-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Zostaviť
+        run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Nainštalovať z obrazu disku a overiť podpis
+        run: |
+          set -eu
+          hdiutil attach -nobrowse -mountpoint /tmp/obraz dist/*.dmg
+          ls -la /tmp/obraz
+          cp -R /tmp/obraz/*.app /Applications/
+          hdiutil detach /tmp/obraz
+          APP=$(ls -d /Applications/Filament*.app); echo "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | head -12
+          file "$APP/Contents/MacOS/"*
+          for k in LSMinimumSystemVersion NSLocalNetworkUsageDescription CFBundleShortVersionString; do plutil -extract $k raw "$APP/Contents/Info.plist"; done
+          spctl -a -t exec -vv "$APP" 2>&1 || echo "(bez certifikátu Apple je odmietnutie očakávané)"
+      - name: Skúška spustenia
+        run: |
+          APP=$(ls -d /Applications/Filament*.app); BIN=$(ls "$APP/Contents/MacOS/"* | head -1)
+          "$BIN" --self-test > /tmp/self.txt 2>&1 & P=$!
+          for i in $(seq 1 90); do kill -0 $P 2>/dev/null || break; sleep 1; done
+          if kill -0 $P 2>/dev/null; then kill -9 $P; cat /tmp/self.txt; echo "::error::Skúška trvala príliš dlho."; exit 1; fi
+          C=0; wait $P || C=$?; cat /tmp/self.txt; [ $C = 0 ] && grep -q "SELF-TEST OK" /tmp/self.txt
+      - name: Bežné spustenie ako dvojklikom
+        run: |
+          APP=$(ls -d /Applications/Filament*.app); mkdir -p obrazky
+          open "$APP"; sleep 15
+          pgrep -fl "Contents/MacOS/Filament" | head -3
+          screencapture -x obrazky/${{ matrix.arch }}-1.png || true
+          osascript -e 'tell application id "sk.filamentar.app" to quit' || true
+          sleep 5
+          if pgrep -f "Contents/MacOS/Filament" >/dev/null; then echo "::error::Aplikácia sa neukončila."; exit 1; fi
+          ls -la "$HOME/Library/Application Support/" | grep -i filament
+          ls -la "$HOME/Library/Application Support/"Filament*/ | head -20
+          open "$APP"; sleep 10; pgrep -f "Contents/MacOS/Filament" >/dev/null && echo "druhé spustenie v poriadku"
+          screencapture -x obrazky/${{ matrix.arch }}-2.png || true
+          ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i filament && { echo "::error::Aplikácia spadla."; exit 1; } || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mac-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            obrazky/*.png
+          retention-days: 3

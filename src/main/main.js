@@ -306,7 +306,13 @@ function updateTrayTitle() {
 
 function buildMenu() {
   const template = [
-    ...(isMac ? [{ role: 'appMenu', label: 'Filamentár' }] : []),
+    ...(isMac ? [{
+      label: 'Filamentár', submenu: [
+        { role: 'about', label: 'O aplikácii Filamentár' }, { type: 'separator' },
+        { role: 'hide', label: 'Skryť Filamentár' }, { role: 'hideOthers', label: 'Skryť ostatné' }, { role: 'unhide', label: 'Zobraziť všetko' }, { type: 'separator' },
+        { role: 'quit', label: 'Ukončiť Filamentár' }
+      ]
+    }] : []),
     {
       label: 'Súbor', submenu: [
         { label: 'Exportovať zálohu…', click: () => exportBackup() },
