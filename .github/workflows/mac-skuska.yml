@@ -20,7 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64, os: macos-26 }
+          - { arch: arm64, os: macos-latest }
+          - { arch: arm64, os: macos-15 }
           - { arch: x64, os: macos-26-intel }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -54,10 +55,15 @@ jobs:
       - name: Skúška spustenia
         run: |
           APP=$(ls -d /Applications/Filament*.app); BIN=$(ls "$APP/Contents/MacOS/"* | head -1)
-          "$BIN" --self-test > /tmp/self.txt 2>&1 & P=$!
+          ELECTRON_ENABLE_LOGGING=1 "$BIN" --self-test > /tmp/self.txt 2>&1 & P=$!
           for i in $(seq 1 90); do kill -0 $P 2>/dev/null || break; sleep 1; done
           if kill -0 $P 2>/dev/null; then kill -9 $P; cat /tmp/self.txt; echo "::error::Skúška trvala príliš dlho."; exit 1; fi
-          C=0; wait $P || C=$?; cat /tmp/self.txt; [ $C = 0 ] && grep -q "SELF-TEST OK" /tmp/self.txt
+          C=0; wait $P || C=$?; echo "kód $C"; cat /tmp/self.txt "$TMPDIR/filamentar-self-test.txt" 2>/dev/null || true
+          if [ $C = 0 ] && grep -q "SELF-TEST OK" /tmp/self.txt; then exit 0; fi
+          sleep 8
+          for f in ~/Library/Logs/DiagnosticReports/*; do echo "== $f"; head -c 6000 "$f"; echo; done
+          log show --last 1m --style compact --predicate 'eventMessage CONTAINS[c] "filament" OR process CONTAINS[c] "filament"' 2>/dev/null | tail -60
+          exit 1
       - name: Bežné spustenie ako dvojklikom
         run: |
           APP=$(ls -d /Applications/Filament*.app); mkdir -p obrazky
@@ -75,7 +81,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: mac-${{ matrix.arch }}
+          name: mac-${{ matrix.arch }}-${{ matrix.os }}
           path: |
             dist/*.dmg
             obrazky/*.png
