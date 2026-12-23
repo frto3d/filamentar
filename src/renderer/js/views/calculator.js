@@ -12,6 +12,7 @@
   const MAX_ITEMS = 20;
   const SERIES = { material: 1, energy: 2, machine: 3, labor: 4, extras: 5, failure: 6 };
   const RECORD_KEYS = ['id', 'status', 'date', 'deducted', 'deductedAt', 'cost', 'created', 'updated', 'finishedAt', 'needsReview'];
+  const PASTE_KEY = /^mac/i.test(navigator.platform || '') ? '⌘V' : 'Ctrl+V';
   const has = v => v !== undefined && v !== null && v !== '';
 
   const blankItem = printerId => ({
@@ -518,7 +519,7 @@
             <div class="thumbs">
               ${j.images.map((im, i) => `<div class="thumb ${im.id === j.mainImage ? 'on' : ''}"><button type="button" class="thumb-pick" data-act="img-main" data-id="${im.id}" aria-pressed="${im.id === j.mainImage}" aria-label="Obrázok ${i + 1}${im.id === j.mainImage ? ' – hlavný' : ' – nastaviť ako hlavný'}"><img src="${im.src}" alt=""></button><button type="button" class="thumb-x" data-act="img-del" data-id="${im.id}" aria-label="Odstrániť obrázok ${i + 1}">${FM.icons.x}</button></div>`).join('')}
               ${j.images.length < MAX_IMAGES ? `<button type="button" class="thumb add" data-act="add-photo">${FM.icons.camera}<span>Fotka</span></button>` : ''}
-              <span class="muted small thumbs-hint">${multi ? 'Fotku pretiahni na obrázok alebo ju vlož cez ${/^mac/i.test(navigator.platform || '') ? '⌘V' : 'Ctrl+V'} – pridá sa k vybranej veci.' : 'Obrázok pretiahni sem, vyber zo súborov alebo vlož cez ${/^mac/i.test(navigator.platform || '') ? '⌘V' : 'Ctrl+V'}. Hlavný obrázok uvidíš v Histórii aj na odhade, ktorý pošleš.'}</span>
+              <span class="muted small thumbs-hint">${multi ? 'Fotku pretiahni na obrázok alebo ju vlož cez ' + PASTE_KEY + ' – pridá sa k vybranej veci.' : 'Obrázok pretiahni sem, vyber zo súborov alebo vlož cez ' + PASTE_KEY + '. Hlavný obrázok uvidíš v Histórii aj na odhade, ktorý pošleš.'}</span>
               <input type="file" accept="image/*" multiple hidden data-photo-input>
             </div>
           </div>

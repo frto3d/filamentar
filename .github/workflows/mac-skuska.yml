@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: mac-skuska
+  cancel-in-progress: true
+
 jobs:
   mac:
     strategy:
@@ -29,6 +33,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --ignore-scripts
+      - run: npm test
       - name: Zostaviť
         run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
         env:

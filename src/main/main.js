@@ -866,13 +866,23 @@ function runSelfTest() {
   setTimeout(() => fail('čas vypršal'), 60000);
   win.webContents.on('render-process-gone', (e, d) => fail('okno spadlo: ' + d.reason));
   win.webContents.on('did-fail-load', (e, code, text) => fail('stránka sa nenačítala: ' + text));
+  const errors = [];
+  win.webContents.on('console-message', e => { if (e.level === 'error') errors.push(`${e.message} (${path.basename(e.sourceId || '')}:${e.lineNumber})`); });
   win.webContents.on('did-finish-load', () => setTimeout(async () => {
     try {
       const r = await win.webContents.executeJavaScript(`(async () => {
         const d = await window.api.getData();
-        return { nav: document.querySelectorAll('#sidebar button, #sidebar a').length, view: document.getElementById('view').textContent.trim().length, data: Array.isArray(d.data.spools), version: d.app.version, font: document.fonts.size };
+        // každá obrazovka sa musí otvoriť a niečo ukázať
+        const names = [...new Set([...document.querySelectorAll('#sidebar [data-go]')].map(b => b.dataset.go))], empty = [];
+        for (const n of names) {
+          FM.go(n, undefined, { nav: true });
+          await new Promise(r => setTimeout(r, 250));
+          if (document.getElementById('view').textContent.trim().length < 20) empty.push(n);
+        }
+        return { screens: names.length, empty, nav: document.querySelectorAll('#sidebar button, #sidebar a').length, view: document.getElementById('view').textContent.trim().length, data: Array.isArray(d.data.spools), version: d.app.version, font: document.fonts.size };
       })()`);
-      if (!(r.nav > 5 && r.view > 20 && r.data && r.version === app.getVersion())) return fail(JSON.stringify(r));
+      if (errors.length) return fail(errors.slice(0, 3).join(' | '));
+      if (!(r.nav > 5 && r.screens > 6 && !r.empty.length && r.view > 20 && r.data && r.version === app.getVersion())) return fail(JSON.stringify(r));
       end(0, 'SELF-TEST OK ' + JSON.stringify(Object.assign(r, { sifrovanie: safeStorage.isEncryptionAvailable() })));
     } catch (e) { fail(e.message); }
   }, 2500));

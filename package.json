@@ -23,7 +23,7 @@
   },
   "scripts": {
     "start": "electron .",
-    "test": "node test/core.test.js && node test/security.test.js && node test/cloud.test.js && node test/updater.test.js && node test/library.test.js && node test/mobilesync.test.js && node test/offline.test.js && node test/main.smoke.js",
+    "test": "node test/syntax.test.js && node test/core.test.js && node test/security.test.js && node test/cloud.test.js && node test/updater.test.js && node test/library.test.js && node test/mobilesync.test.js && node test/offline.test.js && node test/main.smoke.js",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",
     "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never",
     "dist:linux": "electron-builder --linux AppImage --publish never"
@@ -101,7 +101,8 @@
       }
     },
     "dmg": {
-      "title": "Filamentár ${version}"
+      "title": "Filamentár ${version}",
+      "backgroundColor": "#eef1f5"
     },
     "linux": {
       "target": [
