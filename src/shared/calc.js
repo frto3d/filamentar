@@ -70,7 +70,7 @@
   }
 
   /**
-   * @param job  údaje zákazky (pozri README)
+   * @param job  údaje zákazky
    * @param ctx  { settings, printer, spools }  spools = pole alebo mapa id → cievka
    */
   /**
