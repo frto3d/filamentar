@@ -131,7 +131,8 @@ jobs:
       - name: Zostaviť aplikáciu
         run: |
           set -o pipefail
-          npx electron-builder --mac dmg zip --x64 --arm64 --publish never 2>&1 | tee build.log
+          # názov bez dĺžňa: s „Filamentár.app“ aplikácia na Macu hneď po spustení spadne
+          npx electron-builder --mac dmg zip --x64 --arm64 -c.productName=Filamentar --publish never 2>&1 | tee build.log
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

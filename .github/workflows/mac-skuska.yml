@@ -15,15 +15,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  mac:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, os: macos-latest }
-          - { arch: arm64, os: macos-15 }
-          - { arch: x64, os: macos-26-intel }
-    runs-on: ${{ matrix.os }}
+  # Zostavuje sa na Intel Macu (aj verzia pre čipy Apple), lebo Macy s čipom Apple sú na GitHube často obsadené.
+  zostav:
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,13 +30,43 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm test
       - name: Zostaviť
-        run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+        # názov bez dĺžňa: s „Filamentár.app“ aplikácia na Macu hneď po spustení spadne
+        run: npx electron-builder --mac dmg --x64 --arm64 -c.productName=Filamentar --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg-x64
+          path: dist/*x64.dmg
+          if-no-files-found: error
+          retention-days: 3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dmg-arm64
+          path: dist/*arm64.dmg
+          if-no-files-found: error
+          retention-days: 3
+
+  skuska:
+    needs: zostav
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: macos-26-intel }
+          - { arch: arm64, os: macos-latest }
+          - { arch: arm64, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dmg-${{ matrix.arch }}
+          path: dist
       - name: Nainštalovať z obrazu disku a overiť podpis
         run: |
           set -eu
-          hdiutil attach -nobrowse -mountpoint /tmp/obraz dist/*.dmg
+          hdiutil attach -nobrowse -mountpoint /tmp/obraz dist/*${{ matrix.arch }}.dmg
           ls -la /tmp/obraz
           cp -R /tmp/obraz/*.app /Applications/
           hdiutil detach /tmp/obraz
@@ -81,8 +105,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: mac-${{ matrix.arch }}-${{ matrix.os }}
-          path: |
-            dist/*.dmg
-            obrazky/*.png
+          name: obrazky-${{ matrix.arch }}-${{ matrix.os }}
+          path: obrazky/*.png
           retention-days: 3

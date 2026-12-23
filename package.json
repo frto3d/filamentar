@@ -25,7 +25,7 @@
     "start": "electron .",
     "test": "node test/syntax.test.js && node test/core.test.js && node test/security.test.js && node test/cloud.test.js && node test/updater.test.js && node test/library.test.js && node test/mobilesync.test.js && node test/offline.test.js && node test/main.smoke.js",
     "dist:win": "electron-builder --win nsis portable --x64 --publish never",
-    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --x64 --arm64 -c.productName=Filamentar --publish never",
     "dist:linux": "electron-builder --linux AppImage --publish never"
   },
   "build": {
@@ -97,6 +97,7 @@
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
       "extendInfo": {
+        "CFBundleDisplayName": "Filamentár",
         "NSLocalNetworkUsageDescription": "Filamentár číta stav tlačiarní a smart zásuviek v tvojej domácej sieti."
       }
     },
